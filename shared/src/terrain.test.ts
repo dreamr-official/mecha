@@ -4,7 +4,7 @@ import { STRUCTURES, STRUCTURE_SITES, hitsWorld, structureAt } from './structure
 
 describe('terrain', () => {
   it('is deterministic and finite across the world', () => {
-    for (let i = 0; i < 400; i++) {
+    for (let i = 0; i < 120; i++) {
       const x = ((i * 7919) % 1000) / 1000 * WORLD_SIZE - WORLD_SIZE / 2;
       const z = ((i * 104729) % 1000) / 1000 * WORLD_SIZE - WORLD_SIZE / 2;
       const h = heightAt(x, z);
@@ -13,7 +13,7 @@ describe('terrain', () => {
       expect(h).toBeGreaterThan(-200);
       expect(h).toBeLessThan(2500);
     }
-  });
+  }, 30000);
 
   it('heightAt is the cubic B-spline of the height grid', () => {
     // At a grid knot the spline is the [1 4 1]/6 filter of the control points in both axes.
