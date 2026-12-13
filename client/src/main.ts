@@ -1,4 +1,5 @@
 import { AIRCRAFT, type AircraftId } from '@mach/shared';
+import { AircraftSystem } from './aircraft/AircraftSystem';
 import { AudioSystem } from './audio/AudioSystem';
 import { Game } from './core/Game';
 import { InputSystem } from './core/Input';
@@ -21,6 +22,7 @@ game.add(
   // No room code: the menus join one at launch.
   new NetClient({ name, aircraft }),
   new ChaseCamera(),
+  new AircraftSystem(),
   new Interface(),
   new AudioSystem(),
 );
