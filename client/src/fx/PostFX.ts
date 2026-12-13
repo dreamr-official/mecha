@@ -122,14 +122,17 @@ class CloudEffect extends Effect {
         if (h < 0.0 || h > 1.0) return 0.0;
         vec2 q = p.xz + WIND * uTime;
         // Fields of cumulus with clear lanes between them.
-        float cover = textureLod(uNoiseTex, q / 46000.0, 0.0).b * 0.6 + textureLod(uNoiseTex, q / 15000.0 + 0.31, 0.0).g * 0.4;
+        // One noise texel spans 7 km and 2.6 km here.
+        vec2 c0 = q / (256.0 * 7000.0);
+        vec2 c1 = q / (256.0 * 2600.0) + 0.31;
+        float cover = textureLod(uNoiseTex, c0, 0.0).b * 0.6 + textureLod(uNoiseTex, c1, 0.0).g * 0.4;
         float shape = noise3(vec3(q.x, p.y * 1.6, q.y) / 950.0);
         // Flat bases, domed tops.
         float profile = smoothstep(0.0, 0.08, h) * (1.0 - smoothstep(0.25, 1.0, h));
         float d = shape * 0.75 + cover * 0.9 - 1.02 + 0.32 * profile - 0.3 * h;
         if (d <= -0.12) return 0.0;
         if (!cheap) d -= 0.16 * (1.0 - noise3(vec3(q.x, p.y, q.y) / 210.0)) + 0.07 * (1.0 - noise3(vec3(q.x, p.y, q.y) / 67.0));
-        return clamp(d, 0.0, 1.0) * 0.011;
+        return clamp(d, 0.0, 1.0) * 0.008;
       }
 
       void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
@@ -153,7 +156,7 @@ class CloudEffect extends Effect {
             float wHit = 0.0;
             float mu = dot(dir, uSunDir);
             // Forward peak plus a broad lobe, so cloud edges towards the sun glow.
-            float phase = mix(0.08, 0.55 * pow(max(mu, 0.0), 8.0) + 0.12, 0.6);
+            float phase = 0.17 + 0.45 * pow(max(mu, 0.0), 8.0);
             for (int i = 0; i < CLOUD_STEPS; i++) {
               float t = t0 + (float(i) + jitter) * stepLen;
               vec3 p = uCameraPos + dir * t;
@@ -163,8 +166,9 @@ class CloudEffect extends Effect {
                 float od = 0.0;
                 for (int j = 1; j <= 4; j++) od += density(p + uSunDir * (float(j) * float(j) * 45.0), true) * float(2 * j - 1) * 45.0;
                 float h = (p.y - BASE) / (TOP - BASE);
-                vec3 sun = uSunColor * (exp(-od) + 0.25 * exp(-0.2 * od)) * phase;
-                vec3 amb = mix(uGroundBounce * 0.3, uSkyAmbient * 0.5, h) / PI;
+                // The second term stands in for light scattered many times, which keeps thick cloud white.
+                vec3 sun = uSunColor * (exp(-od) + 0.55 * exp(-0.12 * od)) * phase;
+                vec3 amb = mix(uGroundBounce * 0.45, uSkyAmbient, h) / PI;
                 float a = 1.0 - exp(-d * stepLen);
                 light += trans * a * (sun + amb);
                 tHit += t * trans * a;
@@ -206,14 +210,15 @@ class MotionBlurEffect extends Effect {
       uniform mat4 uPrevViewProjection;
       uniform float uStrength;
       void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
-        vec4 world = uInvViewProjection * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
-        world /= world.w;
-        vec4 prev = uPrevViewProjection * world;
+        // Left homogeneous: the sky sits at infinity, where dividing by w would overflow.
+        vec4 prev = uPrevViewProjection * (uInvViewProjection * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0));
+        prev *= sign(prev.w);
+        if (uStrength <= 0.0 || abs(prev.w) < 1e-12) { outputColor = inputColor; return; }
         vec2 vel = (uv - (prev.xy / prev.w * 0.5 + 0.5)) * uStrength;
         // The aircraft in front of a chase camera moves with it: leave everything close alone.
-        vel *= smoothstep(60.0, 220.0, -getViewZ(depth)) * step(0.0, prev.w);
+        vel *= smoothstep(60.0, 220.0, -getViewZ(depth));
         float len = length(vel);
-        if (len < 0.0008) { outputColor = inputColor; return; }
+        if (!(len >= 0.0008)) { outputColor = inputColor; return; }
         vel *= min(1.0, 0.028 / len);
         float jitter = fract(52.9829189 * fract(dot(uv * resolution, vec2(0.06711056, 0.00583715)))) - 0.5;
         vec3 sum = inputColor.rgb;

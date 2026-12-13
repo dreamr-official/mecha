@@ -69,8 +69,9 @@ float terrainShadow(vec2 xz, float above) {
 // Optical depth of an exponential layer (density exp(-y/h)) along a ray of length d.
 float layerDepth(float y0, float dy, float d, float h) {
   float k = dy / h;
-  float f = abs(k) < 1e-3 ? 1.0 - 0.5 * k : (1.0 - exp(-k)) / k;
-  return d * exp(-max(y0, -200.0) / h) * f;
+  float a = max(y0, -200.0) / h;
+  // Written as a difference of two bounded exponentials: exp(-k) alone overflows on a long descent.
+  return d * (abs(k) < 1e-3 ? exp(-a) * (1.0 - 0.5 * k) : (exp(-a) - exp(-max(a + k, -8.0))) / k);
 }
 
 // Fog colour for a view direction: the sky at the horizon in that direction, so distance melts
