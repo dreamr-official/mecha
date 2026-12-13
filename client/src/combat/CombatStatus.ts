@@ -15,6 +15,7 @@ export class CombatStatus implements System {
     flares: { ammo: 0, max: 0, ready: 1 },
     targetId: null, lock: 0, lockedBy: null, incoming: [],
   };
+  private last = performance.now();
   private heat = 0;
   private overheated = false;
   private sinceShot = 9;
@@ -94,9 +95,13 @@ export class CombatStatus implements System {
     }
   }
 
-  update(ctx: GameContext, dt: number) {
+  update(ctx: GameContext) {
     const p = ctx.player as (AircraftEntity & { combat?: Status }) | null;
     if (!p) return;
+    // Reloads follow the server's clock, so count real time: the frame step is capped on slow frames.
+    const now = performance.now();
+    const dt = Math.min(1, (now - this.last) / 1000);
+    this.last = now;
     const s = this.status;
     const load = LOADOUT[p.aircraft];
 

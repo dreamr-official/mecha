@@ -9,6 +9,9 @@ import type { Pilot, World, WorldSystem } from './World';
  * The sim decides shots, locks, missile flight and hits; `World` stays the owner of hit points,
  * destruction, score and respawn, so sim hits are applied through `world.damage`.
  */
+/** Server bots fly as one side against the humans instead of fighting each other. */
+const BOT_TEAM = 2;
+
 export class CombatSystem implements WorldSystem {
   readonly sim: CombatSim;
   /** Cannon rounds fired since the room last flushed them (sent packed, not as events). */
@@ -35,7 +38,7 @@ export class CombatSystem implements WorldSystem {
   onPilotAdded(world: World, p: Pilot): void {
     this.world = world;
     world.respawnDelay = RESPAWN_DELAY;
-    this.sim.add({ id: p.id, aircraft: p.aircraft, flight: p.flight, input: p.input });
+    this.sim.add({ id: p.id, aircraft: p.aircraft, flight: p.flight, input: p.input, team: p.ai ? BOT_TEAM : 0 });
     if (p.ai) this.brains.set(p.id, createAiBrain({ seed: 131 * (p.slot + 1), skill: 0.45 + 0.1 * (p.slot % 3) }));
   }
 
