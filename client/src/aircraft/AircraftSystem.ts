@@ -1,0 +1,52 @@
+import * as THREE from 'three';
+import { AIRCRAFT } from '@mach/shared';
+import { fx, Particles, qualityFromUrl } from '../combat/Particles';
+import type { GameContext, System } from '../core/types';
+import { preloadAircraft, viewOf } from './createAircraft';
+import { ensureEnvironment } from './materials';
+
+const sun = new THREE.Vector3();
+
+/** Animates every aircraft from its flight state and owns the shared particle buffer. */
+export class AircraftSystem implements System {
+  private off: (() => void)[] = [];
+
+  init(ctx: GameContext) {
+    fx.quality = qualityFromUrl();
+    fx.particles = new Particles(fx.quality === 'low' ? 8000 : fx.quality === 'medium' ? 16000 : 28000);
+    ctx.scene.add(fx.particles.mesh);
+    void preloadAircraft();
+    this.off.push(ctx.events.on('entityRemoved', (e) => viewOf(e.object)?.dispose()));
+    this.off.push(ctx.events.on('game', (e) => {
+      if (e.type === 'spawn') {
+        const ent = ctx.entities.get(e.id);
+        if (ent) viewOf(ent.object)?.reset();
+      }
+    }));
+  }
+
+  update(ctx: GameContext, dt: number) {
+    ensureEnvironment(ctx.renderer, ctx.scene);
+    for (const e of ctx.entities.values()) {
+      const view = viewOf(e.object);
+      if (!view) continue;
+      view.damage = 1 - Math.max(0, e.hp) / AIRCRAFT[e.aircraft].hp;
+      view.update(e.flight, ctx.time, dt);
+    }
+    // Light smoke from whatever the world uses as its sun.
+    ctx.scene.traverseVisible((o) => {
+      const light = o as THREE.DirectionalLight;
+      if (light.isDirectionalLight) fx.particles!.setSun(sun.copy(light.position).sub(light.target.position), light.color);
+    });
+    fx.particles!.update(ctx.time, ctx.scene, ctx.camera);
+  }
+
+  /** Triangles and draw calls per aircraft, for the performance overlay. */
+  stats(ctx: GameContext) {
+    return [...ctx.entities.values()].map((e) => ({ id: e.id, aircraft: e.aircraft, ...viewOf(e.object)?.stats }));
+  }
+
+  dispose() {
+    this.off.forEach((f) => f());
+  }
+}
