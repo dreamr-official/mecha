@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GRID_SIZE, GRID_SPACING, STRUCTURES, STRUCTURE_SITES, SUN_DIR, heightAt, StructMaterial, structureAt, type StructPrim } from '@mach/shared';
 import { ATMOSPHERE_GLSL, OUTPUT_GLSL, atmosphereUniforms, registerSurfaceMaterial } from './atmosphere';
 import { loadTextureArrays, type TextureArrays } from './Terrain';
+import { sunShadow } from './terrainData';
 
 export const STRUCTURE_LAYERS = ['concrete_wall_008', 'metal_plate_02', 'rusty_metal_04'] as const;
 export const loadStructureTextures = (anisotropy: number) => loadTextureArrays(STRUCTURE_LAYERS, anisotropy);
@@ -189,6 +190,29 @@ void main() {
     recess = max(recess, open * 0.6);
   }
   albedo *= 1.0 - 0.55 * seam - 0.2 * sub;
+  // Ancient stone: beds of differing colour, courses of carved channels with a seam of light inlaid in each, worn by sand.
+  float glow = 0.0;
+  if (mat == 4 && !topFace) {
+    float fwu = max(fwidth(uv.x), fwidth(uv.y));
+    float up = vLocal.y + vSize.y;
+    float bed = texture2D(uNoiseTex, vec2(0.37, uv.y / 420.0 + seed)).r;
+    float warm = texture2D(uNoiseTex, vec2(0.11, uv.y / 150.0 + seed)).g;
+    albedo *= 0.8 + 0.9 * bed;
+    albedo = mix(albedo, albedo * vec3(1.7, 1.35, 1.0), smoothstep(0.5, 0.8, warm));
+    float course = fract(up / 90.0);
+    float band = smoothstep(0.1, 0.14, course) * (1.0 - smoothstep(0.82, 0.88, course));
+    float fx = abs(fract(uv.x / 15.0) - 0.5) * 15.0;
+    float channel = (1.0 - smoothstep(2.2, 2.6 + fwu, fx)) * band * clamp(4.0 / fwu, 0.0, 1.0);
+    albedo *= 1.0 - 0.5 * channel;
+    recess = max(recess, channel * 0.8);
+    // The channel's walls catch or lose the sun.
+    nt.x += (smoothstep(1.6, 2.2, fx) - smoothstep(2.2, 2.8, fx)) * sign(fract(uv.x / 15.0) - 0.5) * 0.8 * band * clamp(0.5 / fwu - 0.25, 0.0, 1.0);
+    float worn = texture2D(uNoiseTex, uv / 55.0 + seed).b;
+    albedo = mix(albedo, albedo * 1.7 + 0.015, smoothstep(0.58, 0.85, worn) * 0.6);
+    float alive = step(0.72, hash21(vec2(floor(uv.x / 15.0), floor(up / 90.0)) + seed * 13.0));
+    float w = max(0.3, 0.8 * fwu);
+    glow = (1.0 - smoothstep(w * 0.5, w, fx)) * min(1.0, 0.3 / w) * band * alive * (1.0 - smoothstep(0.55, 0.75, worn));
+  }
 
   // Weathering: rust and grime run down from seams and tops; sand piles against the base.
   float n1 = texture2D(uNoiseTex, vec2(uv.x / 37.0, uv.y / 900.0) + seed).r;
@@ -234,6 +258,7 @@ void main() {
   float shadow = smoothstep(-10.0, 10.0, vWorld.y - shadowCeiling(vWorld.xz));
   shadow = mix(shadow, 1.0, step(INNER_HALF, max(abs(vWorld.x), abs(vWorld.z))));
   shadow *= smoothstep(-0.05, 0.05, dot(N, uSunDir));
+  shadow *= structureShadow(vWorld, N);
   float up = 0.5 + 0.5 * n.y;
   // Occlusion: undersides, recesses, seams, and the first metres above the ground.
   float ao = mix(1.0, arm.r, nearW) * (1.0 - 0.6 * recess) * (1.0 - 0.3 * seam);
@@ -274,6 +299,7 @@ void main() {
     color += lit * lamp * (core * 140.0 + pool * 4.0 * albedo);
   }
 
+  color += glow * vec3(1.0, 0.6, 0.26) * 28.0;
   // Flare flame: brightest at the lip, flickering.
   if (mat == 7) {
     float h = clamp(vLocal.y / vSize.y * 0.5 + 0.5, 0.0, 1.0);
@@ -468,6 +494,51 @@ function instanced(geometry: THREE.BufferGeometry, list: Drawn[]): THREE.Instanc
   return geo;
 }
 
+/**
+ * Shadows of the structures on each other, where they stand close together (the refinery and the comb):
+ * the height of their combined shadow volume over a square of the playa, swept like the terrain's.
+ */
+function structureShadowField(): { texture: THREE.DataTexture; region: THREE.Vector3 } {
+  const N = 1024;
+  const near = STRUCTURES.filter((p) => (p.family === 'refinery' || p.family === 'comb') && p.hy * 2 >= 15);
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const p of near) {
+    const r = Math.hypot(p.hx, p.hz);
+    x0 = Math.min(x0, p.x - r); x1 = Math.max(x1, p.x + r);
+    z0 = Math.min(z0, p.z - r); z1 = Math.max(z1, p.z + r);
+  }
+  const size = Math.max(x1 - x0, z1 - z0) + 200;
+  x0 = (x0 + x1 - size) / 2;
+  z0 = (z0 + z1 - size) / 2;
+  const cell = size / N;
+  const tops = new Float32Array(N * N).fill(-1000);
+  for (const p of near) {
+    // Footprint at mid height; decks and beams with air under them are left out by the thickness test above.
+    const s = (1 + p.taper) / 2;
+    const hx = p.hx * s, hz = p.hz * s;
+    const r = Math.hypot(hx, hz);
+    const c = Math.cos(p.yaw), sn = Math.sin(p.yaw);
+    const top = p.y + p.hy;
+    const i0 = Math.max(0, Math.floor((p.x - r - x0) / cell)), i1 = Math.min(N - 1, Math.ceil((p.x + r - x0) / cell));
+    const j0 = Math.max(0, Math.floor((p.z - r - z0) / cell)), j1 = Math.min(N - 1, Math.ceil((p.z + r - z0) / cell));
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const dx = x0 + (i + 0.5) * cell - p.x, dz = z0 + (j + 0.5) * cell - p.z;
+        const lx = c * dx - sn * dz, lz = sn * dx + c * dz;
+        const inside = p.kind === 'cyl' ? lx * lx + lz * lz <= hx * hx : Math.abs(lx) <= hx && Math.abs(lz) <= hz;
+        if (inside && top > tops[j * N + i]) tops[j * N + i] = top;
+      }
+    }
+  }
+  const field = sunShadow(tops, N, cell);
+  const data = new Uint16Array(N * N);
+  for (let k = 0; k < data.length; k++) data[k] = THREE.DataUtils.toHalfFloat(field[k]);
+  const texture = new THREE.DataTexture(data, N, N, THREE.RedFormat, THREE.HalfFloatType);
+  texture.magFilter = texture.minFilter = THREE.LinearFilter;
+  texture.needsUpdate = true;
+  return { texture, region: new THREE.Vector3(x0, z0, 1 / size) };
+}
+
 /** Draws every shared collision primitive and its dressing: two instanced draw calls for the whole world. */
 export class Structures {
   readonly group = new THREE.Group();
@@ -476,9 +547,12 @@ export class Structures {
   /** Primitives drawn, including dressing. */
   count = 0;
   private meshes: THREE.Mesh[] = [];
+  private shadowTex: THREE.Texture;
 
   constructor(tex: TextureArrays, groundTex: THREE.Texture, private density: number) {
     const all = this.list();
+    const shadowField = structureShadowField();
+    this.shadowTex = shadowField.texture;
     const make = (cylinder: boolean) => {
       const list = all.filter(({ p }) => (p.kind === 'cyl') === cylinder);
       const base = cylinder ? new THREE.CylinderGeometry(1, 1, 2, 40, 1) : new THREE.BoxGeometry(2, 2, 2);
@@ -487,10 +561,19 @@ export class Structures {
           ...atmosphereUniforms,
           uAlbedo: { value: tex.albedo }, uNormal: { value: tex.normal }, uArm: { value: tex.arm }, uMean: { value: tex.means },
           uGroundTex: { value: groundTex },
+          uStructShadow: { value: shadowField.texture }, uStructRegion: { value: shadowField.region },
         },
         defines: { CYLINDER: cylinder ? 1 : 0 },
         vertexShader: VERT,
         fragmentShader: FRAG.replace('void main() {', `uniform sampler2D uGroundTex;
+uniform sampler2D uStructShadow;
+uniform vec3 uStructRegion; // min x, min z, 1 / size
+// Sun visibility past the other structures. Sampled a little off the surface, so a building does not shade its own walls.
+float structureShadow(vec3 P, vec3 N) {
+  vec2 uv = (P.xz + N.xz * 11.0 + uSunDir.xz * 5.0 - uStructRegion.xy) * uStructRegion.z;
+  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return 1.0;
+  return smoothstep(-3.0, 5.0, P.y + 6.0 - textureLod(uStructShadow, uv, 0.0).r);
+}
 float shadowCeilingGround(vec2 xz) {
   // Terrain height from the surface texture's companion: coarse, only used to pile sand at the base.
   return textureLod(uGroundTex, (xz + INNER_HALF) / (2.0 * INNER_HALF), 0.0).r;
@@ -529,6 +612,7 @@ void main() {`),
 
   dispose(): void {
     this.materials.forEach((m) => m.dispose());
+    this.shadowTex.dispose();
     this.group.children.forEach((c) => (c as THREE.Mesh).geometry.dispose());
   }
 }

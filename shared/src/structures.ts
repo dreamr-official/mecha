@@ -185,7 +185,21 @@ function well(x: number, z: number): void {
 
 function monolith(x: number, z: number, yaw: number, height: number): void {
   const g = ground(x, z);
-  part('monolith', StructMaterial.Basalt, x, z, yaw, 0, g - ROOT, 0, height * 0.42, height + ROOT, height * 0.2, 0.55);
+  // A split stele: two pylons on a stepped plinth, tied by a lintel, with a slot to fly through.
+  const w = height * 0.42;
+  const d = height * 0.2;
+  const gap = Math.max(75, height * 0.12);
+  const pw = (w - gap) / 2;
+  const foot = height * 0.16;
+  const lintel = height * 0.8;
+  part('monolith', StructMaterial.Basalt, x, z, yaw, 0, g - ROOT, 0, w * 1.12, foot * 0.5 + ROOT, d * 1.4);
+  part('monolith', StructMaterial.Basalt, x, z, yaw, 0, g + foot * 0.5, 0, w, foot * 0.5, d * 1.15);
+  for (const side of [-1, 1]) {
+    part('monolith', StructMaterial.Basalt, x, z, yaw, side * (gap + pw) / 2, g + foot, 0, pw, lintel - foot, d);
+    // Horns of unequal height break the top.
+    part('monolith', StructMaterial.Basalt, x, z, yaw, side * (w - pw * 0.6) / 2, g + height * 0.9, 0, pw * 0.6, height * (side < 0 ? 0.1 : 0.06), d * 0.8, 0.7);
+  }
+  part('monolith', StructMaterial.Basalt, x, z, yaw, 0, g + lintel, 0, w, height * 0.1, d);
   sites.push({ family: 'monolith', name: 'MONOLITH', x, y: g + height, z, radius: height * 0.4 });
 }
 

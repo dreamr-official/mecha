@@ -154,7 +154,7 @@ function surfaceTexture(surf: Float32Array, masks: Uint8Array, n: number, spacin
  * Sweep the height field away from the sun: each cell's shadow height is the larger of its own
  * height and its sunward neighbour's shadow height less the sun's drop over that step.
  */
-function sunShadow(surf: Float32Array, n: number, spacing: number): Float32Array {
+export function sunShadow(surf: Float32Array, n: number, spacing: number): Float32Array {
   const [sx, sy, sz] = SUN_DIR;
   if (Math.abs(sz) < Math.abs(sx)) throw new Error('shadow sweep assumes the sun azimuth is nearer the z axis');
   const out = new Float32Array(n * n);

@@ -336,9 +336,10 @@ void main() {
     if (m.a > 0.05) {
       // One sample of the rock at its coarse scale, on the face's dominant axis: distant walls keep their relief.
       bool alongX = abs(N.x) > abs(N.z);
-      vec2 cu = alongX ? P.zy : P.xy;
-      vec2 cdx = alongX ? gDx.zy : gDx.xy;
-      vec2 cdy = alongX ? gDy.zy : gDy.xy;
+      bool plan = N.y > max(abs(N.x), abs(N.z));
+      vec2 cu = plan ? P.xz : alongX ? P.zy : P.xy;
+      vec2 cdx = plan ? gDx.xz : alongX ? gDx.zy : gDx.xy;
+      vec2 cdy = plan ? gDy.xz : alongX ? gDy.zy : gDy.xy;
       vec3 rock = paleRock(textureGrad(uAlbedo, vec3(cu / 370.0, 1.0), cdx / 370.0, cdy / 370.0).rgb / uMean[1]);
       TAP(1)
       cliffCol *= rock;
@@ -384,11 +385,13 @@ void main() {
     if (wPlaya > 0.0) project(4.0, P.xz, gDx.xz, gDy.xz, X, Z, 14.0, 170.0, b.playaCol, wPlaya);
     if (wCliff > 0.0) {
       // Two side projections only where the face runs diagonally; most of a wall needs one.
-      vec2 t = pow(abs(N.xz), vec2(4.0));
-      t = max(t / max(t.x + t.y, 1e-4) - 0.15, 0.0);
-      t /= t.x + t.y;
+      // Sloping rock takes the plan projection as well, or the side ones smear down it.
+      vec3 t = pow(abs(N), vec3(4.0));
+      t = max(t / (t.x + t.y + t.z) - 0.15, 0.0);
+      t /= t.x + t.y + t.z;
       if (t.x > 0.0) project(1.0, P.zy, gDx.zy, gDy.zy, Z * sign(N.x), Y, 44.0, 370.0, b.strata, wCliff * t.x);
-      if (t.y > 0.0) project(1.0, P.xy, gDx.xy, gDy.xy, X * sign(N.z), Y, 44.0, 370.0, b.strata, wCliff * t.y);
+      if (t.z > 0.0) project(1.0, P.xy, gDx.xy, gDy.xy, X * sign(N.z), Y, 44.0, 370.0, b.strata, wCliff * t.z);
+      if (t.y > 0.0) project(1.0, P.xz, gDx.xz, gDy.xz, X, Z, 44.0, 370.0, b.strata, wCliff * t.y);
     }
     float total = wSand + wGravel + wSlab + wPlaya + wCliff;
     float nearW = 1.0 - farW;
@@ -415,6 +418,8 @@ void main() {
   vec3 ambient = mix(uGroundBounce, uSkyAmbient, up) * ao;
   // Sunlit ground and walls throw warm light into shadowed faces that look away from the sun.
   ambient += uSunColor * vec3(0.5, 0.4, 0.3) * 0.085 * (0.6 + 0.4 * ao) * clamp(0.6 - dot(n, uSunDir) * 0.4, 0.0, 1.0) * (1.0 - 0.6 * up) * (1.0 + 2.0 * (1.0 - shadow));
+  // Out of the sun the fill is the open sky and the light off the far wall and the sand floor.
+  ambient += (uSkyAmbient * 0.65 + uSunColor * vec3(0.5, 0.42, 0.33) * 0.085) * (1.0 - shadow) * (0.5 + 0.5 * ao);
   vec3 color = albedo / PI * (direct + ambient);
 
   #if !SIMPLE
