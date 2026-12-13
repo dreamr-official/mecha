@@ -4,8 +4,8 @@
 // terrain, ceiling and map-edge avoidance.
 import { AIRCRAFT, type AircraftId, type AircraftSpec } from './aircraft';
 import { LOADOUT, angleOff, dist, leadPoint, norm, rand, sub, type CombatSim, type LockState } from './combat';
-import { neutralInput, type FlightState, type PilotInput } from './flight';
-import { clamp, damp, v3, type Quat, type Vec3 } from './math';
+import { GRAVITY, NEUTRAL_THROTTLE, neutralInput, steerToward, type FlightState, type PilotInput, type Steering } from './flight';
+import { clamp, damp, v3, type Vec3 } from './math';
 import { CEILING, WORLD_SIZE, heightAt } from './terrain';
 
 export interface AiContact {
@@ -74,7 +74,6 @@ export function createAiBrain(opts: AiOptions = {}): AiBrain {
 
 const FWD: Vec3 = [0, 0, -1];
 const UP: Vec3 = [0, 1, 0];
-const conj = (q: Quat): Quat => [-q[0], -q[1], -q[2], q[3]];
 /** Height above ground the AI tries never to go below (m). */
 const FLOOR = 140;
 const EDGE = WORLD_SIZE / 2 - 3500;
@@ -88,59 +87,51 @@ interface Steer {
   gain: number;
 }
 
-/**
- * Bank-to-turn controller: roll until the target direction lies in the lift plane, then pull.
- * Close to the target direction it switches to small pitch/yaw corrections for precise aim.
- */
-export function steerToward(f: FlightState, s: Steer, out: PilotInput): void {
-  const inv = conj(f.quat);
-  const l = v3.rotate(s.dir, inv);
-  const off = Math.atan2(Math.hypot(l[0], l[1]), -l[2]);
-  // 0 = fine aiming, 1 = full bank-and-pull.
-  const coarse = clamp((off - 0.06) / 0.25, 0, 1);
+const angleBetween = (a: Vec3, b: Vec3) => Math.acos(clamp(v3.dot(a, b), -1, 1));
+const steering: Steering = { pitch: 0, roll: 0, yaw: 0 };
 
-  const upL = v3.rotate(s.up ?? UP, inv);
-  const levelErr = Math.atan2(upL[0], upL[1]);
-  const bankErr = Math.atan2(l[0], l[1]);
-  const rollErr = bankErr * coarse + levelErr * (1 - coarse);
-  const roll = clamp(rollErr * 3.2 + f.angVel[2] * 0.25, -1, 1);
-
-  const pitchErr = Math.atan2(l[1], -l[2]);
-  const yawErr = Math.atan2(l[0], -l[2]);
-  // Only pull once the lift vector is roughly on the target; pulling early swings the nose the wrong way.
-  const aligned = clamp(Math.cos(bankErr) * 1.6 - 0.2, 0, 1);
-  const pull = clamp(off * 3.5, 0, 1) * aligned;
-  const pitch = coarse * pull + (1 - coarse) * clamp(pitchErr * 7 - f.angVel[0] * 0.5, -1, 1);
-  const yaw = clamp(yawErr * (coarse > 0.5 ? 1.2 : 6) + f.angVel[1] * 0.4, -1, 1);
-
-  out.roll = roll;
-  out.pitch = clamp(pitch, -1, 1) * (0.55 + 0.45 * s.gain);
-  out.yaw = yaw;
+/** Points the nose along `s.dir` with the flight model's own fly-by-wire law, scaled by how hard this pilot pulls. */
+export function aiSteer(f: FlightState, spec: AircraftSpec, s: Steer, out: PilotInput): void {
+  steerToward(f, spec, s.dir, steering);
+  out.roll = steering.roll;
+  out.pitch = steering.pitch * (steering.pitch > 0 ? 0.55 + 0.45 * s.gain : 1);
+  out.yaw = steering.yaw;
 }
 
 /** Throttle, afterburner and airbrake to hold a speed. */
 function holdSpeed(f: FlightState, spec: AircraftSpec, want: number, out: PilotInput): void {
   const speed = v3.len(f.vel);
-  out.throttle = clamp((want - spec.minSpeed) / (spec.maxSpeed - spec.minSpeed), 0, 1);
+  const idle = spec.minSpeed * 0.5;
+  const base = want <= spec.cruiseSpeed
+    ? (NEUTRAL_THROTTLE * (want - idle)) / (spec.cruiseSpeed - idle)
+    : NEUTRAL_THROTTLE + ((1 - NEUTRAL_THROTTLE) * (want - spec.cruiseSpeed)) / (spec.maxSpeed - spec.cruiseSpeed);
+  out.throttle = clamp(base + (want - speed) * 0.012, 0, 1);
   out.boost = want > spec.maxSpeed + 15 && speed < want - 5;
-  out.brake = speed > want + 45;
+  out.brake = speed > want + 60;
+}
+
+/** Radius of the tightest pull-out the airframe can fly at this speed, with a margin for reaction time (m). */
+function pullRadius(spec: AircraftSpec, speed: number): number {
+  const g = Math.min(spec.maxG, (speed / spec.minSpeed) ** 2) * 0.6 - 1;
+  return (speed * speed) / (GRAVITY * Math.max(g, 0.5));
 }
 
 /**
  * How urgently the aircraft must climb, 0 (fine) to 1+ (about to hit), and which way is lower ground.
- * Looks along the velocity vector and to both sides.
+ * Looks along the velocity vector and to both sides, and keeps enough height to pull out of the current dive.
  */
-function terrainDanger(f: FlightState): { urgency: number; side: number } {
+function terrainDanger(f: FlightState, spec: AircraftSpec): { urgency: number; side: number } {
   const speed = Math.max(v3.len(f.vel), 60);
   const dir = v3.scale(f.vel, 1 / speed);
-  let urgency = 0;
+  const pullOut = dir[1] < 0 ? pullRadius(spec, speed) * (1 - Math.sqrt(Math.max(0, 1 - dir[1] * dir[1]))) : 0;
+  const need = FLOOR + speed * 0.25;
+  let urgency = (need + pullOut - (f.pos[1] - heightAt(f.pos[0], f.pos[2]))) / need;
   for (let i = 1; i <= 5; i++) {
     const t = i * 0.8;
     const x = f.pos[0] + f.vel[0] * t;
     const z = f.pos[2] + f.vel[2] * t;
     // Assume it can arrest some of its sink rate over the look-ahead.
     const y = f.pos[1] + Math.min(f.vel[1], 0) * t + Math.max(f.vel[1], 0) * t * 0.5;
-    const need = FLOOR + speed * 0.25;
     const margin = y - heightAt(x, z);
     urgency = Math.max(urgency, (need - margin) / need + (margin < 0 ? 0.5 : 0));
   }
@@ -264,7 +255,7 @@ export function thinkAi(b: AiBrain, self: AiContact, view: AiView, dt: number): 
     const right = v3.rotate([1, 0, 0], f.quat);
     steer.dir = norm(v3.add(v3.add(v3.scale(right, b.jinkSide), UP, 0.35 * Math.sin(b.jink * 3)), fwd, 0.15));
     steer.gain = 1;
-    wantSpeed = b.burst < -0.2 ? spec.minSpeed * 1.3 : spec.boostSpeed;
+    wantSpeed = b.burst < -0.2 ? spec.minSpeed * 1.6 : spec.cornerSpeed * 1.5;
   } else if (target && !(leader && nearestHostile > b.sensorRange * 0.6)) {
     const tf = target.flight;
     const range = dist(tf.pos, f.pos);
@@ -283,9 +274,9 @@ export function thinkAi(b: AiBrain, self: AiContact, view: AiView, dt: number): 
       b.mode = 'attack';
       steer.dir = norm(sub(aim, f.pos));
       // Match the target's speed with a little overtake, so it stays in the gun envelope.
-      wantSpeed = clamp(v3.len(tf.vel) + (range - 450) * 0.25, spec.minSpeed * 1.4, spec.boostSpeed);
+      wantSpeed = clamp(v3.len(tf.vel) + (range - 450) * 0.25, spec.cornerSpeed, spec.maxSpeed * 1.15);
       const off = angleOff(f, aim);
-      const window = Math.atan2(LOADOUT[target.aircraft].hitRadius * (1.2 + (1 - b.skill)), range);
+      const window = Math.max(0.012, Math.atan2(LOADOUT[target.aircraft].hitRadius * (1.5 + 1.5 * (1 - b.skill)), range));
       if (off < window && !view.overheated) {
         if (b.burst <= -0.4 - (1 - b.skill)) b.burst = 0.5 + rand(b.rng) * 0.9;
         fire = b.burst > 0;
@@ -315,6 +306,8 @@ export function thinkAi(b: AiBrain, self: AiContact, view: AiView, dt: number): 
     steer.dir = norm(sub(v3.add(slot, lfwd, ahead), f.pos));
     if (off < 120) steer.up = v3.rotate(UP, lf.quat);
     wantSpeed = clamp(lspeed + along * 0.6, spec.minSpeed * 1.2, spec.boostSpeed);
+    // Light the burner with the leader instead of waiting to fall behind.
+    if (lf.boost > 0.3 && along > -30) wantSpeed = Math.max(wantSpeed, spec.maxSpeed + 40);
     steer.gain = off > 400 ? 1 : 0.7;
   } else {
     b.mode = 'patrol';
@@ -333,7 +326,21 @@ export function thinkAi(b: AiBrain, self: AiContact, view: AiView, dt: number): 
     steer.dir = norm(v3.add(steer.dir, home, clamp((edge - EDGE) / 1500, 0, 3)));
   }
   if (f.pos[1] > CEILING - 1200) steer.dir = norm(v3.add(steer.dir, UP, -clamp((f.pos[1] - (CEILING - 1200)) / 600, 0, 2)));
-  const danger = terrainDanger(f);
+  // A fight is won at corner speed: when the target is well off the nose, slow down to turn tighter.
+  if ((b.mode === 'pursue' || b.mode === 'attack') && angleBetween(fwd, steer.dir) > 0.5) wantSpeed = Math.min(wantSpeed, spec.cornerSpeed * 1.35);
+  // Never dive steeper than the height in hand can absorb.
+  const spare = f.pos[1] - heightAt(f.pos[0], f.pos[2]) - FLOOR * 2.5;
+  const minY = -Math.sin(Math.acos(clamp(1 - Math.max(spare, 0) / pullRadius(spec, Math.max(speed, spec.cruiseSpeed)), 0.35, 1)));
+  if (steer.dir[1] < minY) {
+    const flatLen = Math.hypot(steer.dir[0], steer.dir[2]);
+    const flat: Vec3 = flatLen > 0.05 ? [steer.dir[0] / flatLen, 0, steer.dir[2] / flatLen] : norm([fwd[0], 0, fwd[2]]);
+    const c = Math.sqrt(1 - minY * minY);
+    steer.dir = [flat[0] * c, minY, flat[2] * c];
+  }
+  const diving = speed > 1 ? -f.vel[1] / speed : 0;
+  // Steep and fast is how aircraft get buried: shed speed before the pull-out gets too wide.
+  if (diving > 0.5 && speed > spec.maxSpeed) wantSpeed = Math.min(wantSpeed, spec.maxSpeed);
+  const danger = terrainDanger(f, spec);
   if (danger.urgency > 0) {
     const flat = norm([f.vel[0], 0, f.vel[2]]);
     const right: Vec3 = [-flat[2], 0, flat[0]];
@@ -345,7 +352,7 @@ export function thinkAi(b: AiBrain, self: AiContact, view: AiView, dt: number): 
       steer.up = null;
       steer.gain = 1;
       fire = false;
-      wantSpeed = Math.max(wantSpeed, spec.cruiseSpeed);
+      wantSpeed = diving > 0.2 ? spec.cornerSpeed * 1.3 : Math.max(wantSpeed, spec.cruiseSpeed);
     }
   }
   // Too slow to manoeuvre: unload and accelerate.
@@ -355,7 +362,7 @@ export function thinkAi(b: AiBrain, self: AiContact, view: AiView, dt: number): 
   const prevPitch = out.pitch;
   const prevRoll = out.roll;
   const prevYaw = out.yaw;
-  steerToward(f, steer, out);
+  aiSteer(f, spec, steer, out);
   // Hands are not infinitely fast: ease the stick, quicker for better pilots.
   const k = damp(8 + b.skill * 10, dt);
   out.pitch = prevPitch + (out.pitch - prevPitch) * k;

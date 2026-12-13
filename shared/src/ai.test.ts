@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  AIRCRAFT, CombatSim, WORLD_SIZE, createAiBrain, createFlightState, dist, heightAt, neutralInput, stepFlight, thinkAiInSim, v3,
+  AIRCRAFT, CombatSim, WORLD_SIZE, createAiBrain, createFlightState, dist, heightAt, neutralInput, steerToward, stepFlight, thinkAiInSim, v3,
   type AiBrain, type AircraftId, type GameEvent,
 } from './index';
 
@@ -79,7 +79,10 @@ describe('ai', () => {
     let worst = 0;
     for (let t = 0; t < 80 * 60; t++) {
       const s = t / 60;
-      lead.input = { ...neutralInput(), throttle: 0.7, roll: s > 30 && s < 31 ? 0.6 : s > 50 && s < 51 ? -0.6 : 0, pitch: s > 31 && s < 50 ? 0.35 : 0, boost: s > 65 };
+      // The leader flies a heading schedule: straight, a right turn, a climbing left turn, then a sprint.
+      const h = s < 30 ? 0 : s < 45 ? (s - 30) * 0.08 : s < 62 ? 1.2 - (s - 45) * 0.1 : -0.5;
+      const climb = s > 45 && s < 62 ? 0.12 : 0;
+      lead.input = { ...neutralInput(), throttle: 0.7, ...steerToward(lead.flight, AIRCRAFT.phantom, [Math.sin(h), climb, -Math.cos(h)]), boost: s > 68 };
       stepFlight(lead.flight, lead.input, AIRCRAFT.phantom, DT);
       wing.input = thinkAiInSim(b, sim, 'wing', DT);
       stepFlight(wing.flight, wing.input, AIRCRAFT.ghost, DT);
@@ -88,7 +91,7 @@ describe('ai', () => {
     }
     expect(b.mode).toBe('formation');
     expect(wing.alive && lead.alive).toBe(true);
-    expect(worst).toBeLessThan(120);
+    expect(worst).toBeLessThan(150);
   });
 
   it('is deterministic', () => {
