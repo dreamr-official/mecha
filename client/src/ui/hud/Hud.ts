@@ -92,7 +92,8 @@ export class Hud {
     this.h = window.innerHeight;
     this.canvas.width = Math.round(this.w * this.dpr);
     this.canvas.height = Math.round(this.h * this.dpr);
-    this.s = Math.min(1.4, Math.max(0.78, Math.min(this.w / 1440, this.h / 810)));
+    // The floor keeps symbology legible on small windows, but gives way on narrow ones so the tapes stay on screen.
+    this.s = Math.min(1.4, Math.max(Math.min(0.78, this.w / 1000), Math.min(this.w / 1440, this.h / 810)));
   };
 
   private bind(ctx: GameContext) {
