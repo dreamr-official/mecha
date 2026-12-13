@@ -149,10 +149,10 @@ export class AircraftView {
     }
     this.exhaust = new Exhaust(f.engines);
     this.body.add(this.exhaust.group);
-    if (fx.quality === 'high') {
-      this.shimmer = new HeatShimmer(f.engines);
-      this.body.add(this.shimmer.mesh);
-    }
+    // Built on every tier and shown only on high, so a tier change mid-flight takes effect on existing aircraft.
+    this.shimmer = new HeatShimmer(f.engines);
+    this.shimmer.mesh.visible = fx.quality === 'high';
+    this.body.add(this.shimmer.mesh);
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(f.lights.flatMap((p) => [p.x, p.y, p.z]), 3));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(f.lights.length * 3), 3));
@@ -163,7 +163,7 @@ export class AircraftView {
     this.body.add(this.lights);
     this.setHostile(this.hostile);
     this.lastTips = f.tips.map(() => new THREE.Vector3());
-    this.stats = { triangles: f.triangles, drawCalls: f.parts.length + f.surfaces.length + f.engines.length * 2 + 1 + (this.shimmer ? 1 : 0) };
+    this.stats = { triangles: f.triangles, drawCalls: f.parts.length + f.surfaces.length + f.engines.length * 2 + 1 + (this.shimmer?.mesh.visible ? 1 : 0) };
   }
 
   /** Friendly aircraft wear cold paint and lights; hostile ones are the only saturated warm thing in the sky. */
@@ -216,7 +216,10 @@ export class AircraftView {
     const thrust = flight.thrust;
     const boost = flight.boost;
     this.exhaust?.update(time, thrust, boost);
-    this.shimmer?.update(time, thrust, boost);
+    if (this.shimmer) {
+      this.shimmer.mesh.visible = fx.quality === 'high';
+      this.shimmer.update(time, thrust, boost);
+    }
     // Cold titanium at cruise; the petals only glow, warm, once reheat is lit.
     this.nozzle.emissiveIntensity = (thrust * 0.02 + boost * 0.3) * HDR_GAIN;
     this.hull.uDamage.value += (this.damage - this.hull.uDamage.value) * (1 - Math.exp(-6 * dt));
