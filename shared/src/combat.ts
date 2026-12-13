@@ -442,7 +442,7 @@ export class CombatSim {
     this.stepBullets(dt);
     this.stepFlares(dt);
     this.stepMissiles(dt);
-    if (this.opts.collisions !== false) this.collide();
+    if (this.opts.collisions !== false) this.collide(dt);
     const out = this.events;
     this.events = [];
     return out;
@@ -694,7 +694,7 @@ export class CombatSim {
     }
   }
 
-  private collide() {
+  private collide(dt: number) {
     const list = [...this.combatants.values()];
     for (let i = 0; i < list.length; i++) {
       const a = list[i]!;
@@ -703,7 +703,12 @@ export class CombatSim {
         const b = list[j]!;
         if (!b.alive || b.shield > 0) continue;
         const r = (LOADOUT[a.aircraft].hitRadius + LOADOUT[b.aircraft].hitRadius) * 0.6;
-        if (dist(a.flight.pos, b.flight.pos) > r) continue;
+        // Closest approach over the tick just flown, so fast head-on passes cannot skip through.
+        const d = sub(a.flight.pos, b.flight.pos);
+        const w = sub(a.flight.vel, b.flight.vel);
+        const ww = v3.dot(w, w);
+        const back = ww > 1e-6 ? clamp(v3.dot(d, w) / ww, 0, dt) : 0;
+        if (Math.hypot(d[0] - w[0] * back, d[1] - w[1] * back, d[2] - w[2] * back) > r) continue;
         this.destroy(a, 'collision', b.id);
         this.destroy(b, 'collision', a.id);
         break;
