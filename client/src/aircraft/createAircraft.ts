@@ -215,7 +215,8 @@ export class AircraftView {
     const boost = flight.boost;
     this.exhaust?.update(time, thrust, boost);
     this.shimmer?.update(time, thrust, boost);
-    this.nozzle.emissiveIntensity = 0.04 + thrust * 0.14 + boost * 0.7;
+    // Cold titanium at cruise; the petals only glow, warm, once reheat is lit.
+    this.nozzle.emissiveIntensity = thrust * 0.02 + boost * 0.3;
     this.hull.uDamage.value += (this.damage - this.hull.uDamage.value) * (1 - Math.exp(-6 * dt));
     this.hull.uTime.value = time;
     if (this.lights) (this.lights.material as THREE.PointsMaterial).opacity = this.hostile ? 1 : 0.55 + 0.45 * Math.sign(Math.sin(time * 5.2) + 0.9);

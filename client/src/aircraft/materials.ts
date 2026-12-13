@@ -177,5 +177,5 @@ export function sharedMaterial(name: string): THREE.MeshStandardMaterial {
 
 /** Engine nozzle: titanium that heats from cold blue-white to reheat orange. One per aircraft. */
 export function nozzleMaterial(): THREE.MeshStandardMaterial {
-  return track(new THREE.MeshStandardMaterial({ color: PALETTE.titanium, metalness: 0.95, roughness: 0.34, emissive: PALETTE.exhaustSheath, emissiveIntensity: 0, side: THREE.DoubleSide }));
+  return track(new THREE.MeshStandardMaterial({ color: PALETTE.titanium, metalness: 0.95, roughness: 0.34, emissive: PALETTE.reheat, emissiveIntensity: 0, side: THREE.DoubleSide }));
 }
