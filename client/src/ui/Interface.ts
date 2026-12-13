@@ -209,7 +209,8 @@ export class Interface implements System {
           const t = e.target;
           if (e.code === 'Tab') this.tabbing = true;
           // Only a control the pilot tabbed to takes Enter and arrows; otherwise Enter stays the screen's main action.
-          const onControl = this.tabbing && t instanceof HTMLElement && t.matches('button, a, input[type="range"], [role="slider"]');
+          const reachable = t instanceof HTMLElement && (!this.menu.settingsOpen || t.closest('.sheet') !== null);
+          const onControl = this.tabbing && reachable && t.matches('button, a, input[type="range"], [role="slider"]');
           if (onControl && /^(Enter|NumpadEnter|Space|Arrow)/.test(e.code)) return;
           if (!this.menu.key(e)) return;
           e.preventDefault();
