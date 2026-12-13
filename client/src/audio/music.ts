@@ -42,7 +42,7 @@ export class Music {
     this.bus.connect(out);
     this.wet = gain(ac, 0.55);
     this.wet.connect(sh.reverb);
-    this.padFilter = filter(ac, 'lowpass', 600, 0.5);
+    this.padFilter = filter(ac, 'lowpass', 900, 0.5);
     this.padFilter.connect(this.bus);
     this.padFilter.connect(this.wet);
   }
@@ -56,7 +56,7 @@ export class Music {
       // Change key centre of gravity on the next chord boundary rather than mid-phrase.
       this.mode = mode;
     }
-    glide(this.padFilter.frequency, 420 + 2100 * this.intensity * this.intensity, now, 0.8);
+    glide(this.padFilter.frequency, 900 + 2100 * this.intensity * this.intensity, now, 0.8);
     if (!this.started || this.nextBeat < now - 1) {
       this.started = true;
       this.nextBeat = now + 0.1;
@@ -112,15 +112,16 @@ export class Music {
   private pad(note: number, t: number, len: number) {
     const ac = this.sh.ac;
     const g = gain(ac, 0);
-    const level = 0.028;
+    const level = 0.036;
     g.gain.setValueAtTime(0, t);
     g.gain.linearRampToValueAtTime(level, t + 3.2);
     g.gain.setValueAtTime(level, t + len - 0.5);
     g.gain.linearRampToValueAtTime(0, t + len + 3.8);
-    for (const cents of [-7, 6]) {
+    // The third voice sits an octave up, so the chord still reads where there is no bass.
+    for (const [cents, octave] of [[-7, 1], [6, 1], [3, 2]]) {
       const o = ac.createOscillator();
       o.type = 'sawtooth';
-      o.frequency.value = midi(note);
+      o.frequency.value = midi(note) * octave;
       o.detune.value = cents;
       o.start(t);
       o.stop(t + len + 4);
@@ -135,7 +136,7 @@ export class Music {
     o.type = 'sine';
     o.frequency.value = midi(note);
     const g = gain(ac, 0);
-    const level = 0.2;
+    const level = 0.075;
     g.gain.setValueAtTime(0, t);
     g.gain.linearRampToValueAtTime(level, t + 1.5);
     g.gain.setValueAtTime(level, t + len - 0.6);

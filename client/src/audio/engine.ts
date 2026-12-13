@@ -40,6 +40,7 @@ export class EngineVoice {
   private windG: GainNode;
   private hissG: GainNode;
   private buffetG: GainNode;
+  private cabinG: GainNode;
   private sources: AudioScheduledSourceNode[] = [];
 
   constructor(private sh: Shared, windOut: AudioNode) {
@@ -77,6 +78,19 @@ export class EngineVoice {
     this.sources.push(this.whistle);
     this.whistleG = gain(ac, 0);
     chain(this.whistle, this.whistleG, this.out);
+
+    // Cockpit tone: the 400 Hz electrical supply and the air system, which carry on small speakers
+    // where the rumble does not.
+    this.cabinG = gain(ac, 0);
+    for (const [mult, level] of [[1, 0.5], [2, 0.3], [3, 0.2], [5, 0.08]]) {
+      const o = ac.createOscillator();
+      o.frequency.value = 400 * mult;
+      o.start();
+      this.sources.push(o);
+      chain(o, gain(ac, level * 0.05), this.cabinG);
+    }
+    chain(this.track(loop(ac, sh.pink, 1.3)), filter(ac, 'bandpass', 2400, 0.5), gain(ac, 0.3), this.cabinG);
+    this.cabinG.connect(this.out);
 
     // Afterburner: overdriven low noise with an unstable crackle riding on it.
     this.burnF = filter(ac, 'lowpass', 500, 0.6);
@@ -121,17 +135,17 @@ export class EngineVoice {
     const power = clamp01(0.18 + 0.82 * thrust + 0.12 * surge) * run;
 
     glide(this.rumbleF.frequency, 70 + 150 * power + 90 * boost, now);
-    glide(this.rumbleG.gain, (0.16 + 0.5 * power) * run, now);
+    glide(this.rumbleG.gain, (0.09 + 0.27 * power) * run, now);
 
-    glide(this.coreF.frequency, 260 + 900 * power + 500 * boost + 260 * Math.max(0, surge), now);
-    glide(this.coreG.gain, (0.05 + 0.34 * power * power) * run, now);
+    glide(this.coreF.frequency, 420 + 1100 * power + 500 * boost + 260 * Math.max(0, surge), now);
+    glide(this.coreG.gain, (0.1 + 0.42 * power * power) * run, now);
 
     const pitch = 150 + 520 * power + 160 * speed + 70 * surge;
     for (const o of this.whine) glide(o.frequency, pitch, now, 0.12);
     glide(this.whineF.frequency, pitch * 2.6, now, 0.12);
-    glide(this.whineG.gain, (0.03 + 0.075 * power) * run * (1 - 0.5 * boost), now);
+    glide(this.whineG.gain, (0.07 + 0.15 * power) * run * (1 - 0.5 * boost), now);
     glide(this.whistle.frequency, 2300 + 3600 * power, now, 0.15);
-    glide(this.whistleG.gain, 0.014 * power * run * (1 - 0.6 * boost), now);
+    glide(this.whistleG.gain, 0.03 * power * run * (1 - 0.6 * boost), now);
 
     glide(this.burnF.frequency, 240 + 900 * boost + 300 * Math.max(0, surge), now);
     glide(this.burnG.gain, 0.38 * boost * boost * run, now, 0.09);
@@ -140,7 +154,8 @@ export class EngineVoice {
     const q = speed * speed;
     glide(this.windF.frequency, 260 + 1900 * speed + 500 * clamp01(d.mach - 0.8), now, 0.1);
     glide(this.windG.gain, 0.42 * q + 0.05 * speed, now, 0.1);
-    glide(this.hissG.gain, 0.05 * clamp01((d.mach - 0.75) / 0.6) + 0.025 * q, now, 0.1);
+    glide(this.hissG.gain, 0.05 * clamp01((d.mach - 0.75) / 0.6) + 0.05 * q + 0.012 * speed, now, 0.1);
+    glide(this.cabinG.gain, 0.5 * run, now, 0.3);
 
     const load = clamp01((Math.abs(d.g) - 3) / 5);
     glide(this.buffetG.gain, 0.55 * load * (0.4 + 0.6 * speed), now, 0.08);
