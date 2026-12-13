@@ -342,7 +342,8 @@ export function leadPoint(shooterPos: Vec3, shooterVel: Vec3, targetPos: Vec3, t
   }
   t = Math.min(t, 3);
   // Rounds drop under gravity over the flight time; aim that much higher.
-  return [targetPos[0] + targetVel[0] * t, targetPos[1] + targetVel[1] * t + 0.5 * GRAVITY * t * t, targetPos[2] + targetVel[2] * t];
+  // The round inherits the shooter's velocity, so the nose points along the relative intercept.
+  return [targetPos[0] + v[0] * t, targetPos[1] + v[1] * t + 0.5 * GRAVITY * t * t, targetPos[2] + v[2] * t];
 }
 
 /** Angle (rad) between an aircraft's nose and a world position. */
