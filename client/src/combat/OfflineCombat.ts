@@ -14,10 +14,10 @@ interface Bot {
 }
 
 const ROSTER: { id: string; name: string; aircraft: AircraftId; team: number; skill: number }[] = [
-  { id: 'ai-wing', name: 'HALO', aircraft: 'ghost', team: 1, skill: 0.7 },
-  { id: 'ai-0', name: 'WRAITH', aircraft: 'viper', team: 2, skill: 0.45 },
-  { id: 'ai-1', name: 'ORION', aircraft: 'titan', team: 2, skill: 0.55 },
-  { id: 'ai-2', name: 'VANTA', aircraft: 'phantom', team: 2, skill: 0.65 },
+  { id: 'solo-wing', name: 'HALO', aircraft: 'ghost', team: 1, skill: 0.7 },
+  { id: 'solo-0', name: 'WRAITH', aircraft: 'viper', team: 2, skill: 0.45 },
+  { id: 'solo-1', name: 'ORION', aircraft: 'titan', team: 2, skill: 0.55 },
+  { id: 'solo-2', name: 'VANTA', aircraft: 'phantom', team: 2, skill: 0.65 },
 ];
 
 const cloneFlight = (f: FlightState): FlightState => ({ ...f, pos: [...f.pos], quat: [...f.quat], vel: [...f.vel], angVel: [...f.angVel], surfaces: { ...f.surfaces } });
@@ -99,6 +99,8 @@ export class OfflineCombat implements System {
   private stop(ctx: GameContext) {
     for (const b of this.bots) {
       ctx.scene.remove(b.entity.object);
+      // The room's roster may already have put its own aircraft under this id.
+      if (ctx.entities.get(b.entity.id) !== b.entity) continue;
       ctx.entities.delete(b.entity.id);
       ctx.events.emit('entityRemoved', b.entity);
     }
