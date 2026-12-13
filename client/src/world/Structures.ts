@@ -170,6 +170,22 @@ void main() {
     recess = pick * inside;
     albedo = mix(albedo, vec3(0.035, 0.032, 0.03) * slat, recess * clamp(30.0 / max(fwidth(uv.y) * 30.0, 1e-3), 0.0, 1.0) * 0.9);
   }
+  // Rows of small deep-set openings on some panels: the only thing on these faces at human scale.
+  if (mat <= 1 && !topFace && !cyl) {
+    float pick = step(0.62, hash21(pid * 2.3 + 9.1 + seed)) * (1.0 - recess);
+    vec2 cell = vec2(3.75, 3.75);
+    vec2 q = fract(uv / cell) * cell;
+    vec2 pq = fract(uv / 30.0) * 30.0;
+    vec2 fw = fwidth(uv);
+    vec2 lo = smoothstep(vec2(1.25, 1.0) - fw, vec2(1.25, 1.0) + fw, q);
+    vec2 hi = 1.0 - smoothstep(vec2(2.5, 2.7) - fw, vec2(2.5, 2.7) + fw, q);
+    // Keep clear of the panel seams, and fade out once an opening is under a pixel.
+    float margin = step(3.0, pq.x) * step(pq.x, 27.0) * step(3.0, pq.y) * step(pq.y, 27.0);
+    float open = pick * margin * lo.x * lo.y * hi.x * hi.y * clamp(1.2 / max(fw.x, fw.y), 0.0, 1.0);
+    // The sill catches light, the head is in shade.
+    albedo = mix(albedo, vec3(0.03, 0.03, 0.032) + 0.05 * smoothstep(2.2, 1.0, q.y), open * 0.92);
+    recess = max(recess, open * 0.6);
+  }
   albedo *= 1.0 - 0.55 * seam - 0.2 * sub;
 
   // Weathering: rust and grime run down from seams and tops; sand piles against the base.
@@ -205,6 +221,8 @@ void main() {
   // Occlusion: undersides, recesses, seams, and the first metres above the ground.
   float ao = mix(1.0, arm.r, nearW) * (1.0 - 0.6 * recess) * (1.0 - 0.3 * seam);
   ao *= mix(0.55, 1.0, smoothstep(-1.0, -0.2, N.y));
+  // Walls darken into the ground they stand on.
+  if (!topFace) ao *= mix(0.55, 1.0, smoothstep(0.0, 14.0, vWorld.y - shadowCeilingGround(vWorld.xz)));
   vec3 ambient = mix(uGroundBounce, uSkyAmbient, up) * ao;
   ambient += uSunColor * vec3(0.5, 0.4, 0.3) * 0.07 * clamp(0.6 - nl * 0.4, 0.0, 1.0) * (1.0 - 0.5 * up);
   vec3 color = albedo / PI * (uSunColor * max(nl, 0.0) * shadow + ambient);
