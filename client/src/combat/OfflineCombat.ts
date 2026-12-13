@@ -83,7 +83,7 @@ export class OfflineCombat implements System {
       // Hostiles start far out, heading in; the wingman starts on the player's wing.
       const flight = r.team === 1
         ? createFlightState([x, p.flight.pos[1], z], 0, AIRCRAFT[r.aircraft].cruiseSpeed)
-        : createFlightState([x, heightAt(x, z) + 1400, z], a + Math.PI, AIRCRAFT[r.aircraft].cruiseSpeed);
+        : createFlightState([x, heightAt(x, z) + 1400, z], a, AIRCRAFT[r.aircraft].cruiseSpeed);
       const object = createAircraftObject(r.aircraft);
       viewOf(object)?.setHostile(r.team !== 1);
       ctx.scene.add(object);
