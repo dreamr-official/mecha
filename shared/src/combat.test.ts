@@ -183,6 +183,18 @@ describe('megastructures', () => {
     expect(structureAt(b.pos[0], b.pos[1], b.pos[2], 25)).toBeGreaterThanOrEqual(0);
   });
 
+  it('stops rounds on thin floors whatever the tick phase', () => {
+    // Thinnest horizontal slab that stands clear of the ground: a round dropped through it must not slip between samples.
+    const slab = STRUCTURES.filter((p) => p.kind === 'box' && p.hx > 20 && p.hz > 20 && p.y - p.hy - heightAt(p.x, p.z) > 150)
+      .reduce((best, p) => (p.hy < best.hy ? p : best));
+    expect(slab.hy).toBeLessThan(6);
+    for (let k = 0; k < 12; k++) {
+      const b = { pos: [slab.x, slab.y + 100 + k * 1.7, slab.z] as Vec3, vel: [0, -1100, 0] as Vec3, life: 3 };
+      while (stepBullet(b, DT));
+      expect(b.pos[1]).toBeGreaterThan(slab.y - slab.hy - 25);
+    }
+  });
+
   it('blocks line of sight, so no lock through them', () => {
     expect(lineOfSight(from, beyond)).toBe(false);
     expect(lineOfSight([from[0], y + wall.hy + 400, from[2]], [beyond[0], y + wall.hy + 400, beyond[2]])).toBe(true);

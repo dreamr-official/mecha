@@ -242,6 +242,23 @@ export function blocked(x: number, y: number, z: number): boolean {
   return (y < TERRAIN_TOP && y <= heightAt(x, z)) || structureAt(x, y, z) >= 0;
 }
 
+/**
+ * True when the path from `pos` along `vel` for `t` seconds (negative = the path just flown) meets the
+ * ground or a structure. Samples are at most 10 m apart and each covers half that spacing, so a
+ * member of any thickness is caught.
+ */
+export function sweepBlocked(pos: Vec3, vel: Vec3, t: number): boolean {
+  const len = Math.hypot(vel[0], vel[1], vel[2]) * Math.abs(t);
+  const n = Math.max(1, Math.ceil(len / 10));
+  const r = len / n / 2;
+  for (let i = 0; i < n; i++) {
+    const k = (t * (i + 0.5)) / n;
+    const x = pos[0] + vel[0] * k, y = pos[1] + vel[1] * k, z = pos[2] + vel[2] * k;
+    if ((y < TERRAIN_TOP && y <= heightAt(x, z)) || structureAt(x, y, z, r) >= 0) return true;
+  }
+  return blocked(pos[0] + vel[0] * Math.max(t, 0), pos[1] + vel[1] * Math.max(t, 0), pos[2] + vel[2] * Math.max(t, 0));
+}
+
 /** Advance a cannon round by dt. Returns false once it is spent or has hit the ground or a structure. */
 export function stepBullet(b: { pos: Vec3; vel: Vec3; life: number }, dt: number): boolean {
   b.vel[1] -= GRAVITY * dt;
@@ -250,9 +267,7 @@ export function stepBullet(b: { pos: Vec3; vel: Vec3; life: number }, dt: number
   b.pos[2] += b.vel[2] * dt;
   b.life -= dt;
   if (b.life <= 0) return false;
-  // A round covers about 20 m a tick, so test the midpoint too: structure members are 30 m modules.
-  const h = dt * 0.5;
-  return !blocked(b.pos[0], b.pos[1], b.pos[2]) && !blocked(b.pos[0] - b.vel[0] * h, b.pos[1] - b.vel[1] * h, b.pos[2] - b.vel[2] * h);
+  return !sweepBlocked(b.pos, b.vel, -dt);
 }
 
 /** Advance a flare by dt: it decelerates quickly and sinks. */
@@ -320,11 +335,14 @@ export function closestApproach(rel: Vec3, relVel: Vec3, dt: number): { d: numbe
 
 /** True when the straight line between two points clears the terrain and the megastructures. */
 export function lineOfSight(a: Vec3, b: Vec3): boolean {
-  // Structures are the finer obstacle: sample every 60 m at most, within a bounded count.
-  const steps = Math.min(48, Math.max(3, Math.ceil(dist(a, b) / 60)));
+  // Samples 24 m apart, each covering 12 m, leave no gap for a thin member out to 3 km; 60 m fly-through gaps stay open.
+  const d = dist(a, b);
+  const steps = Math.min(128, Math.max(3, Math.ceil(d / 24)));
+  const r = Math.min(12, d / steps / 2);
   for (let i = 1; i < steps; i++) {
     const t = i / steps;
-    if (blocked(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t)) return false;
+    const x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t, z = a[2] + (b[2] - a[2]) * t;
+    if ((y < TERRAIN_TOP && y <= heightAt(x, z)) || structureAt(x, y, z, r) >= 0) return false;
   }
   return true;
 }
@@ -619,7 +637,8 @@ export class CombatSim {
         // Cheap reject: rounds cover about 25 m per step.
         if (Math.abs(rel[0]) > 80 || Math.abs(rel[1]) > 80 || Math.abs(rel[2]) > 80) continue;
         const ca = closestApproach(rel, sub(c.flight.vel, b.vel), dt);
-        if (ca.d <= LOADOUT[c.aircraft].hitRadius && ca.t < hitT) {
+        // A structure between the round and the aircraft takes the round instead.
+        if (ca.d <= LOADOUT[c.aircraft].hitRadius && ca.t < hitT && !sweepBlocked(b.pos, b.vel, dt * ca.t)) {
           hit = c;
           hitT = ca.t;
         }
@@ -671,7 +690,7 @@ export class CombatSim {
           if (Math.abs(rel[0]) > 200 || Math.abs(rel[1]) > 200 || Math.abs(rel[2]) > 200) continue;
           const ca = closestApproach(rel, sub(c.flight.vel, m.vel), dt);
           // Detonate at the closest point of the pass, or on contact. Still closing at the end of the step: wait.
-          if (ca.d <= m.spec.fuse && (ca.t < 1 || ca.d <= LOADOUT[c.aircraft].hitRadius)) {
+          if (ca.d <= m.spec.fuse && (ca.t < 1 || ca.d <= LOADOUT[c.aircraft].hitRadius) && !sweepBlocked(m.pos, m.vel, dt * ca.t)) {
             end = 'hit';
             victim = c.id;
             at = v3.add(m.pos, m.vel, dt * ca.t);
@@ -683,7 +702,7 @@ export class CombatSim {
         if (!stepMissile(m, aim, dt) && m.decoy < 0) m.target = '';
         at = m.pos;
         if (m.age >= m.spec.life) end = 'expired';
-        else if (blocked(m.pos[0], m.pos[1], m.pos[2]) || blocked(m.pos[0] - m.vel[0] * dt * 0.5, m.pos[1] - m.vel[1] * dt * 0.5, m.pos[2] - m.vel[2] * dt * 0.5)) end = 'ground';
+        else if (sweepBlocked(m.pos, m.vel, -dt)) end = 'ground';
         else if (m.decoy >= 0 && aim && dist(m.pos, aim.pos) < m.spec.fuse * 1.5) end = 'expired';
       }
       if (!end) continue;
