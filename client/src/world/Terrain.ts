@@ -307,7 +307,7 @@ void main() {
 }
 `;
 
-export interface TerrainOptions { lodRange: number; detail: boolean }
+export interface TerrainOptions { lodRange: number; detail: boolean; drawDistance: number }
 
 export class Terrain {
   readonly mesh: THREE.Mesh;
@@ -319,6 +319,7 @@ export class Terrain {
   private geometry: THREE.InstancedBufferGeometry;
   private ranges = new Float32Array(LEVELS + FINE);
   private lodHeight = 0;
+  private drawDistance = Infinity;
   private frustum = new THREE.Frustum();
   private matrix = new THREE.Matrix4();
   private box = new THREE.Box3();
@@ -377,6 +378,7 @@ export class Terrain {
     // Level 0 must reach beyond 4.71 leaves for neighbouring levels to meet without cracks.
     const r0 = Math.max(opts.lodRange, 4.8 * LEAF_SIZE);
     for (let l = -FINE; l < LEVELS; l++) this.ranges[l + FINE] = r0 * 2 ** l;
+    this.drawDistance = opts.drawDistance;
     const detail = opts.detail ? 1 : 0;
     if (this.material.defines.DETAIL !== detail) {
       this.material.defines.DETAIL = detail;
@@ -413,10 +415,10 @@ export class Terrain {
     this.box.min.set(x0, mm[p] - 2, z0);
     this.box.max.set(x0 + size, mm[p + 1] + 2, z0 + size);
     if (!this.frustum.intersectsBox(this.box)) return;
+    const dx = Math.max(x0 - this.cx, 0, this.cx - (x0 + size));
+    const dz = Math.max(z0 - this.cz, 0, this.cz - (z0 + size));
+    if (dx * dx + dz * dz > this.drawDistance * this.drawDistance) return;
     if (level > -FINE) {
-      // Horizontal distance from the camera to the node.
-      const dx = Math.max(x0 - this.cx, 0, this.cx - (x0 + size));
-      const dz = Math.max(z0 - this.cz, 0, this.cz - (z0 + size));
       const r = this.ranges[level - 1 + FINE];
       if (dx * dx + dz * dz + this.lodHeight * this.lodHeight < r * r) {
         const h = size / 2;

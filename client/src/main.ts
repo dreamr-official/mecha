@@ -5,6 +5,7 @@ import { CombatEffects, CombatStatus, OfflineCombat } from './combat';
 import { Game } from './core/Game';
 import { InputSystem } from './core/Input';
 import { ChaseCamera, LocalFlight } from './flight/LocalFlight';
+import { Dust } from './fx/Dust';
 import { PostFX } from './fx/PostFX';
 import { NetClient } from './net/NetClient';
 import { Interface } from './ui/Interface';
@@ -30,6 +31,7 @@ game.add(
   new CombatStatus(),
   new Interface(),
   new AudioSystem(),
+  new Dust(),
   new PostFX(),
 );
 void game.start();

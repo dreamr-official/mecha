@@ -293,6 +293,13 @@ export class Sky {
     };
   }
 
+  setClouds(on: boolean): void {
+    const v = on ? 1 : 0;
+    if (this.domeMaterial.defines.CLOUDS === v) return;
+    this.domeMaterial.defines.CLOUDS = v;
+    this.domeMaterial.needsUpdate = true;
+  }
+
   dispose(): void {
     this.skyTarget.dispose();
     this.domeMaterial.dispose();

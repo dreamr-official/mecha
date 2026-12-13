@@ -10,31 +10,37 @@ export interface QualitySettings {
   maxPixelRatio: number;
   /** Lowest scale dynamic resolution may drop to (fraction of maxPixelRatio). */
   minScale: number;
-  /** MSAA samples on the HDR scene buffer. */
+  /** MSAA samples on the HDR scene buffer; 0 uses SMAA instead. */
   msaa: number;
   /** Radius in metres of the finest terrain LOD ring. */
   terrainLodRange: number;
+  /** Terrain beyond this distance in metres is not drawn. */
+  drawDistance: number;
   /** Close-range terrain texture layer (second sample per projection). */
   terrainDetail: boolean;
+  /** Resolution of the sun-shadow field over the 65 km inner terrain, texels per side. */
+  shadowResolution: number;
   bloom: boolean;
-  /** Ray-marched light shafts in the haze. */
+  /** Ray-march steps of the light shafts in the haze, 0 = off. */
   lightShafts: number;
-  /** Ray-marched volumetric dust clouds (0 = off, otherwise step count). */
-  volumetricClouds: number;
-  cirrus: boolean;
+  /** Cloud tier: 0 clear sky, 1 cirrus painted on the sky, 2 adds ray-marched cumulus. */
+  clouds: 0 | 1 | 2;
   motionBlur: boolean;
+  /** Chromatic fringe in the finishing pass. */
   lens: boolean;
-  /** Fraction of instanced scatter (boulders, debris) to draw. */
+  /** Wind-borne sand streaks around the camera. */
+  dustStreaks: number;
+  /** Drifting dust sheets near the ground. */
+  dustSheets: number;
+  /** Fraction of structure dressing (pilasters, roof plant, flanges) to draw. */
   scatterDensity: number;
-  /** Shadow map size for the near sun cascade; 0 disables shadow maps. */
-  shadowMapSize: number;
 }
 
 const TIERS: Record<QualityTier, QualitySettings> = {
-  low: { tier: 'low', maxPixelRatio: 1, minScale: 0.5, msaa: 0, terrainLodRange: 1300, terrainDetail: false, bloom: false, lightShafts: 0, volumetricClouds: 0, cirrus: true, motionBlur: false, lens: false, scatterDensity: 0.35, shadowMapSize: 0 },
-  medium: { tier: 'medium', maxPixelRatio: 1.25, minScale: 0.6, msaa: 0, terrainLodRange: 1700, terrainDetail: true, bloom: true, lightShafts: 0, volumetricClouds: 0, cirrus: true, motionBlur: false, lens: true, scatterDensity: 0.6, shadowMapSize: 1024 },
-  high: { tier: 'high', maxPixelRatio: 1.5, minScale: 0.65, msaa: 4, terrainLodRange: 2200, terrainDetail: true, bloom: true, lightShafts: 16, volumetricClouds: 0, cirrus: true, motionBlur: true, lens: true, scatterDensity: 1, shadowMapSize: 2048 },
-  ultra: { tier: 'ultra', maxPixelRatio: 2, minScale: 0.75, msaa: 4, terrainLodRange: 3000, terrainDetail: true, bloom: true, lightShafts: 32, volumetricClouds: 40, cirrus: true, motionBlur: true, lens: true, scatterDensity: 1, shadowMapSize: 4096 },
+  low: { tier: 'low', maxPixelRatio: 1, minScale: 0.5, msaa: 0, terrainLodRange: 1300, drawDistance: 30000, terrainDetail: false, shadowResolution: 1024, bloom: false, lightShafts: 0, clouds: 0, motionBlur: false, lens: false, dustStreaks: 0, dustSheets: 0, scatterDensity: 0 },
+  medium: { tier: 'medium', maxPixelRatio: 1.25, minScale: 0.6, msaa: 0, terrainLodRange: 1700, drawDistance: 46000, terrainDetail: true, shadowResolution: 2048, bloom: true, lightShafts: 0, clouds: 1, motionBlur: false, lens: true, dustStreaks: 500, dustSheets: 48, scatterDensity: 0.5 },
+  high: { tier: 'high', maxPixelRatio: 1.5, minScale: 0.65, msaa: 4, terrainLodRange: 2200, drawDistance: 70000, terrainDetail: true, shadowResolution: 4096, bloom: true, lightShafts: 16, clouds: 1, motionBlur: true, lens: true, dustStreaks: 1400, dustSheets: 110, scatterDensity: 1 },
+  ultra: { tier: 'ultra', maxPixelRatio: 2, minScale: 0.75, msaa: 4, terrainLodRange: 3000, drawDistance: 100000, terrainDetail: true, shadowResolution: 4096, bloom: true, lightShafts: 32, clouds: 2, motionBlur: true, lens: true, dustStreaks: 2600, dustSheets: 180, scatterDensity: 1 },
 };
 
 const isTier = (v: unknown): v is QualityTier => typeof v === 'string' && v in TIERS;

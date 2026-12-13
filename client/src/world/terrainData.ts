@@ -263,6 +263,23 @@ function buildMinMax(inner: Float32Array, outer: Float32Array): Float32Array[] {
   return levels;
 }
 
+/** The sun-shadow field at a lower resolution (a power-of-two fraction of the grid), for the lower quality tiers. */
+export function shadowTexture(data: TerrainData, size: number): THREE.DataTexture {
+  const full = data.shadowTex.image.data as Uint16Array;
+  const q = Math.max(1, Math.round(GRID_SIZE / size));
+  if (q === 1) return data.shadowTex;
+  const n = GRID_SIZE / q;
+  const out = new Uint16Array(n * n);
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      let sum = 0;
+      for (let b = 0; b < q; b++) for (let a = 0; a < q; a++) sum += THREE.DataUtils.fromHalfFloat(full[(j * q + b) * GRID_SIZE + i * q + a]);
+      out[j * n + i] = THREE.DataUtils.toHalfFloat(sum / (q * q));
+    }
+  }
+  return dataTex(out, n, THREE.RedFormat, THREE.HalfFloatType, true);
+}
+
 export async function buildTerrainData(onProgress: (f: number) => void, caster?: ShadowCaster): Promise<TerrainData> {
   const { inner, outer, innerMasks, outerMasks } = await runJobs(onProgress);
   installHeightGrids(inner, outer);
