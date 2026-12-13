@@ -11,7 +11,7 @@
   "paths": "relative to client/public/assets/, served at /assets/"
  },
  "verifiedWith": "three r187 GLTFLoader/RGBELoader/EXRLoader/TextureLoader, Web Audio decodeAudioData and FontFace in headless Chrome",
- "totalBytes": 37402897,
+ "totalBytes": 39114781,
  "assets": [
   {
    "path": "models/aircraft/challenger.glb",
@@ -194,7 +194,7 @@
    "units": "metres",
    "scale": "normalised to 3.2 m long",
    "compression": "EXT_meshopt_compression",
-   "attribution": "Space ship cockpit by Ville Seppanen, CC-BY 3.0, https://opengameart.org/content/space-ship-cockpit",
+   "attribution": "\"Space ship cockpit\" by Ville Seppanen, licensed under CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/), source https://opengameart.org/content/space-ship-cockpit. Modified: converted to GLB, rescaled, re-oriented.",
    "triangles": 1488,
    "sizeMetres": {
     "x": 1.48,
@@ -202,7 +202,18 @@
     "z": 3.2
    },
    "embeddedTextures": 0,
-   "maxTextureSize": 0
+   "maxTextureSize": 0,
+   "licenceUrl": "https://creativecommons.org/licenses/by/3.0/",
+   "licenceFile": "models/cockpit/LICENSE.txt"
+  },
+  {
+   "path": "models/cockpit/LICENSE.txt",
+   "type": "licence",
+   "bytes": 548,
+   "sourceUrl": "https://opengameart.org/content/space-ship-cockpit",
+   "author": "Ville Seppanen",
+   "licence": "CC-BY-3.0",
+   "notes": "Author's readme-license.txt from the source zip (re-encoded to UTF-8); ship it with the model."
   },
   {
    "path": "models/industrial/big_tank.glb",
@@ -383,134 +394,140 @@
   {
    "path": "models/industrial/modular_factory_facade_lod0.glb",
    "type": "model",
-   "bytes": 2626856,
+   "bytes": 3568380,
    "sourceUrl": "https://polyhaven.com/a/modular_factory_facade",
    "author": "James Ray Cock",
    "licence": "CC0-1.0",
-   "notes": "Modular factory facade kit: pieces are separate nodes laid out in a grid; instance them individually. LOD1 only reaches 49k tris because the kit is many small parts. LOD0: meshopt-simplified from the 2K glTF, textures 1024px WebP (base colour, normal, ARM). Scan scale is real-world (metres); scale up heavily for canyon walls.",
+   "notes": "Modular factory facade kit: pieces are separate nodes laid out in a grid; instance them individually. 192 individually named nodes (source names kept, laid out side by side as authored): pick a piece with scene.getObjectByName() and re-centre it. LOD0: per-piece meshopt simplification from the 2K glTF, textures 1024px WebP (base colour, normal, ARM).",
    "up": "+Y",
    "units": "metres",
    "scale": "as authored",
    "lod": "lod0",
    "compression": "EXT_meshopt_compression + EXT_texture_webp",
-   "triangles": 62617,
+   "triangles": 135529,
    "sizeMetres": {
     "x": 53.33,
     "y": 29,
     "z": 5.36
    },
    "embeddedTextures": 15,
-   "maxTextureSize": 1024
+   "maxTextureSize": 1024,
+   "pieces": 192
   },
   {
    "path": "models/industrial/modular_factory_facade_lod1.glb",
    "type": "model",
-   "bytes": 1277148,
+   "bytes": 1862588,
    "sourceUrl": "https://polyhaven.com/a/modular_factory_facade",
    "author": "James Ray Cock",
    "licence": "CC0-1.0",
-   "notes": "Modular factory facade kit: pieces are separate nodes laid out in a grid; instance them individually. LOD1 only reaches 49k tris because the kit is many small parts. LOD1: meshopt-simplified from the 2K glTF, textures 512px WebP (base colour, normal, ARM). Scan scale is real-world (metres); scale up heavily for canyon walls.",
+   "notes": "Modular factory facade kit: pieces are separate nodes laid out in a grid; instance them individually. 192 individually named nodes (source names kept, laid out side by side as authored): pick a piece with scene.getObjectByName() and re-centre it. LOD1: per-piece meshopt simplification from the 2K glTF, textures 512px WebP (base colour, normal, ARM).",
    "up": "+Y",
    "units": "metres",
    "scale": "as authored",
    "lod": "lod1",
    "compression": "EXT_meshopt_compression + EXT_texture_webp",
-   "triangles": 49141,
+   "triangles": 72180,
    "sizeMetres": {
     "x": 53.33,
     "y": 29,
     "z": 5.36
    },
    "embeddedTextures": 15,
-   "maxTextureSize": 512
+   "maxTextureSize": 512,
+   "pieces": 192
   },
   {
    "path": "models/industrial/modular_industrial_pipes_01_lod0.glb",
    "type": "model",
-   "bytes": 733568,
+   "bytes": 746872,
    "sourceUrl": "https://polyhaven.com/a/modular_industrial_pipes_01",
    "author": "Jorge Camacho",
    "licence": "CC0-1.0",
-   "notes": "Modular pipe kit (bends, valves, flanges) as separate nodes. LOD0: meshopt-simplified from the 2K glTF, textures 1024px WebP (base colour, normal, ARM). Scan scale is real-world (metres); scale up heavily for canyon walls.",
+   "notes": "Modular pipe kit (bends, valves, flanges) as separate nodes. 8 individually named nodes (source names kept, laid out side by side as authored): pick a piece with scene.getObjectByName() and re-centre it. LOD0: per-piece meshopt simplification from the 2K glTF, textures 1024px WebP (base colour, normal, ARM).",
    "up": "+Y",
    "units": "metres",
    "scale": "as authored",
    "lod": "lod0",
    "compression": "EXT_meshopt_compression + EXT_texture_webp",
-   "triangles": 12340,
+   "triangles": 11346,
    "sizeMetres": {
     "x": 1.4,
     "y": 1.95,
     "z": 0.31
    },
    "embeddedTextures": 6,
-   "maxTextureSize": 1024
+   "maxTextureSize": 1024,
+   "pieces": 8
   },
   {
    "path": "models/industrial/modular_industrial_pipes_01_lod1.glb",
    "type": "model",
-   "bytes": 259400,
+   "bytes": 298396,
    "sourceUrl": "https://polyhaven.com/a/modular_industrial_pipes_01",
    "author": "Jorge Camacho",
    "licence": "CC0-1.0",
-   "notes": "Modular pipe kit (bends, valves, flanges) as separate nodes. LOD1: meshopt-simplified from the 2K glTF, textures 512px WebP (base colour, normal, ARM). Scan scale is real-world (metres); scale up heavily for canyon walls.",
+   "notes": "Modular pipe kit (bends, valves, flanges) as separate nodes. 8 individually named nodes (source names kept, laid out side by side as authored): pick a piece with scene.getObjectByName() and re-centre it. LOD1: per-piece meshopt simplification from the 2K glTF, textures 512px WebP (base colour, normal, ARM).",
    "up": "+Y",
    "units": "metres",
    "scale": "as authored",
    "lod": "lod1",
    "compression": "EXT_meshopt_compression + EXT_texture_webp",
-   "triangles": 4716,
+   "triangles": 7259,
    "sizeMetres": {
     "x": 1.4,
     "y": 1.95,
     "z": 0.31
    },
    "embeddedTextures": 6,
-   "maxTextureSize": 512
+   "maxTextureSize": 512,
+   "pieces": 8
   },
   {
    "path": "models/industrial/modular_pipes_lod0.glb",
    "type": "model",
-   "bytes": 1028468,
+   "bytes": 1061148,
    "sourceUrl": "https://polyhaven.com/a/modular_pipes",
    "author": "Kuutti Siitonen",
    "licence": "CC0-1.0",
-   "notes": "Second modular pipe kit as separate nodes. LOD0: meshopt-simplified from the 2K glTF, textures 1024px WebP (base colour, normal, ARM). Scan scale is real-world (metres); scale up heavily for canyon walls.",
+   "notes": "Second modular pipe kit as separate nodes. 106 individually named nodes (source names kept, laid out side by side as authored): pick a piece with scene.getObjectByName() and re-centre it. LOD0: per-piece meshopt simplification from the 2K glTF, textures 1024px WebP (base colour, normal, ARM).",
    "up": "+Y",
    "units": "metres",
    "scale": "as authored",
    "lod": "lod0",
    "compression": "EXT_meshopt_compression + EXT_texture_webp",
-   "triangles": 47427,
+   "triangles": 83700,
    "sizeMetres": {
     "x": 4.19,
     "y": 2.43,
     "z": 0.46
    },
    "embeddedTextures": 6,
-   "maxTextureSize": 1024
+   "maxTextureSize": 1024,
+   "pieces": 106
   },
   {
    "path": "models/industrial/modular_pipes_lod1.glb",
    "type": "model",
-   "bytes": 360564,
+   "bytes": 459980,
    "sourceUrl": "https://polyhaven.com/a/modular_pipes",
    "author": "Kuutti Siitonen",
    "licence": "CC0-1.0",
-   "notes": "Second modular pipe kit as separate nodes. LOD1: meshopt-simplified from the 2K glTF, textures 512px WebP (base colour, normal, ARM). Scan scale is real-world (metres); scale up heavily for canyon walls.",
+   "notes": "Second modular pipe kit as separate nodes. 106 individually named nodes (source names kept, laid out side by side as authored): pick a piece with scene.getObjectByName() and re-centre it. LOD1: per-piece meshopt simplification from the 2K glTF, textures 512px WebP (base colour, normal, ARM).",
    "up": "+Y",
    "units": "metres",
    "scale": "as authored",
    "lod": "lod1",
    "compression": "EXT_meshopt_compression + EXT_texture_webp",
-   "triangles": 14226,
+   "triangles": 33432,
    "sizeMetres": {
     "x": 4.19,
     "y": 2.43,
-    "z": 0.45
+    "z": 0.46
    },
    "embeddedTextures": 6,
-   "maxTextureSize": 512
+   "maxTextureSize": 512,
+   "pieces": 106
   },
   {
    "path": "models/terrain/namaqualand_cliff_01_lod0.glb",
@@ -2505,7 +2522,7 @@
   {
    "path": "previews/models_threejs_contact_sheet.webp",
    "type": "preview",
-   "bytes": 70960,
+   "bytes": 70936,
    "sourceUrl": "(generated)",
    "author": "MACH asset research",
    "licence": "CC0-1.0",
