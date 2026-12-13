@@ -30,7 +30,7 @@ export interface JoinOptions {
 /** Client → server message types. */
 export const C2S = { input: 'i', ping: 'p', bots: 'b' } as const;
 /** Server → client message types. */
-export const S2C = { welcome: 'w', snapshot: 's', event: 'e', roster: 'r', pong: 'p' } as const;
+export const S2C = { welcome: 'w', snapshot: 's', event: 'e', roster: 'r', pong: 'p', fire: 'f', missiles: 'm' } as const;
 
 /** One simulation tick of pilot input (binary on the wire, see encodeInput). */
 export interface InputMsg {
@@ -92,6 +92,19 @@ export interface BotsMsg {
   count: number;
 }
 
+/** A guided missile in flight. Missiles are server-owned state (bullets are events, see `fire`). */
+export interface MissileSnapshot {
+  /** Unique per room for the lifetime of the missile. */
+  mid: number;
+  owner: string;
+  /** Aircraft being chased, if any. */
+  target?: string;
+  pos: Vec3;
+  vel: Vec3;
+}
+
+export type WeaponKind = 'cannon' | 'missile' | 'collision' | 'ground';
+
 /**
  * Gameplay events, broadcast reliably and in order. Combat adds its own members here
  * (projectile spawns carry origin, velocity, seed and tick so every peer simulates the
@@ -99,12 +112,28 @@ export interface BotsMsg {
  */
 export type GameEvent =
   | { type: 'spawn'; id: string; pos?: Vec3; tick?: number }
-  | { type: 'destroyed'; id: string; by?: string; pos: Vec3; tick?: number }
+  | { type: 'destroyed'; id: string; by?: string; pos: Vec3; tick?: number; vel?: Vec3; weapon?: WeaponKind }
   | { type: 'left'; id: string }
   | { type: 'joined'; id: string; name: string }
   | { type: 'dropped'; id: string }
   | { type: 'reconnected'; id: string }
-  | { type: 'damage'; id: string; by?: string; amount: number; hp: number; tick?: number };
+  | { type: 'damage'; id: string; by?: string; amount: number; hp: number; tick?: number }
+  /** One cannon round left `id`'s gun. Peers simulate it with `stepBullet`; only the authority decides hits. */
+  | { type: 'fire'; id: string; shot: number; tick: number; origin: Vec3; vel: Vec3; seed: number }
+  /** `id` launched missile `mid`, guided at `target` when present. */
+  | { type: 'missile'; id: string; mid: number; target?: string; pos: Vec3; vel: Vec3 }
+  /** Missile `mid` (launched by `id`) ended. `hit` is set when it detonated on an aircraft. */
+  | { type: 'missileEnd'; id: string; mid: number; pos: Vec3; reason: 'hit' | 'ground' | 'expired'; hit?: string }
+  /** Missile `mid` was fooled by a flare dropped by `id`. */
+  | { type: 'decoyed'; id: string; mid: number }
+  /** `id` released a flare. */
+  | { type: 'flare'; id: string; fid: number; pos: Vec3; vel: Vec3; seed: number }
+  /** `id` took damage. `shot` names the cannon round that hit, so peers can remove its tracer. */
+  | { type: 'hit'; id: string; by?: string; weapon: WeaponKind; damage: number; hp: number; pos: Vec3; shot?: number }
+  /** A warhead went off at `pos` (missile `id`'s owner). Raised on each client for sound and interface; not sent by the server. */
+  | { type: 'explosion'; id: string; by?: string; pos: Vec3 }
+  /** `by` started tracking, locked, or lost `id` with its missile seeker. */
+  | { type: 'lock'; id: string; by: string; state: 'tracking' | 'locked' | 'lost' };
 
 // ---------------------------------------------------------------------------------------
 // Binary codecs. All little-endian.
@@ -347,4 +376,118 @@ export function decodePong(bytes: Uint8Array): { clientTime: number; serverTime:
   if (bytes.byteLength !== 16) return null;
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   return { clientTime: v.getFloat64(0, LE), serverTime: v.getFloat64(8, LE) };
+}
+
+// ---------------------------------------------------------------------------------------
+// Combat wire messages. Aircraft are named by roster slot, as in the snapshot.
+
+/** A cannon round as it travels: the `fire` event with the shooter as a slot. */
+export interface FireRecord {
+  slot: number;
+  shot: number;
+  tick: number;
+  seed: number;
+  origin: Vec3;
+  vel: Vec3;
+}
+
+export const FIRE_BYTES = 35;
+
+/**
+ * Cannon rounds fired since the last flush (`S2C.fire`, reliable). Rounds are frequent,
+ * so they travel packed instead of as JSON `fire` events.
+ * count u8 | count × (slot u8 | shot u32 | tick u32 | seed u16 | origin 3 × f32 | vel 3 × f32)
+ */
+export function encodeFire(shots: FireRecord[]): Uint8Array {
+  const n = Math.min(shots.length, 255);
+  const out = new Uint8Array(1 + n * FIRE_BYTES);
+  const v = new DataView(out.buffer);
+  v.setUint8(0, n);
+  for (let i = 0, o = 1; i < n; i++, o += FIRE_BYTES) {
+    const s = shots[i]!;
+    v.setUint8(o, s.slot);
+    v.setUint32(o + 1, s.shot >>> 0, LE);
+    v.setUint32(o + 5, s.tick >>> 0, LE);
+    v.setUint16(o + 9, s.seed & 0xffff, LE);
+    for (let k = 0; k < 3; k++) {
+      v.setFloat32(o + 11 + k * 4, s.origin[k]!, LE);
+      v.setFloat32(o + 23 + k * 4, s.vel[k]!, LE);
+    }
+  }
+  return out;
+}
+
+export function decodeFire(bytes: Uint8Array): FireRecord[] | null {
+  if (bytes.byteLength < 1) return null;
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const n = v.getUint8(0);
+  if (bytes.byteLength !== 1 + n * FIRE_BYTES) return null;
+  const shots: FireRecord[] = [];
+  for (let i = 0, o = 1; i < n; i++, o += FIRE_BYTES) {
+    const f = (k: number) => v.getFloat32(o + 11 + k * 4, LE);
+    shots.push({
+      slot: v.getUint8(o), shot: v.getUint32(o + 1, LE), tick: v.getUint32(o + 5, LE), seed: v.getUint16(o + 9, LE),
+      origin: [f(0), f(1), f(2)], vel: [f(3), f(4), f(5)],
+    });
+  }
+  return shots;
+}
+
+/** A missile in the missile snapshot. `target` is NO_SLOT when it flies unguided. */
+export interface MissileRecord {
+  mid: number;
+  owner: number;
+  target: number;
+  pos: Vec3;
+  vel: Vec3;
+}
+
+export interface MissilesMsg {
+  tick: number;
+  missiles: MissileRecord[];
+}
+
+export const NO_SLOT = 255;
+export const MISSILE_BYTES = 24;
+const MISSILE_VEL_SCALE = 16; // 1/16 m/s steps, ±2048 m/s
+
+/**
+ * Every missile in flight (`S2C.missiles`), sent alongside each aircraft snapshot while any
+ * exist and once more, empty, when the last one ends. Launch and end still arrive as
+ * reliable `missile` / `missileEnd` events; this keeps positions and targets authoritative.
+ * tick u32 | count u8 | count × (mid u32 | owner u8 | target u8 | pos 3 × f32 | vel 3 × i16)
+ */
+export function encodeMissiles(tick: number, missiles: MissileRecord[]): Uint8Array {
+  const n = Math.min(missiles.length, 255);
+  const out = new Uint8Array(5 + n * MISSILE_BYTES);
+  const v = new DataView(out.buffer);
+  v.setUint32(0, tick >>> 0, LE);
+  v.setUint8(4, n);
+  for (let i = 0, o = 5; i < n; i++, o += MISSILE_BYTES) {
+    const m = missiles[i]!;
+    v.setUint32(o, m.mid >>> 0, LE);
+    v.setUint8(o + 4, m.owner);
+    v.setUint8(o + 5, m.target);
+    for (let k = 0; k < 3; k++) {
+      v.setFloat32(o + 6 + k * 4, m.pos[k]!, LE);
+      v.setInt16(o + 18 + k * 2, i16(m.vel[k]! * MISSILE_VEL_SCALE), LE);
+    }
+  }
+  return out;
+}
+
+export function decodeMissiles(bytes: Uint8Array): MissilesMsg | null {
+  if (bytes.byteLength < 5) return null;
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const n = v.getUint8(4);
+  if (bytes.byteLength !== 5 + n * MISSILE_BYTES) return null;
+  const missiles: MissileRecord[] = [];
+  for (let i = 0, o = 5; i < n; i++, o += MISSILE_BYTES) {
+    missiles.push({
+      mid: v.getUint32(o, LE), owner: v.getUint8(o + 4), target: v.getUint8(o + 5),
+      pos: [v.getFloat32(o + 6, LE), v.getFloat32(o + 10, LE), v.getFloat32(o + 14, LE)],
+      vel: [v.getInt16(o + 18, LE) / MISSILE_VEL_SCALE, v.getInt16(o + 20, LE) / MISSILE_VEL_SCALE, v.getInt16(o + 22, LE) / MISSILE_VEL_SCALE],
+    });
+  }
+  return { tick: v.getUint32(0, LE), missiles };
 }
