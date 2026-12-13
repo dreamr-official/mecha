@@ -7,7 +7,7 @@ import { LOADOUT, angleOff, dist, leadPoint, norm, rand, sub, type CombatSim, ty
 import { GRAVITY, NEUTRAL_THROTTLE, createFlightState, neutralInput, stepFlight, steerToward, type FlightState, type PilotInput, type Steering } from './flight';
 import { clamp, damp, v3, type Vec3 } from './math';
 import { STRUCTURES, STRUCTURE_SITES, structureAt } from './structures';
-import { CEILING, WORLD_SIZE, heightAt, sampleTerrain } from './terrain';
+import { CEILING, WORLD_SIZE, heightAt } from './terrain';
 
 export interface AiContact {
   id: string;
@@ -200,19 +200,11 @@ const BLOCKS = STRUCTURE_SITES.filter((s) => s.radius <= 2000).map((s) => {
 /** Escape headings as [right, up] around the flight direction: level turns first, then over, then under. */
 const FAN: readonly (readonly [number, number])[] = [[1, 0], [-1, 0], [0.8, 0.6], [-0.8, 0.6], [0, 1], [0.8, -0.6], [-0.8, -0.6], [0, -1]];
 
-const ROOF_CELL = 128;
-const roofSamples = new Map<number, number>();
+const ROOF_CELL = 256;
 const roofs = new Map<number, number>();
-function roofSample(ix: number, iz: number): number {
-  const key = (ix + 4096) * 8192 + (iz + 4096);
-  let h = roofSamples.get(key);
-  if (h === undefined) roofSamples.set(key, (h = sampleTerrain(ix * ROOF_CELL, iz * ROOF_CELL)));
-  return h;
-}
 /**
- * A height the ground near a point stays below: the highest terrain sample on a 128 m lattice around
- * its cell, plus 60 m for what stands between them. One terrain sample per cell, 64 times fewer than
- * the height grid, so the predicted flights only pay for `heightAt` when they are near the ground.
+ * Height no ground within 64 m of the 256 m cell around a point rises above: lets the predicted
+ * flights skip the terrain lookups for every sample well above the land, which is most of them.
  */
 function roofAt(x: number, z: number): number {
   const cx = Math.floor(x / ROOF_CELL), cz = Math.floor(z / ROOF_CELL);
@@ -220,8 +212,12 @@ function roofAt(x: number, z: number): number {
   let roof = roofs.get(key);
   if (roof === undefined) {
     roof = -Infinity;
-    for (let i = -1; i <= 2; i++) for (let j = -1; j <= 2; j++) roof = Math.max(roof, roofSample(cx + i, cz + j));
-    roofs.set(key, (roof += 60));
+    for (let i = -1; i <= 5; i++) {
+      for (let j = -1; j <= 5; j++) roof = Math.max(roof, heightAt((cx + i / 4) * ROOF_CELL, (cz + j / 4) * ROOF_CELL));
+    }
+    // The lattice is 64 m: allow for what stands between its points.
+    roof += 40;
+    roofs.set(key, roof);
   }
   return roof;
 }
