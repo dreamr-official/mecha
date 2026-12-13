@@ -396,6 +396,7 @@ export class CombatSim {
 
   remove(id: string): void {
     this.combatants.delete(id);
+    this.lastPos.delete(id);
     for (const m of this.missiles) if (m.target === id) m.target = '';
   }
 
