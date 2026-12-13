@@ -167,7 +167,9 @@ export class PostFX implements System {
     const { renderer, scene, camera } = this.ctx;
     this.composer?.dispose();
     const maxSamples = renderer.capabilities.maxSamples;
-    this.composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType, multisampling: Math.min(s.msaa, maxSamples) });
+    // Without renderable half-float targets the chain runs in 8 bits rather than not at all.
+    const hdr = renderer.extensions.has('EXT_color_buffer_half_float') || renderer.extensions.has('EXT_color_buffer_float');
+    this.composer = new EffectComposer(renderer, { frameBufferType: hdr ? THREE.HalfFloatType : THREE.UnsignedByteType, multisampling: Math.min(s.msaa, maxSamples) });
     this.composer.addPass(new RenderPass(scene, camera));
     this.haze = new HazeEffect(s.lightShafts);
     (this.haze.uniforms.get('uExposure') as THREE.Uniform).value = EXPOSURE;
