@@ -2,7 +2,7 @@
 
 Everything under `client/public/assets/` is free, needs no account at runtime and is listed in
 `client/public/assets/manifest.json` with path, source URL, author, licence and usage notes.
-Total committed payload: **37.4 MB** in 180 files (models 13.1, textures 8.5, audio 8.1, HDRI 6.9, fonts 0.3).
+Total committed payload: **39.1 MB** in 181 files (models 14.8, textures 8.5, audio 8.1, HDRI 6.9, fonts 0.3).
 
 Conventions match `docs/ARCHITECTURE.md`: metres, aircraft nose **-Z**, up **+Y**, right **+X**.
 
@@ -53,9 +53,9 @@ Conventions match `docs/ARCHITECTURE.md`: metres, aircraft nose **-Z**, up **+Y*
 | `models/aircraft/dispatcher.glb`, `executioner.glb`, `imperial.glb` | Quaternius | CC0 | 748 / 3,388 / 2,642 | AI aircraft |
 | `models/cockpit/cockpit_shell.glb` | Ville Seppanen | CC-BY 3.0 | 1,488 | untextured tub |
 | `models/industrial/{big_tank,tank_capsule,tank_sphere,smokestack,tower,tower_2,garage,container}.glb` | a52 / rubberduck | CC0 | 12-1,786 | baked colour + normal |
-| `models/industrial/modular_factory_facade_lod{0,1}.glb` | Poly Haven | CC0 | 62,617 / 49,141 | kit of separate pieces |
-| `models/industrial/modular_industrial_pipes_01_lod{0,1}.glb` | Poly Haven | CC0 | 12,340 / 4,716 | kit |
-| `models/industrial/modular_pipes_lod{0,1}.glb` | Poly Haven | CC0 | 47,427 / 14,226 | kit |
+| `models/industrial/modular_factory_facade_lod{0,1}.glb` | Poly Haven | CC0 | 135,529 / 72,180 (whole kit) | 192 separately named pieces |
+| `models/industrial/modular_industrial_pipes_01_lod{0,1}.glb` | Poly Haven | CC0 | 11,346 / 7,259 (whole kit) | 8 separately named pieces |
+| `models/industrial/modular_pipes_lod{0,1}.glb` | Poly Haven | CC0 | 83,700 / 33,432 (whole kit) | 106 separately named pieces |
 | `models/terrain/namaqualand_cliff_01_lod{0,1}.glb` | Poly Haven | CC0 | 11,322 / 1,885 | source 177k |
 | `models/terrain/namaqualand_cliff_02_lod{0,1}.glb` | Poly Haven | CC0 | 11,643 / 1,939 | source 364k |
 | `models/terrain/namaqualand_boulder_02_lod{0,1}.glb` | Poly Haven | CC0 | 19,583 / 2,935 | |
@@ -64,6 +64,7 @@ Conventions match `docs/ARCHITECTURE.md`: metres, aircraft nose **-Z**, up **+Y*
 
 Pipeline: Blender 4.2.3 (join, apply transforms, re-orient, scale, triangulate, export GLB), then
 `gltf-transform optimize --compress meshopt --texture-compress webp --texture-size 1024|512 [--simplify-ratio R]` (gltf-transform 4.5.1).
+The three Poly Haven kits are optimised with `--join false --flatten false --instance false` so every source piece stays its own named node; pick pieces with `scene.getObjectByName()`.
 Aircraft are normalised to 16 m long and centred; industrial props keep authored scale with the origin at the base; Poly Haven scans keep authored (real-world) scale.
 
 Rejected after inspection: OGA `scifi-plane` (CC-BY 3.0, odd pod-and-fins shape, ambiguous nose), `3d-spaceships-pack` (CC0, 250-500 triangle untextured hulls), `fighter-jets` (CC0, tiny real-aircraft lookalikes), `space-fighters` Raider ships (57k-321k triangles, untextured), `stealth-bomber` (page shows both CC-BY 3.0 and CC0), Quaternius Modular SciFi MegaKit (CC0 but interior corridors, not exterior megastructures).
@@ -154,7 +155,7 @@ Attribution is legally required only for the CC-BY item and the OFL fonts (licen
 
 **Attribution required**
 
-- "Space ship cockpit" by Ville Seppanen, CC-BY 3.0, https://opengameart.org/content/space-ship-cockpit (converted to GLB, rescaled, re-oriented).
+- "Space ship cockpit" by Ville Seppanen, licensed under CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/), source https://opengameart.org/content/space-ship-cockpit. Modified: converted to GLB, rescaled, re-oriented. The author's licence note ships as `models/cockpit/LICENSE.txt`; the game's credits screen must show this line.
 - Fonts under the SIL Open Font License 1.1 (licence in each `fonts/<family>/OFL.txt`): Rajdhani (Indian Type Foundry), Chakra Petch (The Chakra Petch Project Authors), Michroma (The Michroma Project Authors), JetBrains Mono (The JetBrains Mono Project Authors), Exo 2 (The Exo 2 Project Authors), Saira (The Saira Project Authors), Orbitron (The Orbitron Project Authors), Share Tech Mono (Carrois Type Design, Ralph du Carrois).
 
 **CC0 (public domain dedication)**
