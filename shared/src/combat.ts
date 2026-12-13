@@ -457,8 +457,10 @@ export class CombatSim {
 
     // Cannon.
     const gun = load.cannon;
-    w.cannonTimer = Math.max(0, w.cannonTimer - dt);
     const firing = c.input.fire && !w.overheated;
+    // Held trigger: keep the part of the tick past the shot so the rate is exact at any tick length.
+    w.cannonTimer -= dt;
+    if (!firing) w.cannonTimer = Math.max(0, w.cannonTimer);
     if (firing) {
       while (w.cannonTimer <= 0) {
         w.cannonTimer += 1 / gun.rate;
