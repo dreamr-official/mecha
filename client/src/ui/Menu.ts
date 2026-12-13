@@ -213,11 +213,15 @@ export class Menu {
     const st = this.host.session.status();
     const room = this.host.session.active().room;
     const sky = room === OPEN_ROOM ? 'Open sky' : `Flight ${st.room || room}`;
-    const text = st.state === 'connected' ? `${sky}  /  ${st.pilots.length} ${st.pilots.length === 1 ? 'pilot' : 'pilots'}  /  ${st.ping} ms`
+    const joining = `Joining ${sky.toLowerCase()}`;
+    // The room is joined at take-off, and its roster arrives a moment after the connection does.
+    const text = st.state === 'connected' ? (st.pilots.length === 0 ? joining
+        : `${sky}  /  ${st.pilots.length} ${st.pilots.length === 1 ? 'pilot' : 'pilots'}${st.ping > 0 ? `  /  ${st.ping} ms` : ''}`)
       : st.state === 'waking' ? 'Server waking, about a minute. Flying solo until then'
-      : st.state === 'connecting' ? `Joining ${sky.toLowerCase()}`
+      : st.state === 'connecting' ? joining
       : st.state === 'reconnecting' ? 'Link lost. Reconnecting'
-      : st.error ? `${st.error}. Flying solo` : 'Flying solo';
+      : st.error ? `${st.error}. Flying solo`
+      : this.screen === 'launch' ? `${sky}  /  joins at take-off` : 'Flying solo';
     this.link.textContent = text;
     flag(this.link, 'warn', st.state === 'waking' || st.state === 'reconnecting' || (st.state === 'offline' && st.error !== ''));
     flag(this.link, 'on', this.screen === 'launch' || this.screen === 'flight' || this.screen === 'pause');
