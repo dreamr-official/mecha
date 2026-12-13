@@ -51,14 +51,21 @@ export class LocalFlight implements System {
     if (this.wrecked) {
       if (!crashed(p.flight)) this.placed(p);
       else if (!online) this.respawn(p);
-      else return;
+      else {
+        // Keep mouse-aim on the wreck's nose, so no steering is sent for the server to apply at respawn.
+        controls.aim.fromArray(p.flight.quat);
+        return;
+      }
     }
     this.prevPos.fromArray(p.flight.pos);
     this.prevQuat.fromArray(p.flight.quat);
     stepFlight(p.flight, ctx.input, AIRCRAFT[p.aircraft], dt);
     if (crashed(p.flight)) {
       ctx.events.emit('game', { type: 'destroyed', id: p.id, pos: [...p.flight.pos] });
-      if (online) this.wrecked = true;
+      if (online) {
+        this.wrecked = true;
+        controls.aim.fromArray(p.flight.quat);
+      }
       else this.respawn(p);
     }
   }
