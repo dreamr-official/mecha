@@ -101,6 +101,6 @@ export class CombatSystem implements WorldSystem {
     if (!w || (list.length === 0 && !this.hadMissiles)) return null;
     this.hadMissiles = list.length > 0;
     const slot = (id: string) => w.pilots.get(id)?.slot ?? NO_SLOT;
-    return list.map((m) => ({ mid: m.mid, owner: slot(m.owner), target: m.target ? slot(m.target) : NO_SLOT, pos: m.pos, vel: m.vel }));
+    return list.map((m) => ({ mid: m.mid, owner: slot(m.owner), target: m.target && m.decoy < 0 ? slot(m.target) : NO_SLOT, pos: m.pos, vel: m.vel }));
   }
 }
