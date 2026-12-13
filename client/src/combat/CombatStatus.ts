@@ -125,20 +125,22 @@ export class CombatStatus implements System {
 
     if (s.missiles.ammo < s.missiles.max) {
       this.missileReload += dt;
-      while (this.missileReload >= load.missile.reload && s.missiles.ammo < s.missiles.max) {
-        this.missileReload -= load.missile.reload;
-        s.missiles.ammo++;
+      const n = Math.min(Math.floor(this.missileReload / load.missile.reload), s.missiles.max - s.missiles.ammo);
+      if (n > 0) {
+        s.missiles.ammo += n;
+        // The sim restarts the timer from zero on each round; only a long gap carries a remainder.
+        this.missileReload = n > 1 && s.missiles.ammo < s.missiles.max ? this.missileReload - n * load.missile.reload : 0;
       }
-      if (s.missiles.ammo >= s.missiles.max) this.missileReload = 0;
       s.missiles.ready = s.missiles.ammo > 0 ? 1 : this.missileReload / load.missile.reload;
     } else s.missiles.ready = 1;
     if (s.flares.ammo < s.flares.max) {
       this.flareReload += dt;
-      while (this.flareReload >= load.flare.reload && s.flares.ammo < s.flares.max) {
-        this.flareReload -= load.flare.reload;
-        s.flares.ammo++;
+      const n = Math.min(Math.floor(this.flareReload / load.flare.reload), s.flares.max - s.flares.ammo);
+      if (n > 0) {
+        s.flares.ammo += n;
+        // The sim restarts the timer from zero on each round; only a long gap carries a remainder.
+        this.flareReload = n > 1 && s.flares.ammo < s.flares.max ? this.flareReload - n * load.flare.reload : 0;
       }
-      if (s.flares.ammo >= s.flares.max) this.flareReload = 0;
       s.flares.ready = s.flares.ammo > 0 ? 1 : this.flareReload / load.flare.reload;
     } else s.flares.ready = 1;
 
