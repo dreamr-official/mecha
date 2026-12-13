@@ -2,7 +2,7 @@ import { Client, type Room } from '@colyseus/sdk';
 import { Quaternion } from 'three';
 import {
   AIRCRAFT, C2S, ERR_ROOM_FULL, ROOM_NAME, S2C, SNAPSHOT_RATE, TICK_RATE, createFlightState, decodePong, decodeSnapshot, encodeInput, encodePing,
-  quantizeInput, stepFlight,
+  deriveTelemetry, quantizeInput, stepFlight,
   type BotsMsg, type GameEvent, type JoinOptions, type PlayerInfo, type RosterMsg, type SnapshotMsg, type WelcomeMsg,
 } from '@mach/shared';
 import { createAircraftObject } from '../aircraft/createAircraft';
@@ -428,6 +428,7 @@ export class NetClient implements System {
       f.angVel = s.angVel;
       f.thrust = s.thrust;
       f.boost = s.boost;
+      deriveTelemetry(f, AIRCRAFT[entity.aircraft], dt);
       entity.object.visible = entity.snapshot?.alive ?? true;
       entity.object.position.fromArray(s.pos);
       entity.object.quaternion.fromArray(s.quat);

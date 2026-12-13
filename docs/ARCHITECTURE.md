@@ -6,7 +6,7 @@ npm workspaces, TypeScript everywhere.
 | --- | --- |
 | `shared/` | Deterministic, render-free code used by both sides: math, aircraft specs, `stepFlight`, `heightAt` terrain, network protocol. No three.js, no DOM, no Node APIs. |
 | `client/` | Vite + three.js game. `core/Game.ts` owns the renderer and loop; everything else is a `System` registered in `main.ts`. |
-| `server/` | Colyseus room (`MachRoom`) running the same `stepFlight` at 60 Hz, broadcasting snapshots at 20 Hz. In production it also serves `client/dist`, so one process is the whole game. |
+| `server/` | Colyseus room (`MachRoom`) running the same `stepFlight` at 60 Hz, broadcasting binary snapshots at 30 Hz. In production it also serves `client/dist`, so one process is the whole game. |
 
 ## Conventions
 
@@ -40,3 +40,5 @@ npm run build && npm start   # production: everything on :2567
 ```
 
 URL parameters: `?room=CODE&name=NAME&aircraft=phantom|viper|titan|ghost`. `window.mach` exposes the running `Game` for debugging.
+
+Multiplayer internals and the client API for menus are in [NETCODE.md](NETCODE.md); hosting steps are in [DEPLOY.md](DEPLOY.md). Extra URL parameters: `bots=0..3`, `netdebug`, `lag`, `jitter`, `loss`.

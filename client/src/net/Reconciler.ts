@@ -20,7 +20,7 @@ const conj = (q: Quat): Quat => [-q[0], -q[1], -q[2], q[3]];
 const dist = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const quatDiff = (a: Quat, b: Quat) => 1 - Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]);
 
-export const cloneFlight = (s: FlightState): FlightState => ({ ...s, pos: [...s.pos], quat: [...s.quat], vel: [...s.vel], angVel: [...s.angVel] });
+export const cloneFlight = (s: FlightState): FlightState => ({ ...s, pos: [...s.pos], quat: [...s.quat], vel: [...s.vel], angVel: [...s.angVel], surfaces: { ...s.surfaces } });
 
 /**
  * Client-side prediction bookkeeping for the local aircraft.

@@ -4,7 +4,7 @@
 // (`sendBytes`): inputs up at TICK_RATE, snapshots down at SNAPSHOT_RATE, clock pings.
 // Low-rate traffic (welcome, roster, gameplay events) is JSON.
 import type { AircraftId } from './aircraft';
-import type { FlightState, PilotInput } from './flight';
+import { createFlightState, type FlightState, type PilotInput } from './flight';
 import type { Quat, Vec3 } from './math';
 
 export const ROOM_NAME = 'mach';
@@ -305,10 +305,10 @@ export function decodeSnapshot(bytes: Uint8Array): SnapshotMsg | null {
   let self: FlightState | null = null;
   if (hasSelf) {
     const f = (k: number) => v.getFloat32(o + k * 4, LE);
-    self = {
-      pos: [f(0), f(1), f(2)], quat: [f(3), f(4), f(5), f(6)], vel: [f(7), f(8), f(9)], angVel: [f(10), f(11), f(12)],
-      thrust: f(13), boost: f(14), g: f(15),
-    };
+    // Only the six simulated fields travel; the telemetry is rewritten by the next stepFlight.
+    self = Object.assign(createFlightState([f(0), f(1), f(2)]), {
+      quat: [f(3), f(4), f(5), f(6)], vel: [f(7), f(8), f(9)], angVel: [f(10), f(11), f(12)], thrust: f(13), boost: f(14), g: f(15),
+    });
     o += SELF_BYTES;
   }
   const entities: SnapshotEntity[] = [];

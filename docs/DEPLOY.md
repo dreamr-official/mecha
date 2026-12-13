@@ -1,0 +1,72 @@
+# Deploying MACH
+
+MACH is one Node process: it serves the built client and the game WebSockets on a single port (`$PORT`, default 2567). The repository ships a `Dockerfile` and a Render Blueprint (`render.yaml`) for it.
+
+**Can it be deployed without an account of yours? No.** Every free host that keeps a WebSocket server running needs its own account, and nothing in this repo deploys by itself. GitHub Pages (which needs no extra account) can only host the static client, not the server. What you need is one free Render account; no card is asked for on the free plan according to Render's published terms ([free tier docs](https://render.com/docs/free)). I have not signed up to confirm that in practice.
+
+Merging to `main` does not deploy anything until step A below has been done once. After that, every push to `main` redeploys automatically.
+
+## A. Recommended: everything on Render (one service, about 5 minutes)
+
+1. Sign in at https://dashboard.render.com with your GitHub account and allow Render to read `dreamr-official/mecha`.
+2. Open this link: https://dashboard.render.com/blueprint/new?repo=https://github.com/dreamr-official/mecha
+3. Keep the defaults (service `mach`, plan `Free`, branch `main`) and press **Deploy Blueprint**. Render builds the `Dockerfile`; the first build takes a few minutes.
+4. When the service shows **Live**, open the URL Render gives it (of the form `https://mach-xxxx.onrender.com`). That page is the game.
+5. Check it from a terminal (replace the host):
+
+   ```
+   curl https://mach-xxxx.onrender.com/healthz
+   ```
+
+   It prints `ok`.
+6. To fly with friends, open the game, then send them the address with the room code, for example `https://mach-xxxx.onrender.com/?room=ALPHA`. Up to three pilots share a room; a fourth is told the room is full.
+
+**Redeploying.** Automatic on every push to `main`. To redeploy by hand: Render dashboard → `mach` → **Manual Deploy** → **Deploy latest commit**. To deploy another branch (for example `integration`) change **Settings → Branch**.
+
+### Cold start
+
+- A free Render service is stopped after 15 minutes with no HTTP request and no WebSocket message. A room with a pilot in it sends 60 messages a second, so a match in progress never sleeps.
+- The first visit after a sleep takes about one minute while Render starts the container. The page itself comes from the same service, so the browser simply waits on a Render loading page.
+- If the client is hosted elsewhere (section B) it loads at once and `NetClient` reports the state `waking` until the server answers, for up to two minutes, then connects. The menu should call `NetClient.prewarm()` when it opens so the server is already starting while the pilot picks an aircraft.
+- Rooms live in memory. A redeploy or a sleep ends every match in progress; pilots rejoin with the same link.
+- Free plan limits (from Render's docs, not measured): 512 MB RAM, 0.1 CPU, 750 instance hours a month. In Docker locally the server idles at about 36 MB.
+
+## B. Optional: client on Cloudflare Pages, server on Render
+
+Use this only if you want the page to load instantly while the server wakes, or to keep asset downloads off Render's bandwidth allowance. Do section A first.
+
+1. Cloudflare dashboard → **Workers & Pages** → **Create** → **Pages** → **Connect to Git** → pick `dreamr-official/mecha`.
+2. Build settings:
+   - Build command: `npm ci && npm run build -w client`
+   - Build output directory: `client/dist`
+   - Environment variables: `VITE_SERVER_URL` = `https://mach-xxxx.onrender.com` (your Render URL, no trailing slash) and `NODE_VERSION` = `22`
+3. **Save and Deploy**. The game is at the `*.pages.dev` address Cloudflare shows. Invitation links use that address.
+
+Or from a terminal, without connecting Git:
+
+```
+npm ci
+VITE_SERVER_URL=https://mach-xxxx.onrender.com npm run build -w client
+npx wrangler pages deploy client/dist --project-name mach
+```
+
+**Redeploying.** With Git connected, Cloudflare rebuilds on every push to `main`. With the terminal method, run the three commands again after each change. `VITE_SERVER_URL` is baked in at build time, so changing it needs a rebuild. The server accepts any origin, so no CORS setting is needed.
+
+Client and server must be built from the same commit: the binary protocol has no version negotiation yet. After merging, make sure both have redeployed before testing.
+
+## C. Fallback server host: Railway
+
+Railway's free plan also needs no card (per its [docs](https://docs.railway.com/reference/pricing/free-trial)) and builds the same `Dockerfile`: **New Project → Deploy from GitHub repo → `dreamr-official/mecha`**, then **Settings → Networking → Generate Domain**. Its allowance is $5 of metered usage a month and services stop when that is spent, so it is the second choice.
+
+## Run the production image locally
+
+```
+docker build -t mach .
+docker run --rm -p 2567:2567 mach
+```
+
+Open http://localhost:2567. Without Docker: `npm ci && npm run build && npm start`.
+
+## CI
+
+`.github/workflows/ci.yml` runs typecheck, tests and build on every pull request and on pushes to `main`. It does not deploy; Render and Cloudflare pull from GitHub themselves.
