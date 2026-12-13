@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GRID_SIZE, GRID_SPACING, heightAt } from '@mach/shared';
 import type { GameContext, System } from '../core/types';
-import { ATMOSPHERE_GLSL, atmosphereUniforms } from '../world/atmosphere';
+import { ATMOSPHERE_GLSL, OUTPUT_GLSL, atmosphereUniforms } from '../world/atmosphere';
 import { quality, type QualitySettings } from './quality';
 
 /** Prevailing wind, m/s. The dunes were shaped by it, so their slip faces look down-wind. */
@@ -69,6 +69,7 @@ function streakMaterial(): THREE.ShaderMaterial {
         float a = vColor.a * (1.0 - abs(vAcross) * 2.0);
         if (a < 0.003) discard;
         gl_FragColor = vec4(vColor.rgb, a);
+        ${OUTPUT_GLSL}
       }`,
   });
 }
@@ -126,6 +127,7 @@ function sheetMaterial(heightTex: THREE.Texture): THREE.ShaderMaterial {
         float a = vParams.x * edge * profile * smoothstep(0.25, 0.7, n + 0.25 * (1.0 - vUv.y));
         if (a < 0.003) discard;
         gl_FragColor = vec4(vColor, a);
+        ${OUTPUT_GLSL}
       }`,
   });
 }

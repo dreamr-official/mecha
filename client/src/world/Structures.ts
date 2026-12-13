@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GRID_SIZE, GRID_SPACING, STRUCTURES, STRUCTURE_SITES, SUN_DIR, StructMaterial, structureAt, type StructPrim } from '@mach/shared';
-import { ATMOSPHERE_GLSL, atmosphereUniforms } from './atmosphere';
+import { ATMOSPHERE_GLSL, OUTPUT_GLSL, atmosphereUniforms, registerSurfaceMaterial } from './atmosphere';
 import { loadTextureArrays, type TextureArrays } from './Terrain';
 
 export const STRUCTURE_LAYERS = ['concrete_wall_008', 'metal_plate_02', 'rusty_metal_04'] as const;
@@ -221,7 +221,8 @@ void main() {
   float fr = f0 + (1.0 - f0) * pow(1.0 - max(dot(n, V), 0.0), 5.0);
   color += skyRadiance(normalize(vec3(R.x, abs(R.y) + 0.02, R.z))) * fr * (1.0 - rough) * (1.0 - rough) * ao * (mat == 4 ? 0.9 : 0.6);
 
-  gl_FragColor = vec4(color, 1.0);
+  gl_FragColor = vec4(surfaceOutput(color, vWorld), 1.0);
+  ${OUTPUT_GLSL}
 }
 `;
 
@@ -386,6 +387,7 @@ float shadowCeilingGround(vec2 xz) {
 }
 void main() {`),
       });
+      registerSurfaceMaterial(material);
       this.materials.push(material);
       const mesh = new THREE.Mesh(instanced(base, list), material);
       mesh.userData.base = base;

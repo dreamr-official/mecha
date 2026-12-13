@@ -20,7 +20,7 @@ export class DustWorld implements System {
     atmosphere.uNoiseTex.value = makeNoiseTexture();
 
     const progress = (fraction: number) => ctx.events.emit('loadProgress', { label: 'Surveying DUST', fraction });
-    const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    const anisotropy = Math.min(q.anisotropy, renderer.capabilities.getMaxAnisotropy());
     const [data, textures, structureTextures] = await Promise.all([
       buildTerrainData(progress, castStructureShadows),
       loadTerrainTextures(anisotropy),
@@ -38,12 +38,13 @@ export class DustWorld implements System {
     scene.environment = this.sky.environment;
     scene.add(this.sky.dome, this.sky.sun);
 
-    this.terrain = new Terrain(data, textures, { lodRange: q.terrainLodRange, detail: q.terrainDetail, drawDistance: q.drawDistance });
+    this.terrain = new Terrain(data, textures, { lodRange: q.terrainLodRange, detail: q.terrainDetail, simple: q.terrainSimple, drawDistance: q.drawDistance });
     // LOD selection has to run before three.js uploads instance buffers, so hook the scene rather than the mesh.
     const before = scene.onBeforeRender;
     scene.onBeforeRender = (...args) => {
       before.apply(scene, args);
-      this.terrain.update(args[2]);
+      // Menus look at another layer and draw none of the world.
+      if (args[2].layers.test(this.terrain.mesh.layers)) this.terrain.update(args[2]);
     };
     scene.add(this.terrain.mesh);
 
@@ -51,10 +52,18 @@ export class DustWorld implements System {
     scene.add(this.structures.group);
 
     quality.onChange((s) => {
-      this.terrain.setOptions({ lodRange: s.terrainLodRange, detail: s.terrainDetail, drawDistance: s.drawDistance });
+      this.terrain.setOptions({ lodRange: s.terrainLodRange, detail: s.terrainDetail, simple: s.terrainSimple, drawDistance: s.drawDistance });
       this.structures.setDensity(s.scatterDensity);
       this.sky.setClouds(s.clouds > 0);
       this.setShadowResolution(s.shadowResolution);
+      const a = Math.min(s.anisotropy, renderer.capabilities.getMaxAnisotropy());
+      for (const set of [textures, structureTextures]) {
+        for (const t of [set.albedo, set.normal, set.arm]) {
+          if (t.anisotropy === a) continue;
+          t.anisotropy = a;
+          t.needsUpdate = true;
+        }
+      }
     });
   }
 

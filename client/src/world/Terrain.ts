@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { BLEND_END, BLEND_START, GRID_SIZE, GRID_SPACING, OUTER_SIZE, OUTER_SPACING, STRATA_ELEVATIONS, heightAt } from '@mach/shared';
-import { ATMOSPHERE_GLSL, atmosphereUniforms } from './atmosphere';
+import { ATMOSPHERE_GLSL, OUTPUT_GLSL, atmosphereUniforms, registerSurfaceMaterial } from './atmosphere';
 import { LEAF_SIZE, LEAVES, type TerrainData } from './terrainData';
 
 const PATCH = 16; // quads per node edge; a 256 m leaf has one vertex per 16 m grid sample
@@ -189,6 +189,12 @@ vec3 gDy;
 void project(float layer, vec2 uv, vec2 dx, vec2 dy, vec3 tu, vec3 tv, float near, float far, vec3 tint, float w) {
   int l = int(layer);
   vec3 a = textureGrad(uAlbedo, vec3(uv / far, layer), dx / far, dy / far).rgb / uMean[l];
+  #if SIMPLE
+  // Lowest tier: one colour sample per projection, lit by the baked normal.
+  gAlbedo += w * tint * a;
+  gRough += w * 0.9;
+  gAo += w;
+  #else
   vec2 n = textureGrad(uNormal, vec3(uv / far, layer), dx / far, dy / far).xy * 2.0 - 1.0;
   float rough = 0.9;
   float ao = 1.0;
@@ -208,6 +214,7 @@ void project(float layer, vec2 uv, vec2 dx, vec2 dy, vec3 tu, vec3 tv, float nea
   gBump += w * (tu * n.x + tv * n.y);
   gRough += w * rough;
   gAo += w * ao;
+  #endif
 }
 
 void main() {
@@ -296,18 +303,21 @@ void main() {
   ambient += uSunColor * vec3(0.5, 0.4, 0.3) * 0.085 * (0.6 + 0.4 * ao) * clamp(0.6 - dot(n, uSunDir) * 0.4, 0.0, 1.0) * (1.0 - 0.6 * up) * (1.0 + 2.0 * (1.0 - shadow));
   vec3 color = albedo / PI * (direct + ambient);
 
+  #if !SIMPLE
   vec3 H = normalize(V + uSunDir);
   float a2 = rough * rough; a2 *= a2;
   float nh = max(dot(n, H), 0.0);
   float d = nh * nh * (a2 - 1.0) + 1.0;
   float fres = 0.04 + 0.96 * pow(1.0 - max(dot(V, H), 0.0), 5.0);
   color += uSunColor * shadow * max(nl, 0.0) * fres * a2 / (PI * d * d) * 0.25 * ao;
+  #endif
 
-  gl_FragColor = vec4(color, 1.0);
+  gl_FragColor = vec4(surfaceOutput(color, P), 1.0);
+  ${OUTPUT_GLSL}
 }
 `;
 
-export interface TerrainOptions { lodRange: number; detail: boolean; drawDistance: number }
+export interface TerrainOptions { lodRange: number; detail: boolean; simple: boolean; drawDistance: number }
 
 export class Terrain {
   readonly mesh: THREE.Mesh;
@@ -364,10 +374,11 @@ export class Terrain {
         uMean: { value: tex.means },
         uLodCenter: { value: new THREE.Vector3() },
       },
-      defines: { DETAIL: opts.detail ? 1 : 0 },
+      defines: { DETAIL: opts.detail ? 1 : 0, SIMPLE: opts.simple ? 1 : 0 },
       vertexShader: VERT,
       fragmentShader: FRAG,
     });
+    registerSurfaceMaterial(this.material);
     this.mesh = new THREE.Mesh(geo, this.material);
     this.mesh.frustumCulled = false;
     this.mesh.matrixAutoUpdate = false;
@@ -380,8 +391,10 @@ export class Terrain {
     for (let l = -FINE; l < LEVELS; l++) this.ranges[l + FINE] = r0 * 2 ** l;
     this.drawDistance = opts.drawDistance;
     const detail = opts.detail ? 1 : 0;
-    if (this.material.defines.DETAIL !== detail) {
+    const simple = opts.simple ? 1 : 0;
+    if (this.material.defines.DETAIL !== detail || this.material.defines.SIMPLE !== simple) {
       this.material.defines.DETAIL = detail;
+      this.material.defines.SIMPLE = simple;
       this.material.needsUpdate = true;
     }
   }
@@ -422,10 +435,13 @@ export class Terrain {
       const r = this.ranges[level - 1 + FINE];
       if (dx * dx + dz * dz + this.lodHeight * this.lodHeight < r * r) {
         const h = size / 2;
-        this.select(x0, z0, level - 1);
-        this.select(x0 + h, z0, level - 1);
-        this.select(x0, z0 + h, level - 1);
-        this.select(x0 + h, z0 + h, level - 1);
+        // Nearest child first: drawn front to back, the depth test rejects most hidden fragments unshaded.
+        const nx = this.cx < x0 + h ? 0 : h;
+        const nz = this.cz < z0 + h ? 0 : h;
+        this.select(x0 + nx, z0 + nz, level - 1);
+        this.select(x0 + h - nx, z0 + nz, level - 1);
+        this.select(x0 + nx, z0 + h - nz, level - 1);
+        this.select(x0 + h - nx, z0 + h - nz, level - 1);
         return;
       }
     }

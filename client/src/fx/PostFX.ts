@@ -4,7 +4,7 @@ import {
   ToneMappingEffect, ToneMappingMode,
 } from 'postprocessing';
 import type { GameContext, System } from '../core/types';
-import { ATMOSPHERE_GLSL, atmosphere } from '../world/atmosphere';
+import { ATMOSPHERE_GLSL, atmosphere, setForwardHaze } from '../world/atmosphere';
 import { quality, type QualitySettings } from './quality';
 
 /** Aerial perspective: height fog tinted by the sky in the view direction, with terrain-shadowed light shafts. */
@@ -302,7 +302,8 @@ export const EXPOSURE = 0.30;
  * Takes over frame rendering through ctx.renderFrame.
  */
 export class PostFX implements System {
-  private composer!: EffectComposer;
+  /** Null on tiers without a post chain. */
+  private composer: EffectComposer | null = null;
   private haze!: HazeEffect;
   private finish!: FinishEffect;
   private clouds: CloudEffect | null = null;
@@ -314,11 +315,12 @@ export class PostFX implements System {
   private height = 1;
   private frameAvg = 1 / 60;
   private cooldown = 2;
+  private lastFrame = performance.now();
+  private starved = 0;
   private worldLayer = new THREE.Layers();
 
   init(ctx: GameContext): void {
     this.ctx = ctx;
-    ctx.renderer.toneMapping = THREE.NoToneMapping;
     ctx.renderer.info.autoReset = false;
     this.build(quality.settings);
     quality.onChange((s) => this.build(s));
@@ -337,6 +339,16 @@ export class PostFX implements System {
   private build(s: QualitySettings): void {
     const { renderer, scene, camera } = this.ctx;
     this.composer?.dispose();
+    this.composer = null;
+    this.clouds = null;
+    this.blur = null;
+    setForwardHaze(!s.post);
+    quality.scale = 1;
+    if (!s.post) {
+      this.passes = 0;
+      this.applySize();
+      return;
+    }
     const maxSamples = renderer.capabilities.maxSamples;
     // Without renderable half-float targets the chain runs in 8 bits rather than not at all.
     const hdr = renderer.extensions.has('EXT_color_buffer_half_float') || renderer.extensions.has('EXT_color_buffer_float');
@@ -360,7 +372,6 @@ export class PostFX implements System {
     this.composer.addPass(new EffectPass(camera, ...effects));
     this.composer.addPass(new EffectPass(camera, this.finish));
     this.passes = this.composer.passes.length;
-    quality.scale = 1;
     this.applySize();
   }
 
@@ -371,43 +382,62 @@ export class PostFX implements System {
     this.composer?.setSize(this.width, this.height);
   }
 
-  /** Step the render scale to hold 60 FPS: drop quickly, recover slowly. */
-  private adapt(dt: number): void {
-    this.frameAvg += (dt - this.frameAvg) * 0.05;
+  /** Step the render scale to hold 60 FPS: drop in proportion to the overrun, recover slowly. */
+  private adapt(world: boolean): void {
+    // Wall-clock frame time: the simulation's dt is clamped, which would hide how far over budget a frame is.
+    const now = performance.now();
+    const dt = Math.min((now - this.lastFrame) / 1000, 1);
+    this.lastFrame = now;
+    this.frameAvg += (dt - this.frameAvg) * (dt > this.frameAvg ? 0.25 : 0.05);
     this.cooldown -= dt;
     if (!quality.dynamicResolution || this.cooldown > 0) return;
+    this.cooldown = 0.5;
     const s = quality.settings;
     const ms = this.frameAvg * 1000;
     let scale = quality.scale;
-    if (ms > 19.5) scale = Math.max(s.minScale, scale - (ms > 26 ? 0.15 : 0.08));
+    // Fill cost goes with the square of the scale, so aim straight for the budget instead of stepping.
+    if (ms > 19.5) scale = Math.max(s.minScale, scale * Math.max(0.6, Math.sqrt(17 / ms)));
     else if (ms < 15.2) scale = Math.min(1, scale + 0.05);
+    // Resolution alone cannot rescue this machine: after three seconds under 20 FPS at the floor, drop a tier.
+    this.starved = ms > 50 && quality.scale <= s.minScale && world ? this.starved + 1 : 0;
+    if (this.starved >= 6 && quality.degrade()) {
+      this.starved = 0;
+      return;
+    }
     if (scale !== quality.scale) {
       quality.scale = scale;
       this.applySize();
-      this.cooldown = scale < 1 && ms > 19.5 ? 0.75 : 2.5;
+      // Start the average again at the new size, or the old frames trigger a second drop.
+      this.frameAvg = 1 / 60;
+      this.cooldown = ms > 19.5 ? 0.5 : 2.5;
     }
   }
 
   private render(dt: number): void {
-    const { renderer, camera, time } = this.ctx;
-    this.adapt(dt);
-    camera.updateMatrixWorld();
-    this.haze.setCamera(camera);
+    const { renderer, scene, camera, time } = this.ctx;
     // Menus draw their own set on another layer, lit for a plain exposure of 1 and without outdoor haze.
     const world = camera.layers.test(this.worldLayer);
-    (this.haze.uniforms.get('uWorld') as THREE.Uniform).value = world ? 1 : 0;
-    if (this.clouds) {
-      this.clouds.setCamera(camera);
-      (this.clouds.uniforms.get('uWorld') as THREE.Uniform).value = world ? 1 : 0;
-    }
-    this.blur?.setCamera(camera, world ? dt : 0);
+    this.adapt(world);
     atmosphere.uTime.value = time;
-    (this.finish.uniforms.get('uTimeSeed') as THREE.Uniform).value = (time * 60) % 1000;
     renderer.info.reset();
+    if (!world || !this.composer) {
+      // One draw of the scene straight to the canvas: materials tone map and encode themselves.
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = world ? EXPOSURE : 1;
+      renderer.render(scene, camera);
+      this.blur?.setCamera(camera, 0);
+      return;
+    }
+    renderer.toneMapping = THREE.NoToneMapping;
+    camera.updateMatrixWorld();
+    this.haze.setCamera(camera);
+    this.clouds?.setCamera(camera);
+    this.blur?.setCamera(camera, dt);
+    (this.finish.uniforms.get('uTimeSeed') as THREE.Uniform).value = (time * 60) % 1000;
     this.composer.render(dt);
   }
 
   dispose(): void {
-    this.composer.dispose();
+    this.composer?.dispose();
   }
 }

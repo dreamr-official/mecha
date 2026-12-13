@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { SUN_DIR } from '@mach/shared';
-import { ATMOSPHERE_GLSL, atmosphere, atmosphereUniforms } from './atmosphere';
+import { ATMOSPHERE_GLSL, OUTPUT_GLSL, atmosphere, atmosphereUniforms } from './atmosphere';
 
 // Single-scattering Rayleigh + Mie + ozone atmosphere (coefficients after Bruneton / Hillaire),
 // integrated once into a texture because DUST's sun never moves.
@@ -280,6 +280,7 @@ export class Sky {
           }
           #endif
           gl_FragColor = vec4(col + sun, 1.0);
+          ${OUTPUT_GLSL}
         }`,
     });
     const tri = new THREE.BufferGeometry();
