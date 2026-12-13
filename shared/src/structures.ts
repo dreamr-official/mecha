@@ -279,26 +279,38 @@ function hall(x: number, z: number, yaw: number, length: number): void {
   floor += 6;
   const span = W + 2 * T + 6;
   // Shell: floor slab, two walls, roof.
-  part('hall', StructMaterial.Basalt, x, z, yaw, 0, floor - ROOT, 0, length, ROOT - 3, span);
-  for (const side of [-1, 1]) part('hall', StructMaterial.Basalt, x, z, yaw, 0, floor - ROOT, side * (W / 2 + 3 + T / 2), length, H + ROOT + 3, T);
-  part('hall', StructMaterial.Basalt, x, z, yaw, 0, floor + H + 3, 0, length + 40, 50, span + 30);
+  part('hall', StructMaterial.Concrete, x, z, yaw, 0, floor - ROOT, 0, length, ROOT - 3, span);
+  for (const side of [-1, 1]) part('hall', StructMaterial.Concrete, x, z, yaw, 0, floor - ROOT, side * (W / 2 + 3 + T / 2), length, H + ROOT + 3, T);
+  part('hall', StructMaterial.Concrete, x, z, yaw, 0, floor + H + 3, 0, length + 40, 50, span + 30);
   // Lining: the faces seen from inside.
   part('hall', StructMaterial.Lining, x, z, yaw, 0, floor - 3, 0, length, 3, W);
   part('hall', StructMaterial.Lining, x, z, yaw, 0, floor + H, 0, length, 3, W);
   for (const side of [-1, 1]) part('hall', StructMaterial.Lining, x, z, yaw, 0, floor, side * (W / 2 + 1.5), length, H, 3);
   // Battered buttresses down both flanks, and a pair of pylons at each mouth.
   for (let l = -length / 2 + 90; l <= length / 2 - 90; l += 165) {
-    for (const side of [-1, 1]) part('hall', StructMaterial.Basalt, x, z, yaw, l, floor - ROOT, side * (span / 2 + 22), 60, H + ROOT + 30, 70, 0.6);
+    for (const side of [-1, 1]) part('hall', StructMaterial.Concrete, x, z, yaw, l, floor - ROOT, side * (span / 2 + 22), 60, H + ROOT + 30, 70, 0.6);
   }
   for (const end of [-1, 1]) {
     for (const side of [-1, 1]) {
-      part('hall', StructMaterial.Basalt, x, z, yaw, end * (length / 2 + 10), floor - ROOT, side * (W / 2 + 3 + T / 2 + 20), 90, H + ROOT + (end * side > 0 ? 190 : 110), T + 60, 0.62);
+      part('hall', StructMaterial.Concrete, x, z, yaw, end * (length / 2 + 10), floor - ROOT, side * (W / 2 + 3 + T / 2 + 20), 90, H + ROOT + (end * side > 0 ? 190 : 110), T + 60, 0.62);
     }
   }
   // The roof has settled unevenly: slabs of different heights ride on it.
   const r = rng(977);
   for (let l = -length / 2 + 120; l < length / 2 - 120; l += 210) {
-    part('hall', StructMaterial.Basalt, x, z, yaw, l + 60 * r(), floor + H + 53, (r() - 0.5) * 80, 110 + 60 * r(), 18 + 50 * r(), span * (0.45 + 0.4 * r()), 0.85, (r() - 0.5) * 0.2);
+    part('hall', StructMaterial.Concrete, x, z, yaw, l + 60 * r(), floor + H + 53, (r() - 0.5) * 80, 110 + 60 * r(), 18 + 50 * r(), span * (0.45 + 0.4 * r()), 0.85, (r() - 0.5) * 0.2);
+  }
+  // Works on the roof: a pipe pair running its length on saddles, vent stacks and plant sheds.
+  for (const side of [-1, 1]) {
+    part('hall', StructMaterial.Rust, x, z, yaw, 0, floor + H + 62, side * (span / 2 - 14), length - 80, 12, 12);
+    for (let l = -length / 2 + 60; l <= length / 2 - 60; l += 120) part('hall', StructMaterial.Steel, x, z, yaw, l, floor + H + 53, side * (span / 2 - 14), 10, 9, 18);
+  }
+  for (let l = -length / 2 + 200; l < length / 2 - 150; l += 330) {
+    const sl = l + 80 * r();
+    const so = (r() - 0.5) * 60;
+    const sh = 60 + 55 * r();
+    cyl('hall', StructMaterial.Soot, x + c * sl + s * so, floor + H + 53 + sh, z - s * sl + c * so, 11 + 6 * r(), sh);
+    part('hall', StructMaterial.Ivory, x, z, yaw, l + 150, floor + H + 53, (r() - 0.5) * 50, 90, 40, 70);
   }
   sites.push({ family: 'hall', name: 'HALL', x, y: floor + H / 2, z, radius: length / 2 + 120 });
 }
