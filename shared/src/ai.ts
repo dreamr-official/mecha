@@ -6,7 +6,7 @@ import { AIRCRAFT, type AircraftId, type AircraftSpec } from './aircraft';
 import { LOADOUT, angleOff, dist, leadPoint, norm, rand, sub, type CombatSim, type LockState } from './combat';
 import { GRAVITY, NEUTRAL_THROTTLE, neutralInput, steerToward, type FlightState, type PilotInput, type Steering } from './flight';
 import { clamp, damp, v3, type Vec3 } from './math';
-import { structureAt } from './structures';
+import { STRUCTURES, STRUCTURE_SITES, structureAt } from './structures';
 import { CEILING, WORLD_SIZE, heightAt } from './terrain';
 
 export interface AiContact {
@@ -54,6 +54,11 @@ export interface AiBrain {
   flareHold: number;
   aimNoise: Vec3;
   sixTime: number;
+  /** Heading taken around a structure, and how long to keep preferring it (s). */
+  escape: Vec3;
+  escapeHold: number;
+  escapeScan: number;
+  escapeClear: boolean;
   out: PilotInput;
 }
 
@@ -69,7 +74,8 @@ export function createAiBrain(opts: AiOptions = {}): AiBrain {
   return {
     rng: { seed: opts.seed ?? 1 }, skill: clamp(opts.skill ?? 0.6, 0, 1), leader: opts.leader ?? '', slot: opts.slot ?? [35, -4, 45],
     sensorRange: opts.sensorRange ?? 7000, mode: 'patrol', target: '', retarget: 0, waypoint: [0, 0, 0], jink: 0, jinkSide: 1,
-    burst: 0, missileHold: 2, flareHold: 0, aimNoise: [0, 0, 0], sixTime: 0, out: neutralInput(),
+    burst: 0, missileHold: 2, flareHold: 0, aimNoise: [0, 0, 0], sixTime: 0, escape: [0, 0, 0], escapeHold: 0, escapeScan: 0,
+    escapeClear: false, out: neutralInput(),
   };
 }
 
@@ -149,43 +155,135 @@ function terrainDanger(f: FlightState, spec: AircraftSpec): { urgency: number; s
 
 /** Clearance kept from megastructure members, in metres. */
 const STRUCT_MARGIN = 60;
+/** Spacing of the samples along a probed flight path (m); below the margin, so no member fits between two. */
+const PROBE_STEP = 50;
+/** How long a chosen way out is flown before the fan is scanned again (s). */
+const COMMIT = 0.5;
 
 /**
- * Megastructures are walls, towers and decks, so climbing is not always the way out. Sweeps the
- * flight path a few seconds ahead; when it is blocked, tries headings fanned out to the sides,
- * above and below, and returns the nearest one that stays clear with how urgently to take it.
+ * Sites packed with members (the refinery's hall grid, the comb, the galleries) are flown around or
+ * over as one block: their streets are narrower than a turn. An aircraft already inside is not held
+ * to this and threads its way out on the per-member probes.
  */
-function structureDanger(f: FlightState): { urgency: number; escape: Vec3 } | null {
+const BLOCKS = STRUCTURE_SITES.filter((s) => s.radius <= 2000).map((s) => {
+  let top = -Infinity, n = 0;
+  for (const p of STRUCTURES) {
+    if (Math.hypot(p.x - s.x, p.z - s.z) <= s.radius) {
+      top = Math.max(top, p.y + p.hy);
+      n++;
+    }
+  }
+  return { x: s.x, z: s.z, r: s.radius + STRUCT_MARGIN, top: top + STRUCT_MARGIN, n };
+}).filter((b) => b.n >= 8);
+
+/** Escape headings as [right, up] around the flight direction: level turns first, then over, then under. */
+const FAN: readonly (readonly [number, number])[] = [[1, 0], [-1, 0], [0.8, 0.6], [-0.8, 0.6], [0, 1], [0.8, -0.6], [-0.8, -0.6], [0, -1]];
+
+/**
+ * Megastructures are walls, fins, decks and towers up to 600 m tall, so climbing is not always the
+ * way out. Each candidate heading is flown as the path the airframe can actually follow: straight
+ * while it rolls, then an arc of its turn radius, then straight. When the wanted heading is blocked
+ * by a structure or the ground, returns the nearest heading whose whole path is clear, or the one
+ * that stays clear longest.
+ */
+function structureEscape(b: AiBrain, f: FlightState, spec: AircraftSpec, want: Vec3, dt: number): { dir: Vec3; clear: number } | null {
   const speed = Math.max(v3.len(f.vel), 60);
   const dir = v3.scale(f.vel, 1 / speed);
-  const reach = speed * 4.5;
-  const blockedAt = (d: Vec3): number => {
-    for (let s = 60; s <= reach; s += 60) {
-      if (structureAt(f.pos[0] + d[0] * s, f.pos[1] + d[1] * s, f.pos[2] + d[2] * s, STRUCT_MARGIN) >= 0) return s;
+  // `pullRadius` carries a margin for the ground; measured turns are well under half of it.
+  const radius = pullRadius(spec, speed) * 0.5;
+  // Far enough to finish a quarter turn and still see what is behind it.
+  const reach = Math.max(speed * 5, radius * 1.6 + speed * 2);
+  // The nose only comes round once the lift points the new way: a pull straight up starts at once, a
+  // turn waits for the roll.
+  const bodyUp = v3.rotate(UP, f.quat);
+  let step = PROBE_STEP;
+  const h: Vec3 = [0, 0, 0];
+  const floor = Math.min(100, (f.pos[1] - heightAt(f.pos[0], f.pos[2])) * 0.7);
+  let margin = STRUCT_MARGIN;
+  let blocks = BLOCKS.filter((k) => f.pos[1] > k.top || (f.pos[0] - k.x) ** 2 + (f.pos[2] - k.z) ** 2 > k.r * k.r);
+  const clearAlong = (d: Vec3): number => {
+    h[0] = dir[0]; h[1] = dir[1]; h[2] = dir[2];
+    const along = d[0] * dir[0] + d[1] * dir[1] + d[2] * dir[2];
+    const lx = d[0] - dir[0] * along, ly = d[1] - dir[1] * along, lz = d[2] - dir[2] * along;
+    const ll = Math.hypot(lx, ly, lz);
+    const rollBy = ll > 0.05 ? Math.acos(clamp((bodyUp[0] * lx + bodyUp[1] * ly + bodyUp[2] * lz) / ll, -1, 1)) : 0;
+    const lag = speed * (0.3 + (rollBy * 1.1) / spec.rollRate);
+    let x = f.pos[0], y = f.pos[1], z = f.pos[2];
+    for (let s = step; s <= reach; s += step) {
+      if (s > lag) {
+        const ang = Math.acos(clamp(h[0] * d[0] + h[1] * d[1] + h[2] * d[2], -1, 1));
+        if (ang > 1e-3) {
+          const k = Math.min(1, step / radius / ang);
+          const sa = Math.sin(ang);
+          const wa = Math.sin((1 - k) * ang) / sa, wb = Math.sin(k * ang) / sa;
+          h[0] = h[0] * wa + d[0] * wb; h[1] = h[1] * wa + d[1] * wb; h[2] = h[2] * wa + d[2] * wb;
+        }
+      }
+      x += h[0] * step; y += h[1] * step; z += h[2] * step;
+      if (structureAt(x, y, z, margin) >= 0 || y < heightAt(x, z) + floor) return s;
+      for (const k of blocks) if (y < k.top && (x - k.x) ** 2 + (z - k.z) ** 2 < k.r * k.r) return s;
     }
     return Infinity;
   };
-  const hit = blockedAt(dir);
-  if (hit === Infinity) return null;
-  const flat = norm([dir[0], 0, dir[2]]);
+  if (clearAlong(want) === Infinity) return null;
+  const held = b.escapeHold > 0;
+  // The full fan is only needed now and then; between scans the chosen way out is re-checked.
+  b.escapeScan -= dt;
+  // A way out is flown for a moment before it is judged again: the airframe needs that long to
+  // show it is following, and swapping between two ways out flies into what lies between them.
+  if (held && b.escapeScan > 0) return { dir: b.escape, clear: b.escapeClear ? Infinity : 0 };
+  if (held && clearAlong(b.escape) === Infinity) return { dir: b.escape, clear: Infinity };
+  b.escapeScan = COMMIT;
+  const flat = norm(Math.abs(dir[1]) > 0.98 ? [1, 0, 0] : [dir[0], 0, dir[2]]);
   const right: Vec3 = [-flat[2], 0, flat[0]];
-  let best: Vec3 | null = null;
-  let bestClear = hit;
-  // Smallest turn first, so the nearest open heading wins; a wider one must be clear for longer.
-  for (const a of [0.35, 0.7, 1.05, 1.4]) {
-    for (const [side, up] of [[1, 0], [-1, 0], [0, 1], [0.7, 0.7], [-0.7, 0.7], [0, -1]] as const) {
-      const d = norm(v3.add(v3.add(v3.scale(dir, Math.cos(a)), right, Math.sin(a) * side), UP, Math.sin(a) * up));
-      // Never trade a wall for the ground.
-      if (up < 0 && f.pos[1] + d[1] * reach * 0.5 < heightAt(f.pos[0] + d[0] * reach * 0.5, f.pos[2] + d[2] * reach * 0.5) + FLOOR * 2) continue;
-      const clear = blockedAt(d);
-      if (clear === Infinity) return { urgency: clamp(1.6 - hit / reach, 0.3, 1.5), escape: d };
-      if (clear > bestClear) {
-        bestClear = clear;
+  const up: Vec3 = norm([right[1] * dir[2] - right[2] * dir[1], right[2] * dir[0] - right[0] * dir[2], right[0] * dir[1] - right[1] * dir[0]]);
+  const fan: Vec3[] = held ? [b.escape] : [];
+  for (const a of [0.3, 0.6, 0.9, 1.25, 1.6, 2.1]) {
+    for (const [sx, sy] of FAN) fan.push(norm(v3.add(v3.add(v3.scale(dir, Math.cos(a)), right, Math.sin(a) * sx), up, Math.sin(a) * sy)));
+  }
+  fan.push(norm([flat[0] * 0.5, 1, flat[2] * 0.5]));
+  const off = (d: Vec3, from: Vec3): number => Math.acos(clamp(v3.dot(d, from), -1, 1));
+  // Among headings whose whole path is clear: least change from the wanted heading, staying with the
+  // way out already chosen; climbing costs speed and diving costs height.
+  const clearest = (): Vec3 | null => {
+    let best: Vec3 | null = null;
+    let bestCost = Infinity;
+    for (const d of fan) {
+      const cost = off(d, want) + (held ? 1.5 * off(d, b.escape) : 0) + (d[1] > 0 ? d[1] * 0.8 : -d[1]);
+      if (cost < bestCost && clearAlong(d) === Infinity) {
         best = d;
+        bestCost = cost;
       }
     }
+    return best;
+  };
+  let best = clearest();
+  if (!best && blocks.length > 0) {
+    // Too close to a packed site to go round or over all of it: thread between its members instead.
+    blocks = [];
+    best = clearest();
   }
-  return { urgency: clamp(1.6 - hit / reach, 0.3, 1.5), escape: best ?? norm(v3.add(v3.scale(dir, -0.2), UP, 1)) };
+  if (best) return { dir: best, clear: Infinity };
+  // Nothing passes at a comfortable distance: accept closer passes, sampled finely enough that a thin
+  // deck cannot fall between two samples.
+  for (const [m, st] of [[30, 50], [10, 25]] as const) {
+    margin = m;
+    step = st;
+    best = clearest();
+    if (best) return { dir: best, clear: 0 };
+  }
+  // No way through at all: take the heading that stays clear longest. Staying with the last choice
+  // outweighs a slightly longer path, since swapping between two ways out flies into what lies between.
+  best = dir;
+  let bestScore = -Infinity;
+  for (const d of [dir, ...fan]) {
+    const score = Math.min(clearAlong(d), reach + step) - (held ? 350 * off(d, b.escape) : 0) - 40 * off(d, want);
+    if (score > bestScore) {
+      bestScore = score;
+      best = d;
+    }
+  }
+  return { dir: best, clear: 0 };
 }
 
 function pickWaypoint(b: AiBrain): void {
@@ -397,17 +495,21 @@ export function thinkAi(b: AiBrain, self: AiContact, view: AiView, dt: number): 
       wantSpeed = diving > 0.2 ? spec.cornerSpeed * 1.3 : Math.max(wantSpeed, spec.cruiseSpeed);
     }
   }
-  const wall = structureDanger(f);
+  b.escapeHold = Math.max(0, b.escapeHold - dt);
+  const wall = structureEscape(b, f, spec, steer.dir, dt);
   if (wall) {
-    const w = clamp(wall.urgency * 1.4, 0, 1);
-    steer.dir = norm(v3.add(v3.scale(steer.dir, 1 - w), wall.escape, w));
-    if (w > 0.5) {
-      b.mode = 'recover';
-      steer.up = null;
-      steer.gain = 1;
-      fire = false;
-      wantSpeed = Math.min(wantSpeed, spec.cornerSpeed * 1.3);
-    }
+    // Aim past the way out so the controls stay hard over until the flight path is on it.
+    const vdir = norm(f.vel);
+    steer.dir = norm(v3.add(v3.scale(wall.dir, 3), vdir, -2));
+    b.escape = wall.dir;
+    b.escapeClear = wall.clear === Infinity;
+    b.escapeHold = 1.5;
+    b.mode = 'recover';
+    steer.up = null;
+    steer.gain = 1;
+    fire = false;
+    // Slower is tighter: come down to corner speed, harder when no heading is fully clear.
+    wantSpeed = wall.clear === Infinity ? Math.min(wantSpeed, spec.cornerSpeed * 1.3) : wall.dir[1] > 0.3 ? spec.maxSpeed : spec.cornerSpeed;
   }
   // Too slow to manoeuvre: unload and accelerate.
   if (speed < spec.minSpeed * 1.25) wantSpeed = Math.max(wantSpeed, spec.maxSpeed);

@@ -1,11 +1,37 @@
 import { describe, expect, it } from 'vitest';
 import {
-  AIRCRAFT, CombatSim, STRUCTURES, WORLD_SIZE, hitsWorld, structureAt, createAiBrain, createFlightState, dist, heightAt, neutralInput, steerToward, stepFlight, thinkAiInSim, v3,
+  AIRCRAFT, CombatSim, STRUCTURES, WORLD_SIZE, hitsWorld, createAiBrain, createFlightState, dist, heightAt, neutralInput, steerToward, stepFlight, thinkAiInSim, v3,
   type AiBrain, type AircraftId, type GameEvent,
 } from './index';
 
 const DT = 1 / 60;
 const IDS: AircraftId[] = ['phantom', 'viper', 'titan', 'ghost'];
+
+/** Distance from a point to the nearest megastructure member, taking each as its bounding cylinder (m). Never over-reports. */
+function openAir(x: number, y: number, z: number): number {
+  let open = Infinity;
+  for (const p of STRUCTURES) {
+    const flat = Math.hypot(x - p.x, z - p.z) - Math.hypot(p.hx, p.hz) * Math.max(1, p.taper);
+    open = Math.min(open, Math.max(flat, Math.abs(y - p.y) - p.hy));
+  }
+  return open;
+}
+
+/** Flies one bot from `pos` on heading `yaw` towards a waypoint 2.5 km past member `n`; true if it hits the world. */
+function fliesInto(n: number, pos: [number, number, number], yaw: number, aircraft: AircraftId, secs: number): boolean {
+  const prim = STRUCTURES[n]!;
+  const f = createFlightState(pos, yaw, AIRCRAFT[aircraft].cruiseSpeed);
+  const brain = createAiBrain({ seed: 5 + n, skill: 0.6 });
+  brain.waypoint = [prim.x - Math.sin(yaw) * 2500, pos[1], prim.z - Math.cos(yaw) * 2500];
+  const sim = new CombatSim({ seed: n });
+  sim.add({ id: 'solo', aircraft, flight: f, input: neutralInput() });
+  for (let t = 0; t < secs * 60; t++) {
+    stepFlight(f, thinkAiInSim(brain, sim, 'solo', DT), AIRCRAFT[aircraft], DT);
+    sim.step(DT);
+    if (hitsWorld(f.pos[0], f.pos[1], f.pos[2])) return true;
+  }
+  return false;
+}
 
 function skirmish(n: number, secs: number, seed: number) {
   const sim = new CombatSim({ seed });
@@ -80,28 +106,51 @@ describe('ai', () => {
         const a = n * 0.7 + k * 1.9;
         const d = 2500;
         const x = prim.x + Math.sin(a) * d, z = prim.z + Math.cos(a) * d;
-        // Level run at the member's height; skip legs the ground or another member already blocks.
         let ground = heightAt(x, z);
         for (let r = 0; r <= d; r += 100) ground = Math.max(ground, heightAt(prim.x + Math.sin(a) * r, prim.z + Math.cos(a) * r));
         const y = prim.y;
-        if (y < ground + 80 || structureAt(x, y, z, 700) >= 0) continue;
-        const aircraft = IDS[runs % 4]!;
-        const f = createFlightState([x, y, z], a + Math.PI, AIRCRAFT[aircraft].cruiseSpeed);
-        const brain = createAiBrain({ seed: 5 + runs, skill: 0.6 });
-        brain.waypoint = [prim.x - Math.sin(a) * d, y, prim.z - Math.cos(a) * d];
-        const sim = new CombatSim({ seed: runs });
-        sim.add({ id: 'solo', aircraft, flight: f, input: neutralInput() });
+        if (y < ground + 80 || openAir(x, y, z) < 400) continue;
         runs++;
-        for (let t = 0; t < 40 * 60; t++) {
-          stepFlight(f, thinkAiInSim(brain, sim, 'solo', DT), AIRCRAFT[aircraft], DT);
-          sim.step(DT);
-          if (hitsWorld(f.pos[0], f.pos[1], f.pos[2])) { crashes++; break; }
-        }
+        if (fliesInto(n, [x, y, z], a, IDS[runs % 4]!, 40)) crashes++;
       }
     }
     expect(runs).toBeGreaterThan(40);
     expect(crashes).toBe(0);
-  });
+  }, 60_000);
+
+  it('avoids every megastructure member from starts all around it', () => {
+    let runs = 0;
+    const covered = new Set<number>();
+    const crashed: string[] = [];
+    for (let n = 0; n < STRUCTURES.length; n++) {
+      const prim = STRUCTURES[n]!;
+      const reach = Math.hypot(prim.hx, prim.hz) * Math.max(1, prim.taper);
+      for (let k = 0; k < 3; k++) {
+        // Bearings turn with the member index so the sweep as a whole comes from every side; heights
+        // cover the middle, near the top and near the foot, no lower than 150 m above the ground.
+        const a = n * 0.7 + k * 2.1;
+        const level = prim.y + prim.hy * [0, 0.8, -0.8][k]!;
+        // The nearest start on this bearing with 400 m of open air around it, aimed at the member.
+        const aircraft = IDS[(n + k) % 4]!;
+        for (let back = reach + 400; back <= reach + 4000; back += 50) {
+          const x = prim.x + Math.sin(a) * back, z = prim.z + Math.cos(a) * back;
+          const y = Math.max(level, heightAt(x, z) + 150);
+          if (openAir(x, y, z) < 400) continue;
+          // Not a start that is already flying into a hillside.
+          let hill = false;
+          for (let r = 100; r <= 1000 && !hill; r += 100) hill = heightAt(x - Math.sin(a) * r, z - Math.cos(a) * r) > y - 100;
+          if (hill) continue;
+          runs++;
+          covered.add(n);
+          if (fliesInto(n, [x, y, z], a, aircraft, 12)) crashed.push(`${prim.family} #${n} from ${back.toFixed(0)} m, ${aircraft}`);
+          break;
+        }
+      }
+    }
+    expect(covered.size).toBe(STRUCTURES.length);
+    expect(runs).toBeGreaterThan(STRUCTURES.length * 2);
+    expect(crashed).toEqual([]);
+  }, 180_000);
 
   it('holds formation on a manoeuvring leader', () => {
     const sim = new CombatSim({ seed: 3 });
