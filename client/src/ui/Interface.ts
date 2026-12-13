@@ -36,7 +36,7 @@ export class Interface implements System {
     const ui = document.getElementById('ui')!;
     // Symbology is drawn on a canvas, which cannot wait for a late font the way DOM text does.
     await Promise.race([
-      Promise.all([document.fonts.load('400 12px "B612 Mono"'), document.fonts.load('700 12px "B612 Mono"'), document.fonts.load('500 12px "Archivo"')]),
+      Promise.all([document.fonts.load('400 12px "B612 Mono"'), document.fonts.load('700 12px "B612 Mono"'), document.fonts.load('500 12px "Archivo"'), document.fonts.load('500 condensed 12px "Saira"').catch(() => [])]),
       new Promise((r) => setTimeout(r, 2500)),
     ]);
 

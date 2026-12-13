@@ -1,0 +1,490 @@
+import * as THREE from 'three';
+import { AIRCRAFT, heightAt } from '@mach/shared';
+import type { AircraftEntity, GameContext, GamePhase, System, UiCue } from '../core/types';
+import { combatOf, readEvent, type CombatEvent } from '../ui/combat';
+import { STALL_MARGIN, terrainAhead } from '../ui/cues';
+import { SPEED_OF_SOUND } from '../ui/format';
+import { getSettings, type Settings } from '../ui/settings';
+import { EngineVoice, RemoteEngine, type EngineDrive } from './engine';
+import { Music } from './music';
+import * as shots from './oneshots';
+import { SampleBank } from './samples';
+import { chain, clamp01, filter, gain, glide, loop, noiseBuffer, reverbImpulse, type Shared } from './synth';
+
+const fwd = new THREE.Vector3();
+const up = new THREE.Vector3();
+const tmp = new THREE.Vector3();
+const smooth = (lo: number, hi: number, v: number) => {
+  const t = clamp01((v - lo) / (hi - lo));
+  return t * t * (3 - 2 * t);
+};
+
+/**
+ * All sound. Driven only by the game context: the player's FlightState, entity positions, and the
+ * `game`, `ui`, `phase` and `settings` events. Synthesised with the Web Audio API, with CC0
+ * recordings layered in when their files are present (see samples.ts).
+ *
+ * Browsers keep audio suspended until the first key or pointer press, so the title screen is silent.
+ */
+export class AudioSystem implements System {
+  private sh: Shared | null = null;
+  private ctx!: GameContext;
+  private samples!: SampleBank;
+  private master!: GainNode;
+  private analyser!: AnalyserNode;
+  private bus!: { engine: GainNode; fx: GainNode; music: GainNode; ui: GainNode };
+  /** Low-pass over engine and effects: closes under sustained high g. */
+  private strain!: BiquadFilterNode;
+  private engine!: EngineVoice;
+  private engineReverb!: GainNode;
+  private echo!: { delay: DelayNode; wet: GainNode };
+  private hangar!: GainNode;
+  private desert!: GainNode;
+  private layers: { burn?: GainNode; thrust?: GainNode; wind?: GainNode } = {};
+  private music!: Music;
+  private remotes = new Map<string, RemoteEngine>();
+  private settings: Settings = getSettings();
+  private phase: GamePhase = 'menu';
+  private unlocked = false;
+  private failed = false;
+  private faded = false;
+
+  private launch = { stage: 0, t: 0 };
+  private drive: EngineDrive = { thrust: 0, boost: 0, speed: 0, mach: 0, accel: 0, g: 1, running: 0 };
+  private lastSpeed = 0;
+  private lastBoost = 0;
+  private wasSupersonic = false;
+  private flightT = 0;
+  private combatT = 0;
+  private intensity = 0.1;
+  private warn = { kind: '' as shots.WarningKind | '', next: 0 };
+  private hadLock = false;
+
+  init(ctx: GameContext) {
+    this.ctx = ctx;
+    const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AC) return;
+    // The graph is built on the first key or pointer press: browsers refuse to start audio before one.
+    const unlock = () => {
+      if (!this.sh && !this.failed) {
+        try {
+          this.build(new AC({ latencyHint: 'interactive' }));
+          for (const e of ctx.entities.values()) this.addRemote(e);
+        } catch (err) {
+          console.warn('[audio] unavailable', err);
+          this.failed = true;
+          this.sh = null;
+          return;
+        }
+      }
+      const ac = this.sh?.ac;
+      if (!ac) return;
+      if (ac.state !== 'running') void ac.resume();
+      this.unlocked = true;
+    };
+    window.addEventListener('pointerdown', unlock, true);
+    window.addEventListener('keydown', unlock, true);
+    document.addEventListener('visibilitychange', () => {
+      const ac = this.sh?.ac;
+      if (!ac || !this.unlocked) return;
+      if (document.hidden) void ac.suspend();
+      else void ac.resume();
+    });
+
+    ctx.events.on('settings', (s) => this.applySettings(s));
+    ctx.events.on('phase', ({ phase }) => this.setPhase(phase));
+    ctx.events.on('ui', ({ cue }) => this.onCue(cue));
+    ctx.events.on('game', (e) => this.onGame(readEvent(e)));
+    ctx.events.on('entityAdded', (e) => this.addRemote(e));
+    ctx.events.on('entityRemoved', (e) => {
+      this.remotes.get(e.id)?.dispose();
+      this.remotes.delete(e.id);
+    });
+  }
+
+  private build(ac: AudioContext) {
+    const limiter = ac.createDynamicsCompressor();
+    limiter.threshold.value = -10;
+    limiter.knee.value = 12;
+    limiter.ratio.value = 6;
+    limiter.attack.value = 0.004;
+    limiter.release.value = 0.22;
+    this.master = gain(ac, 0);
+    this.analyser = ac.createAnalyser();
+    this.analyser.fftSize = 2048;
+    chain(this.master, limiter, ac.destination);
+    limiter.connect(this.analyser);
+
+    const convolver = ac.createConvolver();
+    convolver.buffer = reverbImpulse(ac);
+    const reverbIn = gain(ac, 1);
+    chain(reverbIn, convolver, gain(ac, 0.5), this.master);
+
+    const sh: Shared = {
+      ac,
+      white: noiseBuffer(ac, 'white', 3, 11),
+      pink: noiseBuffer(ac, 'pink', 5, 23),
+      brown: noiseBuffer(ac, 'brown', 6, 37),
+      reverb: reverbIn,
+    };
+    this.sh = sh;
+
+    this.strain = filter(ac, 'lowpass', 20000, 0.5);
+    this.strain.connect(this.master);
+    this.bus = { engine: gain(ac, 1), fx: gain(ac, 1), music: gain(ac, 1), ui: gain(ac, 1) };
+    this.bus.engine.connect(this.strain);
+    this.bus.fx.connect(this.strain);
+    this.bus.music.connect(this.master);
+    this.bus.ui.connect(this.master);
+
+    // Player engine. Wind bypasses the canyon echo; the engine feeds it.
+    this.engine = new EngineVoice(sh, this.bus.engine);
+    this.engine.out.connect(this.bus.engine);
+    this.engineReverb = gain(ac, 0);
+    chain(this.engine.out, this.engineReverb, reverbIn);
+    // Ground and canyon-wall reflection: one filtered slap whose delay follows height above terrain.
+    const delay = ac.createDelay(1.2);
+    delay.delayTime.value = 0.3;
+    const wet = gain(ac, 0);
+    const feedback = gain(ac, 0.32);
+    chain(this.engine.out, delay, filter(ac, 'lowpass', 1500), wet, this.bus.engine);
+    chain(wet, feedback, delay);
+    this.echo = { delay, wet };
+
+    // Hangar room tone: mains hum and air handling, mostly reverb.
+    this.hangar = gain(ac, 0);
+    this.hangar.connect(this.bus.fx);
+    chain(this.hangar, gain(ac, 0.8), reverbIn);
+    for (const [f, l] of [[50, 0.05], [100.4, 0.022], [149.7, 0.008]]) {
+      const o = ac.createOscillator();
+      o.frequency.value = f;
+      o.start();
+      chain(o, gain(ac, l), this.hangar);
+    }
+    chain(loop(ac, sh.pink, 0.7), filter(ac, 'lowpass', 420), gain(ac, 0.07), this.hangar);
+    chain(loop(ac, sh.brown, 0.5), filter(ac, 'lowpass', 90), gain(ac, 0.22), this.hangar);
+
+    // Open desert: slow gusting wind, heard when low and slow.
+    this.desert = gain(ac, 0);
+    this.desert.connect(this.bus.fx);
+    const gust = gain(ac, 0.6);
+    chain(loop(ac, sh.white, 0.0008), filter(ac, 'lowpass', 6), gain(ac, 2.5)).connect(gust.gain);
+    chain(loop(ac, sh.pink, 0.6), filter(ac, 'bandpass', 420, 0.5), gust, gain(ac, 0.3), this.desert);
+
+    this.music = new Music(sh, this.bus.music);
+
+    // Recorded layers join the synthesised beds when (and if) they load.
+    this.samples = new SampleBank(ac);
+    void this.samples.load();
+    const layer = (buffer: AudioBuffer, out: AudioNode) => {
+      const g = gain(ac, 0);
+      chain(loop(ac, buffer), g, out);
+      return g;
+    };
+    this.samples.when('afterburner', (b) => { this.layers.burn = layer(b, this.engine.out); });
+    this.samples.when('thrust', (b) => { this.layers.thrust = layer(b, this.engine.out); });
+    this.samples.when('windStrong', (b) => { this.layers.wind = layer(b, this.bus.engine); });
+    this.samples.when('windDesert', (b) => chain(loop(ac, b), gain(ac, 0.9), this.desert));
+  }
+
+  // ---------------------------------------------------------------- state
+
+  private applySettings(s: Settings) {
+    this.settings = s;
+    const sh = this.sh;
+    if (!sh) return;
+    const now = sh.ac.currentTime;
+    const a = s.audio;
+    glide(this.master.gain, a.master * a.master * 1.1, now, 0.05);
+    glide(this.bus.engine.gain, a.engine * a.engine * 1.15, now, 0.05);
+    glide(this.bus.fx.gain, a.effects * a.effects, now, 0.05);
+    glide(this.bus.music.gain, a.music * a.music * 2.2, now, 0.05);
+    glide(this.bus.ui.gain, a.interface * a.interface * 1.4, now, 0.05);
+    for (const r of this.remotes.values()) r.setModel(a.spatial);
+  }
+
+  private setPhase(phase: GamePhase) {
+    this.phase = phase;
+    if (phase === 'launch') this.launch = { stage: 0, t: 0 };
+    if (phase === 'flight') {
+      this.flightT = 0;
+      this.lastSpeed = 0;
+      this.wasSupersonic = true; // no boom for the launch itself
+    }
+  }
+
+  private addRemote(e: AircraftEntity) {
+    if (!this.sh || e.local || this.remotes.has(e.id)) return;
+    this.remotes.set(e.id, new RemoteEngine(this.sh, this.bus.fx, this.settings.audio.spatial));
+  }
+
+  private onCue(cue: UiCue) {
+    const sh = this.sh;
+    if (!sh || sh.ac.state !== 'running') return;
+    shots.uiCue(sh, this.bus.ui, sh.ac.currentTime + 0.005, cue);
+    if (cue === 'power') this.launch = { stage: 1, t: 0 };
+    else if (cue === 'ignite') this.launch = { stage: 2, t: 0 };
+    else if (cue === 'catapult') this.launch = { stage: 3, t: 0 };
+  }
+
+  /** A panner at a world position for one-shots; released after `life` seconds. */
+  private at(pos: ArrayLike<number> | undefined, ref: number, life: number): AudioNode {
+    const sh = this.sh!;
+    if (!pos) return this.bus.fx;
+    const p = sh.ac.createPanner();
+    p.panningModel = this.settings.audio.spatial ? 'HRTF' : 'equalpower';
+    p.distanceModel = 'inverse';
+    p.refDistance = ref;
+    p.rolloffFactor = 1;
+    p.maxDistance = 20000;
+    p.positionX.value = pos[0];
+    p.positionY.value = pos[1];
+    p.positionZ.value = pos[2];
+    p.connect(this.bus.fx);
+    window.setTimeout(() => p.disconnect(), life * 1000);
+    return p;
+  }
+
+  private where(e: CombatEvent): [number, number, number] | undefined {
+    if (e.pos) return [e.pos[0], e.pos[1], e.pos[2]];
+    const o = e.id ? this.ctx.entities.get(e.id)?.object.position : undefined;
+    return o ? [o.x, o.y, o.z] : undefined;
+  }
+
+  private onGame(e: CombatEvent) {
+    const sh = this.sh;
+    if (!sh || sh.ac.state !== 'running' || this.phase !== 'flight') return;
+    const me = this.ctx.player?.id;
+    const t = sh.ac.currentTime + 0.005;
+    const pos = this.where(e);
+    const own = e.id !== undefined && e.id === me;
+    const dist = pos ? this.ctx.camera.position.distanceTo(tmp.set(pos[0], pos[1], pos[2])) : 0;
+    // Sound takes time to arrive: distant events are heard late, as they would be.
+    const late = Math.min(3, dist / SPEED_OF_SOUND);
+    switch (e.type) {
+      case 'fire':
+        this.combatT = 14;
+        if (own) shots.cannon(sh, this.bus.fx, t, true);
+        else shots.cannon(sh, this.at(pos, 70, 2), t + late, false);
+        break;
+      case 'missile': {
+        this.combatT = 14;
+        const out = own ? this.bus.fx : this.at(pos, 120, 6);
+        const at = own ? t : t + late;
+        shots.missileLaunch(sh, out, at);
+        this.samples.play(Math.random() < 0.5 ? 'missileA' : 'missileB', out, at, own ? 0.5 : 0.8);
+        break;
+      }
+      case 'flare':
+        shots.flare(sh, own ? this.bus.fx : this.at(pos, 60, 2), own ? t : t + late);
+        break;
+      case 'hit':
+        this.combatT = 14;
+        if (own) {
+          shots.hullHit(sh, this.bus.fx, t);
+          this.samples.play('impact', this.bus.fx, t, 0.7, 0.9 + Math.random() * 0.2);
+        } else if (e.by === me) shots.hitConfirm(sh, this.bus.ui, t);
+        break;
+      case 'destroyed':
+      case 'explosion': {
+        this.combatT = 14;
+        const out = own ? this.bus.fx : this.at(pos, 350, 16);
+        const at = own ? t : t + late;
+        const far = dist > 2500;
+        shots.explosion(sh, out, at, far ? 0.6 : 1);
+        this.samples.play(far ? 'explosionFar' : Math.random() < 0.5 ? 'explosionA' : 'explosionB', out, at, 0.9);
+        break;
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- frame
+
+  update(ctx: GameContext, dt: number) {
+    const sh = this.sh;
+    if (!sh || sh.ac.state !== 'running') return;
+    const ac = sh.ac;
+    const now = ac.currentTime;
+    const p = ctx.player;
+    const flying = this.phase === 'flight' && !!p;
+    this.combatT = Math.max(0, this.combatT - dt);
+
+    // Listener rides the camera.
+    const cam = ctx.camera;
+    cam.getWorldDirection(fwd);
+    up.set(0, 1, 0).applyQuaternion(cam.quaternion);
+    const l = ac.listener;
+    if (l.positionX) {
+      l.positionX.setTargetAtTime(cam.position.x, now, 0.03);
+      l.positionY.setTargetAtTime(cam.position.y, now, 0.03);
+      l.positionZ.setTargetAtTime(cam.position.z, now, 0.03);
+      l.forwardX.setTargetAtTime(fwd.x, now, 0.03);
+      l.forwardY.setTargetAtTime(fwd.y, now, 0.03);
+      l.forwardZ.setTargetAtTime(fwd.z, now, 0.03);
+      l.upX.setTargetAtTime(up.x, now, 0.03);
+      l.upY.setTargetAtTime(up.y, now, 0.03);
+      l.upZ.setTargetAtTime(up.z, now, 0.03);
+    } else {
+      l.setPosition(cam.position.x, cam.position.y, cam.position.z);
+      l.setOrientation(fwd.x, fwd.y, fwd.z, up.x, up.y, up.z);
+    }
+
+    const d = this.drive;
+    let agl = 1e5;
+    let alt = 0;
+    if (flying && p) {
+      const f = p.flight;
+      const spec = AIRCRAFT[p.aircraft];
+      const speed = Math.hypot(f.vel[0], f.vel[1], f.vel[2]);
+      this.flightT += dt;
+      const accel = this.lastSpeed > 0 && dt > 0 ? (speed - this.lastSpeed) / dt : 0;
+      this.lastSpeed = speed;
+      d.accel += (accel - d.accel) * Math.min(1, dt * 4);
+      d.thrust = f.thrust;
+      d.boost = f.boost;
+      d.speed = speed / spec.boostSpeed;
+      d.mach = speed / SPEED_OF_SOUND;
+      d.g = f.g;
+      d.running = 1;
+
+      // Afterburner light-off on the rising edge.
+      if (f.boost > 0.12 && this.lastBoost <= 0.12 && this.flightT > 1) shots.ignition(sh, this.bus.engine, now);
+      this.lastBoost = f.boost;
+      const supersonic = d.mach >= 1;
+      if (supersonic !== this.wasSupersonic && this.flightT > 2) {
+        shots.machThump(sh, this.bus.fx, now);
+        if (supersonic) this.samples.play('sonicBoom', this.bus.fx, now, 0.35);
+      }
+      this.wasSupersonic = supersonic;
+
+      alt = f.pos[1];
+      agl = Math.max(0, f.pos[1] - heightAt(f.pos[0], f.pos[2]));
+      this.updateWarnings(p, speed < spec.minSpeed * STALL_MARGIN, now);
+    } else {
+      this.updateLaunchDrive(dt);
+      this.warn.kind = '';
+    }
+    this.engine.update(d);
+
+    // Recorded layers follow the same drive as the synthesised ones.
+    const run = d.running;
+    if (this.layers.burn) glide(this.layers.burn.gain, 0.5 * d.boost * d.boost * run, now, 0.1);
+    if (this.layers.thrust) glide(this.layers.thrust.gain, 0.22 * d.thrust * run * (1 - 0.5 * d.boost), now, 0.1);
+    if (this.layers.wind) glide(this.layers.wind.gain, flying ? 0.5 * d.speed * d.speed : 0, now, 0.15);
+
+    // Environment. Close to the ground the engine comes back off the rock a moment later;
+    // thin air at altitude takes the top off everything.
+    const near = flying ? 1 - smooth(60, 520, agl) : 0;
+    glide(this.echo.wet.gain, 0.5 * near, now, 0.25);
+    glide(this.echo.delay.delayTime, Math.min(1.1, Math.max(0.05, (2 * agl) / SPEED_OF_SOUND)), now, 0.3);
+    const thin = flying ? smooth(4000, 9000, alt) : 0;
+    const load = flying ? smooth(6, 9.5, Math.abs(d.g)) : 0;
+    glide(this.strain.frequency, 20000 * Math.pow(0.07, Math.max(load, thin * 0.45)), now, 0.25);
+    glide(this.desert.gain, flying ? (1 - smooth(300, 2500, agl)) * (1 - 0.7 * d.speed) * 0.8 : 0, now, 0.5);
+    glide(this.hangar.gain, flying ? 0 : 1, now, 0.4);
+    glide(this.engineReverb.gain, flying ? 0.04 : 0.5, now, 0.3);
+
+    if (flying && p) this.updateRemotes(ctx, p, now);
+
+    // Score: quiet in the hangar, lifts through the launch, follows afterburner and combat in the air.
+    let target = 0.14;
+    if (this.phase === 'launch') target = 0.35 + 0.2 * this.launch.stage;
+    else if (flying) target = 0.42 + 0.14 * d.boost + 0.44 * clamp01(this.combatT / 6);
+    this.intensity += (target - this.intensity) * Math.min(1, dt * (target > this.intensity ? 1.2 : 0.25));
+    this.music.update(this.intensity, this.phase === 'menu' ? 'menu' : 'flight');
+
+    // Fade in from silence once unlocked; avoids a click on the first frame.
+    if (!this.faded) {
+      this.faded = true;
+      this.applySettings(this.settings);
+    }
+  }
+
+  /** The aircraft on the catapult: there is no FlightState yet, so the launch cues stand in for it. */
+  private updateLaunchDrive(dt: number) {
+    const d = this.drive;
+    const L = this.launch;
+    L.t += dt;
+    const k = Math.min(1, dt * 2);
+    const stage = this.phase === 'launch' ? L.stage : 0;
+    const want = stage === 0
+      ? { running: 0, thrust: 0, boost: 0, speed: 0 }
+      : stage === 1
+        ? { running: 1, thrust: 0.1 + 0.3 * smooth(0, 2.5, L.t), boost: 0, speed: 0 }
+        : stage === 2
+          ? { running: 1, thrust: 1, boost: 1, speed: 0 }
+          : { running: 1, thrust: 1, boost: 1, speed: 0.6 * smooth(0, 2, L.t) };
+    d.running += (want.running - d.running) * k;
+    d.thrust += (want.thrust - d.thrust) * k;
+    d.boost += (want.boost - d.boost) * Math.min(1, dt * 5);
+    d.speed += (want.speed - d.speed) * Math.min(1, dt * 4);
+    d.mach = d.speed * 1.5;
+    d.accel = stage === 3 ? 90 : stage === 1 ? 40 : 0;
+    d.g = 1;
+  }
+
+  private updateWarnings(p: AircraftEntity, stalling: boolean, now: number) {
+    const sh = this.sh!;
+    const c = combatOf(p);
+    const f = p.flight;
+    const lock = c?.lock ?? 0;
+    let kind: shots.WarningKind | '' = '';
+    if (c?.incoming?.length) kind = 'missile';
+    else if (terrainAhead(f.pos[0], f.pos[1], f.pos[2], f.vel)) kind = 'terrain';
+    else if (c?.lockedBy) kind = 'locked';
+    else if (stalling) kind = 'stall';
+    else if (lock > 0.02 && lock < 1) kind = 'acquire';
+    if (kind !== this.warn.kind) {
+      this.warn.kind = kind;
+      this.warn.next = now;
+    }
+    if (kind && now >= this.warn.next) this.warn.next = now + shots.warning(sh, this.bus.ui, now + 0.01, kind, lock);
+    const locked = lock >= 1;
+    if (locked && !this.hadLock) shots.warning(sh, this.bus.ui, now + 0.01, 'lock');
+    this.hadLock = locked;
+  }
+
+  private updateRemotes(ctx: GameContext, p: AircraftEntity, now: number) {
+    const sh = this.sh!;
+    const cam = ctx.camera.position;
+    const pv = p.flight.vel;
+    for (const [id, voice] of this.remotes) {
+      const e = ctx.entities.get(id);
+      if (!e || e.hp <= 0) {
+        voice.update(0, -1e5, 0, 1e5, 0, 0, 0);
+        continue;
+      }
+      const o = e.object.position;
+      const dx = o.x - cam.x, dy = o.y - cam.y, dz = o.z - cam.z;
+      const dist = Math.hypot(dx, dy, dz) || 1;
+      const ev = e.flight.vel;
+      const closing = -((ev[0] - pv[0]) * dx + (ev[1] - pv[1]) * dy + (ev[2] - pv[2]) * dz) / dist;
+      if (voice.update(o.x, o.y, o.z, dist, closing, e.flight.thrust, e.flight.boost)) {
+        const out = this.at([o.x, o.y, o.z], 120, 5);
+        shots.flyby(sh, out, now);
+        this.samples.play('flyby', out, now, 0.9, 1.25, 1.6);
+      }
+    }
+  }
+
+  /** RMS of the master output, 0..1. For automated checks. */
+  level(): number {
+    if (!this.sh) return 0;
+    const data = new Float32Array(this.analyser.fftSize);
+    this.analyser.getFloatTimeDomainData(data);
+    let sum = 0;
+    for (const v of data) sum += v * v;
+    return Math.sqrt(sum / data.length);
+  }
+
+  get state(): string {
+    return this.sh?.ac.state ?? 'unavailable';
+  }
+
+  dispose() {
+    for (const r of this.remotes.values()) r.dispose();
+    this.engine?.dispose();
+    void this.sh?.ac.close();
+    this.sh = null;
+  }
+}

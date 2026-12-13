@@ -418,7 +418,7 @@ export class Menu {
       ),
       About: h('div.pane', h('div.credits.opt',
         h('p', 'MACH is free and open source. Everything in it is original or under a free licence.'),
-        h('p', 'Type: Archivo by Omnibus-Type and B612 Mono, the cockpit typeface commissioned by Airbus. Both SIL Open Font License 1.1.'),
+        h('p', 'Type: Archivo and Saira by Omnibus-Type, and B612 Mono, the cockpit typeface commissioned by Airbus. All SIL Open Font License 1.1. Sound: synthesised in the browser, layered with CC0 recordings from Freesound.'),
         h('p', 'Sound is synthesised in your browser. Full asset credits and licences are listed in assets/manifest.json.'),
       )),
     };

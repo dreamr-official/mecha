@@ -1,4 +1,5 @@
 import { AIRCRAFT, type AircraftId } from '@mach/shared';
+import { AudioSystem } from './audio/AudioSystem';
 import { Game } from './core/Game';
 import { InputSystem } from './core/Input';
 import { ChaseCamera, LocalFlight } from './flight/LocalFlight';
@@ -21,6 +22,7 @@ game.add(
   new NetClient({ name, aircraft, code }),
   new ChaseCamera(),
   new Interface(),
+  new AudioSystem(),
 );
 void game.start();
 
