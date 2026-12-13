@@ -200,7 +200,7 @@ export function stepFlight(s: FlightState, input: PilotInput, spec: AircraftSpec
   const braking = input.brake;
   const wantBoost = input.boost && !braking;
   s.thrust += ((braking ? 0 : wantBoost ? 1 : clamp(input.throttle, 0, 1)) - s.thrust) * damp(braking ? 5 : 2.5, dt);
-  s.boost += ((wantBoost ? 1 : 0) - s.boost) * damp(wantBoost ? 5 : 2.5, dt);
+  s.boost += ((wantBoost ? 1 : 0) - s.boost) * damp(wantBoost ? 5 : braking ? 14 : 2.5, dt);
   const dry = throttleSpeed(spec, s.thrust);
   const thrustAccel = (spec.drag * dry * dry + spec.boostAccel * s.boost) * (1 - smoothstep(CEILING * 0.75, CEILING * 1.05, s.pos[1]));
 
@@ -220,8 +220,13 @@ export function stepFlight(s: FlightState, input: PilotInput, spec: AircraftSpec
   // Specific force (everything except gravity), then gravity.
   let acc = v3.scale(fwd, thrustAccel);
   acc = v3.add(acc, dir, -dragAccel);
-  if (liftDir) acc = v3.add(acc, liftDir, liftG * GRAVITY);
   if (sideDir) acc = v3.add(acc, sideDir, sideG * GRAVITY);
+  if (liftDir) {
+    // Drag at an angle loads the airframe too, so the wing sheds lift to keep the total inside the limit.
+    const share = v3.dot(liftDir, up);
+    const spare = (spec.maxG * 1.05 - v3.dot(acc, up) / GRAVITY) / Math.max(share, 0.5);
+    acc = v3.add(acc, liftDir, Math.min(liftG, Math.max(spare, 0)) * GRAVITY);
+  }
   const load = v3.dot(acc, up) / GRAVITY;
   acc[1] -= GRAVITY;
   if (V > 1) acc = v3.add(acc, dir, -ENERGY_GAIN * GRAVITY * dir[1]);

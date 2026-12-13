@@ -66,6 +66,23 @@ describe('control directions', () => {
 });
 
 describe('performance envelope', () => {
+  it.each(IDS)('%s stays inside its g limit in a full pull under afterburner', (id) => {
+    const spec = AIRCRAFT[id];
+    let peak = 0;
+    fly(id, start(spec.cruiseSpeed), 8, { pitch: 1, boost: true }, (s) => (peak = Math.max(peak, s.g)));
+    expect(peak).toBeLessThan(spec.maxG * 1.06);
+    expect(peak).toBeGreaterThan(spec.maxG * 0.9);
+  });
+
+  it.each(IDS)('%s stops accelerating as soon as the airbrake opens during afterburner spool-up', (id) => {
+    const s = fly(id, start(AIRCRAFT[id].cruiseSpeed), 0.5, { boost: true });
+    const before = s.speed;
+    let peak = before;
+    fly(id, s, 1, { brake: true }, (st) => (peak = Math.max(peak, st.speed)));
+    expect(peak - before).toBeLessThan(1.5);
+    expect(s.speed).toBeLessThan(before - 15);
+  });
+
   it.each(IDS)('%s holds straight and level at cruise with hands off', (id) => {
     const spec = AIRCRAFT[id];
     const s = fly(id, start(spec.cruiseSpeed), 30);
