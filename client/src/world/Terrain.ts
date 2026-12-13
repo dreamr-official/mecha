@@ -1,10 +1,13 @@
 import * as THREE from 'three';
-import { BLEND_END, BLEND_START, GRID_SIZE, GRID_SPACING, OUTER_SIZE, OUTER_SPACING, STRATA_ELEVATIONS } from '@mach/shared';
+import { BLEND_END, BLEND_START, GRID_SIZE, GRID_SPACING, OUTER_SIZE, OUTER_SPACING, STRATA_ELEVATIONS, heightAt } from '@mach/shared';
 import { ATMOSPHERE_GLSL, atmosphereUniforms } from './atmosphere';
 import { LEAF_SIZE, LEAVES, type TerrainData } from './terrainData';
 
-const PATCH = 16; // quads per node edge; a leaf is 256 m, so leaves render the 16 m grid exactly
+const PATCH = 16; // quads per node edge; a 256 m leaf has one vertex per 16 m grid sample
 const LEVELS = Math.log2(LEAVES) + 1;
+// The surface is a spline, so between grid samples a flat triangle can sit metres off a cliff face.
+// Two finer levels (8 m and 4 m vertices) close that gap around a low-flying camera.
+const FINE = 2;
 const ROOT_SIZE = LEAVES * LEAF_SIZE;
 const MAX_NODES = 6000;
 
@@ -106,7 +109,7 @@ function strataTexture(): THREE.DataTexture {
 const VERT = /* glsl */ `
 uniform sampler2D uHeight;
 uniform sampler2D uHeightOuter;
-uniform vec2 uLodCenter;
+uniform vec3 uLodCenter; // xz of the camera, and half its height above ground
 attribute vec4 aNode; // x0, z0, cell size, lod range
 varying vec3 vWorld;
 
@@ -150,7 +153,7 @@ void main() {
   vec2 xz = aNode.xy + g * aNode.z;
   // CDLOD: odd vertices slide onto their even neighbours as the node nears the edge of its range,
   // so it matches the next coarser level exactly where the two meet.
-  float m = clamp((distance(xz, uLodCenter) - 0.80 * aNode.w) / (0.15 * aNode.w), 0.0, 1.0);
+  float m = clamp((length(vec3(xz - uLodCenter.xy, uLodCenter.z)) - 0.80 * aNode.w) / (0.15 * aNode.w), 0.0, 1.0);
   xz -= fract(g * 0.5) * 2.0 * aNode.z * m;
   vWorld = vec3(xz.x, terrainHeight(xz), xz.y);
   gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
@@ -314,7 +317,8 @@ export class Terrain {
   triangles = 0;
   private nodeAttr: THREE.InstancedBufferAttribute;
   private geometry: THREE.InstancedBufferGeometry;
-  private ranges = new Float32Array(LEVELS);
+  private ranges = new Float32Array(LEVELS + FINE);
+  private lodHeight = 0;
   private frustum = new THREE.Frustum();
   private matrix = new THREE.Matrix4();
   private box = new THREE.Box3();
@@ -357,7 +361,7 @@ export class Terrain {
         uNormal: { value: tex.normal },
         uArm: { value: tex.arm },
         uMean: { value: tex.means },
-        uLodCenter: { value: new THREE.Vector2() },
+        uLodCenter: { value: new THREE.Vector3() },
       },
       defines: { DETAIL: opts.detail ? 1 : 0 },
       vertexShader: VERT,
@@ -372,7 +376,7 @@ export class Terrain {
   setOptions(opts: TerrainOptions): void {
     // Level 0 must reach beyond 4.71 leaves for neighbouring levels to meet without cracks.
     const r0 = Math.max(opts.lodRange, 4.8 * LEAF_SIZE);
-    for (let l = 0; l < LEVELS; l++) this.ranges[l] = r0 * 2 ** l;
+    for (let l = -FINE; l < LEVELS; l++) this.ranges[l + FINE] = r0 * 2 ** l;
     const detail = opts.detail ? 1 : 0;
     if (this.material.defines.DETAIL !== detail) {
       this.material.defines.DETAIL = detail;
@@ -385,7 +389,10 @@ export class Terrain {
     this.frustum.setFromProjectionMatrix(this.matrix);
     this.cx = camera.matrixWorld.elements[12];
     this.cz = camera.matrixWorld.elements[14];
-    (this.material.uniforms.uLodCenter.value as THREE.Vector2).set(this.cx, this.cz);
+    // Height above the ground counts towards LOD distance, in the shader's morph as well.
+    const cy = camera.matrixWorld.elements[13];
+    this.lodHeight = Math.max(0, cy - heightAt(this.cx, this.cz)) * 0.5;
+    (this.material.uniforms.uLodCenter.value as THREE.Vector3).set(this.cx, this.cz, this.lodHeight);
     this.nodes = 0;
     this.select(-ROOT_SIZE / 2, -ROOT_SIZE / 2, LEVELS - 1);
     this.geometry.instanceCount = this.nodes;
@@ -396,19 +403,22 @@ export class Terrain {
   }
 
   private select(x0: number, z0: number, level: number): void {
-    const size = LEAF_SIZE << level;
-    const per = LEAVES >> level;
-    const p = (((z0 + ROOT_SIZE / 2) / size) * per + (x0 + ROOT_SIZE / 2) / size) * 2;
-    const mm = this.data.minMax[level];
+    const size = LEAF_SIZE * 2 ** level;
+    // Nodes below leaf size borrow the bounds of the leaf they lie in.
+    const bl = Math.max(level, 0);
+    const bs = LEAF_SIZE << bl;
+    const per = LEAVES >> bl;
+    const p = (Math.floor((z0 + ROOT_SIZE / 2) / bs) * per + Math.floor((x0 + ROOT_SIZE / 2) / bs)) * 2;
+    const mm = this.data.minMax[bl];
     this.box.min.set(x0, mm[p] - 2, z0);
     this.box.max.set(x0 + size, mm[p + 1] + 2, z0 + size);
     if (!this.frustum.intersectsBox(this.box)) return;
-    if (level > 0) {
+    if (level > -FINE) {
       // Horizontal distance from the camera to the node.
       const dx = Math.max(x0 - this.cx, 0, this.cx - (x0 + size));
       const dz = Math.max(z0 - this.cz, 0, this.cz - (z0 + size));
-      const r = this.ranges[level - 1];
-      if (dx * dx + dz * dz < r * r) {
+      const r = this.ranges[level - 1 + FINE];
+      if (dx * dx + dz * dz + this.lodHeight * this.lodHeight < r * r) {
         const h = size / 2;
         this.select(x0, z0, level - 1);
         this.select(x0 + h, z0, level - 1);
@@ -423,7 +433,7 @@ export class Terrain {
     a[o] = x0;
     a[o + 1] = z0;
     a[o + 2] = size / PATCH;
-    a[o + 3] = this.ranges[level];
+    a[o + 3] = this.ranges[level + FINE];
   }
 
   dispose(): void {
