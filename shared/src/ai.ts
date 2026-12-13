@@ -7,7 +7,7 @@ import { LOADOUT, angleOff, dist, leadPoint, norm, rand, sub, type CombatSim, ty
 import { GRAVITY, NEUTRAL_THROTTLE, createFlightState, neutralInput, stepFlight, steerToward, type FlightState, type PilotInput, type Steering } from './flight';
 import { clamp, damp, v3, type Vec3 } from './math';
 import { STRUCTURES, STRUCTURE_SITES, structureAt } from './structures';
-import { CEILING, WORLD_SIZE, heightAt } from './terrain';
+import { CEILING, WORLD_SIZE, heightAt, sampleTerrain } from './terrain';
 
 export interface AiContact {
   id: string;
@@ -201,10 +201,19 @@ const BLOCKS = STRUCTURE_SITES.filter((s) => s.radius <= 2000).map((s) => {
 const FAN: readonly (readonly [number, number])[] = [[1, 0], [-1, 0], [0.8, 0.6], [-0.8, 0.6], [0, 1], [0.8, -0.6], [-0.8, -0.6], [0, -1]];
 
 const ROOF_CELL = 256;
+const ROOF_STEP = ROOF_CELL / 4;
+const roofSamples = new Map<number, number>();
 const roofs = new Map<number, number>();
+function roofSample(ix: number, iz: number): number {
+  const key = (ix + 16384) * 32768 + (iz + 16384);
+  let h = roofSamples.get(key);
+  if (h === undefined) roofSamples.set(key, (h = sampleTerrain(ix * ROOF_STEP, iz * ROOF_STEP)));
+  return h;
+}
 /**
  * Height no ground within 64 m of the 256 m cell around a point rises above: lets the predicted
  * flights skip the terrain lookups for every sample well above the land, which is most of them.
+ * Read from the terrain function on a 64 m lattice shared between cells, not through the height grid.
  */
 function roofAt(x: number, z: number): number {
   const cx = Math.floor(x / ROOF_CELL), cz = Math.floor(z / ROOF_CELL);
@@ -212,12 +221,9 @@ function roofAt(x: number, z: number): number {
   let roof = roofs.get(key);
   if (roof === undefined) {
     roof = -Infinity;
-    for (let i = -1; i <= 5; i++) {
-      for (let j = -1; j <= 5; j++) roof = Math.max(roof, heightAt((cx + i / 4) * ROOF_CELL, (cz + j / 4) * ROOF_CELL));
-    }
+    for (let i = -1; i <= 5; i++) for (let j = -1; j <= 5; j++) roof = Math.max(roof, roofSample(cx * 4 + i, cz * 4 + j));
     // The lattice is 64 m: allow for what stands between its points.
-    roof += 40;
-    roofs.set(key, roof);
+    roofs.set(key, (roof += 40));
   }
   return roof;
 }
