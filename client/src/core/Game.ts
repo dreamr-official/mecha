@@ -49,7 +49,8 @@ export class Game {
 
   private frame = (now: number) => {
     const ctx = this.ctx;
-    const dt = Math.min((now - this.last) / 1000, 0.1);
+    // A frame queued before a long load can carry a timestamp older than `last`.
+    const dt = Math.min(Math.max((now - this.last) / 1000, 0), 0.1);
     this.last = now;
     this.acc += dt;
     while (this.acc >= DT) {
@@ -59,6 +60,7 @@ export class Game {
     ctx.time += dt;
     const alpha = this.acc / DT;
     for (const s of this.systems) s.update?.(ctx, dt, alpha);
-    ctx.renderer.render(ctx.scene, ctx.camera);
+    if (ctx.renderFrame) ctx.renderFrame(dt);
+    else ctx.renderer.render(ctx.scene, ctx.camera);
   };
 }
