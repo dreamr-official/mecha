@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  AIRCRAFT, CombatSim, LOADOUT, SPAWN_SHIELD, RESPAWN_DELAY, closestApproach, createFlightState, dist, leadPoint,
+  AIRCRAFT, CombatSim, LOADOUT, SPAWN_SHIELD, RESPAWN_DELAY, STRUCTURES, closestApproach, createFlightState, dist, heightAt, leadPoint, lineOfSight, structureAt,
   neutralInput, stepBullet, stepFlight, type AircraftId, type Combatant, type GameEvent, type Vec3,
 } from './index';
 
@@ -159,6 +159,62 @@ describe('missiles', () => {
     const snap = sim.missileSnapshots();
     expect(snap.length).toBeGreaterThan(0);
     expect(snap[0]).toMatchObject({ owner: 'a' });
+  });
+});
+
+describe('megastructures', () => {
+  // The tallest monolith: a wall of structure well clear of the ground.
+  const wall = STRUCTURES.reduce((best, p) => (p.family === 'monolith' && p.hy > best.hy ? p : best), STRUCTURES.find((p) => p.family === 'monolith')!);
+  const y = wall.y;
+  const from: Vec3 = [wall.x, y, wall.z + 900];
+  const beyond: Vec3 = [wall.x, y, wall.z - 900];
+
+  it('the test wall stands clear of the terrain', () => {
+    expect(structureAt(wall.x, y, wall.z)).toBeGreaterThanOrEqual(0);
+    expect(y - heightAt(wall.x, wall.z)).toBeGreaterThan(100);
+    expect(structureAt(from[0], from[1], from[2], 100)).toBe(-1);
+  });
+
+  it('stops cannon rounds', () => {
+    const b = { pos: [...from] as Vec3, vel: [0, 0, -1100] as Vec3, life: 3 };
+    while (stepBullet(b, DT));
+    expect(b.life).toBeGreaterThan(0);
+    expect(b.pos[2]).toBeGreaterThan(beyond[2]);
+    expect(structureAt(b.pos[0], b.pos[1], b.pos[2], 25)).toBeGreaterThanOrEqual(0);
+  });
+
+  it('stops rounds on thin floors whatever the tick phase', () => {
+    // Thinnest horizontal slab that stands clear of the ground: a round dropped through it must not slip between samples.
+    const slab = STRUCTURES.filter((p) => p.kind === 'box' && p.hx > 20 && p.hz > 20 && p.y - p.hy - heightAt(p.x, p.z) > 150)
+      .reduce((best, p) => (p.hy < best.hy ? p : best));
+    expect(slab.hy).toBeLessThan(6);
+    for (let k = 0; k < 12; k++) {
+      const b = { pos: [slab.x, slab.y + 100 + k * 1.7, slab.z] as Vec3, vel: [0, -1100, 0] as Vec3, life: 3 };
+      while (stepBullet(b, DT));
+      expect(b.pos[1]).toBeGreaterThan(slab.y - slab.hy - 25);
+    }
+  });
+
+  it('blocks line of sight, so no lock through them', () => {
+    expect(lineOfSight(from, beyond)).toBe(false);
+    expect(lineOfSight([from[0], y + wall.hy + 400, from[2]], [beyond[0], y + wall.hy + 400, beyond[2]])).toBe(true);
+  });
+
+  it('detonates missiles', () => {
+    const { sim, a } = duel(1500);
+    let ev = run(sim, 6, () => { a.input.missile = a.weapons.lock.locked && sim.missiles.length === 0; });
+    const m = sim.missiles[0]!;
+    expect(m).toBeDefined();
+    a.input.missile = false;
+    m.target = '';
+    m.age = 0;
+    m.pos = [...from];
+    m.vel = [0, 0, -600];
+    ev = run(sim, 4);
+    const end = ofType(ev, 'missileEnd').find((e) => e.mid === m.mid)!;
+    expect(end.reason).toBe('ground');
+    expect(end.pos[2]).toBeGreaterThan(beyond[2]);
+    expect(structureAt(end.pos[0], end.pos[1], end.pos[2], 25)).toBeGreaterThanOrEqual(0);
   });
 });
 

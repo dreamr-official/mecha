@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { AIRCRAFT } from '@mach/shared';
-import { fx, Particles, qualityFromUrl } from '../combat/Particles';
+import { fx, fxQuality, PARTICLE_LIMIT, Particles } from '../combat/Particles';
+import { quality } from '../fx/quality';
 import type { GameContext, System } from '../core/types';
 import { preloadAircraft, viewOf } from './createAircraft';
 import { DistantMarkers } from './DistantMarkers';
@@ -14,8 +15,13 @@ export class AircraftSystem implements System {
   private markers = new DistantMarkers();
 
   init(ctx: GameContext) {
-    fx.quality = qualityFromUrl();
-    fx.particles = new Particles(fx.quality === 'low' ? 8000 : fx.quality === 'medium' ? 16000 : 28000);
+    const particles = fx.particles = new Particles(PARTICLE_LIMIT.ultra);
+    const apply = () => {
+      fx.quality = fxQuality(quality.settings.tier);
+      particles.setLimit(PARTICLE_LIMIT[quality.settings.tier]);
+    };
+    apply();
+    this.off.push(quality.onChange(apply));
     ctx.scene.add(fx.particles.mesh);
     ctx.scene.add(this.markers.points);
     void preloadAircraft();

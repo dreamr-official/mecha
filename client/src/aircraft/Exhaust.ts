@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getNoise } from '../combat/Particles';
+import { GLOW_GAIN, getNoise } from '../combat/Particles';
 import { PALETTE } from './materials';
 
 export interface EngineMount {
@@ -118,7 +118,7 @@ void main() {
     col = uReheat * 0.8;
     a = pow(1.0 - vT, 1.3) * pow(vRim, 2.2) * uBoost * 0.3 * smoothstep(0.0, 0.1, vT);
   }
-  gl_FragColor = vec4(col * a * flicker, 1.0);
+  gl_FragColor = vec4(col * a * flicker * ${GLOW_GAIN.toFixed(3)}, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
@@ -172,7 +172,7 @@ export class Exhaust {
       h.sprite.scale.setScalar(h.size * (2.4 + 1.4 * thrust + 3 * boost) * flicker);
       mat.opacity = 0.16 + 0.3 * thrust + 0.3 * boost;
       // Reheat warms the core of the glow.
-      mat.color.set(PALETTE.exhaustSheath).lerp(warm, boost * 0.35);
+      mat.color.set(PALETTE.exhaustSheath).lerp(warm, boost * 0.35).multiplyScalar(GLOW_GAIN);
     }
   }
 
@@ -186,7 +186,11 @@ export class Exhaust {
 // Heat shimmer: the air behind the engines refracts whatever is behind it. The frame so far is
 // copied once per frame into a texture, and each wake samples it with a rippling offset.
 
-const sceneCopy = { tex: null as THREE.FramebufferTexture | null, frame: -1, ok: false, size: new THREE.Vector2() };
+const sceneCopy = {
+  tex: null as THREE.Texture | null, frame: -1, ok: false, size: new THREE.Vector2(),
+  /** Resolve target used when the frame is multisampled. */
+  resolve: null as THREE.WebGLRenderTarget | null,
+};
 const tmpSize = new THREE.Vector2();
 
 function grabScene(renderer: THREE.WebGLRenderer): void {
@@ -194,21 +198,45 @@ function grabScene(renderer: THREE.WebGLRenderer): void {
   if (sceneCopy.frame === frame) return;
   sceneCopy.frame = frame;
   const target = renderer.getRenderTarget();
-  // A multisampled target cannot be copied from directly; shimmer is skipped there.
-  if (target && target.samples > 0) {
-    sceneCopy.ok = false;
-    return;
-  }
   if (target) tmpSize.set(target.width, target.height);
   else renderer.getDrawingBufferSize(tmpSize);
-  if (!sceneCopy.tex || !sceneCopy.size.equals(tmpSize)) {
-    sceneCopy.tex?.dispose();
+  // A multisampled target cannot be copied from directly: resolve it into a plain one with a blit.
+  if (target && target.samples > 0) {
+    sceneCopy.ok = false;
+    let rt = sceneCopy.resolve;
+    if (!rt || rt.width !== tmpSize.x || rt.height !== tmpSize.y || rt.texture.type !== target.texture.type) {
+      rt?.dispose();
+      rt = sceneCopy.resolve = new THREE.WebGLRenderTarget(tmpSize.x, tmpSize.y, { type: target.texture.type, depthBuffer: false });
+      rt.texture.colorSpace = target.texture.colorSpace;
+      renderer.initRenderTarget(rt);
+    }
+    const gl = renderer.getContext() as WebGL2RenderingContext;
+    const src = (renderer.properties.get(target) as { __webglMultisampledFramebuffer?: WebGLFramebuffer }).__webglMultisampledFramebuffer;
+    const dst = (renderer.properties.get(rt) as { __webglFramebuffer?: WebGLFramebuffer }).__webglFramebuffer;
+    if (!src || !dst) return;
+    renderer.state.bindFramebuffer(gl.READ_FRAMEBUFFER, src);
+    renderer.state.bindFramebuffer(gl.DRAW_FRAMEBUFFER, dst);
+    gl.blitFramebuffer(0, 0, tmpSize.x, tmpSize.y, 0, 0, tmpSize.x, tmpSize.y, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    renderer.state.bindFramebuffer(gl.FRAMEBUFFER, src);
+    sceneCopy.tex = rt.texture;
+    sceneCopy.size.copy(tmpSize);
+    sceneCopy.ok = true;
+    return;
+  }
+  // The copy must match what is bound: half-float in the post chain, 8-bit (without alpha, if the canvas has none)
+  // when a menu or the Low tier draws straight to the canvas. A mismatch is a GL_INVALID_OPERATION.
+  const type = target ? target.texture.type : THREE.UnsignedByteType;
+  const format = target || renderer.getContextAttributes().alpha ? THREE.RGBAFormat : THREE.RGBFormat;
+  const old = sceneCopy.tex;
+  if (!(old instanceof THREE.FramebufferTexture) || !sceneCopy.size.equals(tmpSize) || old.type !== type || old.format !== format) {
+    if (old instanceof THREE.FramebufferTexture) old.dispose();
     sceneCopy.tex = new THREE.FramebufferTexture(tmpSize.x, tmpSize.y);
-    if (target) sceneCopy.tex.type = target.texture.type;
+    sceneCopy.tex.type = type;
+    sceneCopy.tex.format = format;
     sceneCopy.tex.minFilter = sceneCopy.tex.magFilter = THREE.LinearFilter;
     sceneCopy.size.copy(tmpSize);
   }
-  renderer.copyFramebufferToTexture(sceneCopy.tex);
+  renderer.copyFramebufferToTexture(sceneCopy.tex as THREE.FramebufferTexture);
   sceneCopy.ok = true;
 }
 
@@ -239,6 +267,8 @@ varying float vT;
 varying float vRim;
 varying float vScale;
 void main() {
+  // No copy of the frame this time: draw nothing rather than a stale or empty texture.
+  if (uPower <= 0.0) discard;
   vec2 uv = gl_FragCoord.xy / uResolution;
   vec2 q = vec2(vT * 2.5 - uTime * 3.0, gl_FragCoord.x * 0.004 + uTime * 0.7);
   vec2 n = vec2(texture2D(uNoise, q).r, texture2D(uNoise, q.yx + 0.37).r) - 0.5;

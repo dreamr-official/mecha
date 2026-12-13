@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import {
   AIRCRAFT,
-  LOADOUT, SNAPSHOT_RATE, heightAt, stepBullet, stepFlare, stepMissile, v3,
+  LOADOUT, SNAPSHOT_RATE, heightAt, hitsWorld, stepBullet, stepFlare, stepMissile, v3,
   type CombatSim, type GameEvent, type MissileSpec, type Vec3,
 } from '@mach/shared';
 import { NetClient } from '../net';
 import { viewOf } from '../aircraft/createAircraft';
 import type { AircraftEntity, GameContext, System } from '../core/types';
-import { fx, style, type Particles } from './Particles';
+import { GLOW_GAIN, fx, style, type Particles } from './Particles';
 
 // Colour rule from the visual board: what the player owns is cold, what threatens them is warm.
 const COOL_TRACER = new THREE.Color(0.75, 0.95, 1.0).multiplyScalar(3);
@@ -18,16 +18,16 @@ const S = {
   spark: style({ life: 0.7, size0: 0.14, size1: 0.05, r: 1, g: 0.75, b: 0.35, alpha: 1, glow: 1, drag: 1.4, lift: -20, streak: 0.035, shape: 2 }),
   hitFlash: style({ life: 0.12, size0: 1.5, size1: 5, r: 1, g: 0.85, b: 0.6, alpha: 0.8, glow: 1 }),
   hitSmoke: style({ life: 1.4, size0: 1, size1: 5, r: 0.2, g: 0.19, b: 0.18, alpha: 0.5, drag: 2, lift: 2 }),
-  flash: style({ life: 0.2, size0: 12, size1: 50, r: 1, g: 0.93, b: 0.8, alpha: 1, glow: 1 }),
-  fire: style({ life: 0.95, size0: 5, size1: 15, r: 1, g: 0.5, b: 0.14, alpha: 0.95, glow: 1, drag: 2.2, lift: 6 }),
-  fireSmoke: style({ life: 5.5, size0: 7, size1: 30, r: 0.07, g: 0.065, b: 0.06, alpha: 0.85, drag: 1.6, lift: 4 }),
-  ring: style({ life: 0.55, size0: 6, size1: 110, r: 1, g: 0.95, b: 0.9, alpha: 0.35, glow: 1, shape: 1 }),
+  flash: style({ life: 0.2, size0: 10, size1: 36, r: 1, g: 0.93, b: 0.8, alpha: 0.7, glow: 1 }),
+  fire: style({ life: 1.15, size0: 5, size1: 16, r: 1, g: 0.5, b: 0.14, alpha: 0.95, glow: 1, drag: 2.2, lift: 6 }),
+  fireSmoke: style({ life: 6, size0: 6, size1: 30, r: 0.26, g: 0.235, b: 0.21, alpha: 0.5, drag: 1.6, lift: 4 }),
+  ring: style({ life: 0.5, size0: 6, size1: 90, r: 1, g: 0.95, b: 0.9, alpha: 0.1, glow: 1, shape: 1 }),
   ember: style({ life: 1.8, size0: 0.3, size1: 0.1, r: 1, g: 0.6, b: 0.2, alpha: 1, glow: 1, drag: 0.8, lift: -9.8, streak: 0.03, shape: 2 }),
   missileSmoke: style({ life: 3.2, size0: 0.5, size1: 3.6, r: 0.74, g: 0.74, b: 0.76, alpha: 0.3, drag: 1.5, lift: 0.6 }),
   missileFlame: style({ life: 0.07, size0: 1.3, size1: 0.5, r: 0.8, g: 0.9, b: 1, alpha: 1, glow: 1 }),
   flare: style({ life: 0.12, size0: 2.6, size1: 1.2, r: 1, g: 0.9, b: 0.7, alpha: 1, glow: 1 }),
   flareSmoke: style({ life: 2.6, size0: 0.5, size1: 3.2, r: 0.9, g: 0.9, b: 0.9, alpha: 0.3, drag: 1.5, lift: 1 }),
-  debrisSmoke: style({ life: 2.2, size0: 0.8, size1: 4.5, r: 0.1, g: 0.095, b: 0.09, alpha: 0.6, drag: 1.5, lift: 1.5 }),
+  debrisSmoke: style({ life: 2.2, size0: 0.5, size1: 3.2, r: 0.28, g: 0.255, b: 0.23, alpha: 0.35, drag: 1.5, lift: 1.5 }),
   debrisFire: style({ life: 0.3, size0: 1.1, size1: 0.4, r: 1, g: 0.5, b: 0.15, alpha: 0.9, glow: 1 }),
   dust: style({ life: 3.2, size0: 3, size1: 16, r: 0.62, g: 0.55, b: 0.45, alpha: 0.55, drag: 1.8, lift: 1.2 }),
 };
@@ -65,7 +65,7 @@ void main() {
   float across = 1.0 - abs(vUv.x);
   float along = smoothstep(0.0, 0.35, vUv.y) * (1.0 - smoothstep(0.93, 1.0, vUv.y));
   float a = across * across * along;
-  gl_FragColor = vec4(mix(vColor, vec3(3.0), across * across * 0.6 * vUv.y) * a, 1.0);
+  gl_FragColor = vec4(mix(vColor, vec3(3.0), across * across * 0.6 * vUv.y) * a * ${GLOW_GAIN.toFixed(3)}, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
@@ -97,6 +97,26 @@ interface FlareFx {
   life: number;
 }
 
+const MAX_DEBRIS = 160;
+/** Hull tones for wreckage: graphite, scorched graphite, bone panel, bare titanium. */
+const DEBRIS_TONES = [0x2b2a2c, 0x121212, 0x8f887c, 0x6a6966].map((c) => new THREE.Color(c));
+
+/** A torn chunk of structure: a low-poly lump with every vertex pushed off the sphere, flat shaded so each facet catches the sun. */
+function fragmentGeometry(): THREE.BufferGeometry {
+  const g = new THREE.IcosahedronGeometry(0.5, 0);
+  const pos = g.getAttribute('position');
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    // Hash on the position so the copies of a shared corner move together and the lump stays closed.
+    const h = Math.sin(v.x * 12.9898 + v.y * 78.233 + v.z * 37.719) * 43758.5453;
+    v.multiplyScalar(0.7 + 0.6 * (h - Math.floor(h)));
+    pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
 interface Debris {
   pos: THREE.Vector3;
   vel: THREE.Vector3;
@@ -104,7 +124,10 @@ interface Debris {
   spin: number;
   angle: number;
   life: number;
-  scale: number;
+  /** Metres along each axis: plates, spars and lumps. */
+  size: THREE.Vector3;
+  tone: number;
+  bounced: boolean;
   burning: boolean;
 }
 
@@ -169,8 +192,12 @@ export class CombatEffects implements System {
     this.missileMesh.count = 0;
     this.missileMesh.frustumCulled = false;
 
-    const shard = new THREE.TetrahedronGeometry(1).scale(1.6, 0.25, 1);
-    this.debrisMesh = new THREE.InstancedMesh(shard, new THREE.MeshStandardMaterial({ color: 0x1a1a1b, metalness: 0.7, roughness: 0.6 }), 96);
+    this.debrisMesh = new THREE.InstancedMesh(
+      fragmentGeometry(),
+      new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.55, roughness: 0.55, flatShading: true }),
+      MAX_DEBRIS,
+    );
+    this.debrisMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_DEBRIS * 3), 3);
     this.debrisMesh.count = 0;
     this.debrisMesh.frustumCulled = false;
 
@@ -232,7 +259,9 @@ export class CombatEffects implements System {
         const vel = i >= 0 ? this.missiles[i]!.vel : ([0, 0, 0] as Vec3);
         if (i >= 0) this.missiles.splice(i, 1);
         if (e.reason !== 'expired') {
-          this.explode(e.pos, e.reason === 'ground' ? [0, 0, 0] : v3.scale(vel, 0.15), 0.42, e.reason === 'ground');
+          // 'ground' covers structures too: only a strike on the sand kicks up dust.
+          const sand = e.reason === 'ground' && e.pos[1] < heightAt(e.pos[0], e.pos[2]) + 12;
+          this.explode(e.pos, e.reason === 'ground' ? [0, 0, 0] : v3.scale(vel, 0.15), 0.42, sand);
           // For audio and the interface (ui/combat.ts).
           ctx.events.emit('game', { type: 'explosion', id: e.id, pos: e.pos });
         }
@@ -276,13 +305,12 @@ export class CombatEffects implements System {
     const drift: Vec3 = ground ? [0, 0, 0] : [vel[0] * 0.35, vel[1] * 0.35, vel[2] * 0.35];
     p.spawn(x, y, z, 0, 0, 0, S.flash, scale);
     p.spawn(x, y, z, 0, 0, 0, S.ring, scale);
-    for (let i = 0; i < 16 * few; i++) {
-      const s = 26 * scale;
-      p.spawn(x + rnd(3 * scale), y + rnd(3 * scale), z + rnd(3 * scale), drift[0] + rnd(s), drift[1] + rnd(s) + (ground ? s * 0.6 : 0), drift[2] + rnd(s), S.fire, scale * (0.6 + Math.random() * 0.7));
-    }
+    // Fire and smoke are interleaved so the fireball burns through the smoke rather than in front of or behind it.
     for (let i = 0; i < 18 * few; i++) {
       const s = 20 * scale;
       p.spawn(x + rnd(5 * scale), y + rnd(5 * scale), z + rnd(5 * scale), drift[0] * 0.7 + rnd(s), drift[1] * 0.7 + rnd(s) + (ground ? s * 0.5 : 0), drift[2] * 0.7 + rnd(s), S.fireSmoke, scale * (0.6 + Math.random() * 0.8));
+      const f = 26 * scale;
+      p.spawn(x + rnd(3 * scale), y + rnd(3 * scale), z + rnd(3 * scale), drift[0] + rnd(f), drift[1] + rnd(f) + (ground ? f * 0.6 : 0), drift[2] + rnd(f), S.fire, scale * (0.6 + Math.random() * 0.7));
     }
     for (let i = 0; i < 70 * few * scale; i++) {
       const s = 130 * Math.sqrt(scale);
@@ -290,18 +318,27 @@ export class CombatEffects implements System {
     }
     if (ground) for (let i = 0; i < 14 * few; i++) p.spawn(x + rnd(8 * scale), y + 2, z + rnd(8 * scale), rnd(18 * scale), 10 + Math.random() * 30 * scale, rnd(18 * scale), S.dust, scale * (0.7 + Math.random()));
     if (wreck) {
-      for (let i = 0; i < 12 * few; i++) {
-        if (this.debris.length >= 96) this.debris.shift();
+      const count = 44 * few;
+      for (let i = 0; i < count; i++) {
+        if (this.debris.length >= MAX_DEBRIS) this.debris.shift();
+        // Mostly small scraps, a few larger pieces; none bigger than a control surface.
+        const big = i < 6;
+        const l = big ? 0.9 + Math.random() * 0.9 : 0.18 + Math.random() * 0.5;
+        const kind = Math.random();
+        const size = kind < 0.45 ? new THREE.Vector3(l, l * 0.12, l * (0.4 + Math.random() * 0.5)) // skin plate
+          : kind < 0.7 ? new THREE.Vector3(l * 1.3, l * 0.16, l * 0.16) // spar
+          : new THREE.Vector3(l * 0.6, l * 0.45, l * 0.5); // lump
+        const out = big ? 28 : 60;
         this.debris.push({
-          pos: new THREE.Vector3(x, y + (ground ? 3 : 0), z),
-          vel: new THREE.Vector3(vel[0] * 0.55 + rnd(55), vel[1] * 0.55 + rnd(45) + (ground ? 45 : 10), vel[2] * 0.55 + rnd(55)),
-          axis: new THREE.Vector3(rnd(), rnd(), rnd()).normalize(), spin: 4 + Math.random() * 10, angle: Math.random() * 6,
-          life: 5 + Math.random() * 3, scale: 0.6 + Math.random() * 1.5, burning: i < 7,
+          pos: new THREE.Vector3(x + rnd(4), y + rnd(2) + (ground ? 3 : 0), z + rnd(4)),
+          vel: new THREE.Vector3(vel[0] * 0.55 + rnd(out), vel[1] * 0.55 + rnd(out * 0.8) + (ground ? 40 : 8), vel[2] * 0.55 + rnd(out)),
+          axis: new THREE.Vector3(rnd(), rnd(), rnd()).normalize(), spin: (big ? 3 : 6) + Math.random() * 12, angle: Math.random() * 6,
+          life: 5 + Math.random() * 3, size, tone: Math.floor(Math.random() * DEBRIS_TONES.length), bounced: false, burning: big,
         });
       }
     }
     this.light.position.set(x, y + 4, z);
-    this.light.intensity = Math.max(this.light.intensity, 280000 * scale);
+    this.light.intensity = Math.max(this.light.intensity, 90000 * scale);
   }
 
   update(ctx: GameContext, dt: number) {
@@ -317,7 +354,14 @@ export class CombatEffects implements System {
       t.age += dt;
       if (!stepBullet(t, dt)) {
         // Spent rounds vanish; rounds that reached the ground kick up dust.
-        if (t.life > 0 && p) p.spawn(t.pos[0], t.pos[1] + 1, t.pos[2], rnd(3), 9 + Math.random() * 6, rnd(3), S.dust, 0.3);
+        if (t.life > 0 && p) {
+          if (t.pos[1] <= heightAt(t.pos[0], t.pos[2]) + 12) p.spawn(t.pos[0], t.pos[1] + 1, t.pos[2], rnd(3), 9 + Math.random() * 6, rnd(3), S.dust, 0.3);
+          else {
+            // Struck a structure: a flash and a puff where it stopped.
+            p.spawn(t.pos[0], t.pos[1], t.pos[2], 0, 0, 0, S.hitFlash, 0.6);
+            p.spawn(t.pos[0], t.pos[1], t.pos[2], rnd(3), rnd(3), rnd(3), S.hitSmoke, 0.6);
+          }
+        }
         this.tracers.splice(i, 1);
         continue;
       }
@@ -407,17 +451,29 @@ export class CombatEffects implements System {
       const d = this.debris[i]!;
       d.life -= dt;
       d.vel.y -= 9.81 * dt;
-      d.vel.multiplyScalar(Math.exp(-0.25 * dt));
+      d.vel.multiplyScalar(Math.exp(-0.35 * dt));
       d.pos.addScaledVector(d.vel, dt);
       d.angle += d.spin * dt;
-      const ground = heightAt(d.pos.x, d.pos.z);
-      if (d.life <= 0 || d.pos.y <= ground) {
-        if (d.pos.y <= ground && p) for (let j = 0; j < 3; j++) p.spawn(d.pos.x, ground + 1, d.pos.z, rnd(6), 6 + Math.random() * 8, rnd(6), S.dust, 0.5);
+      if (d.life > 0 && hitsWorld(d.pos.x, d.pos.y, d.pos.z, 0.3)) {
+        const ground = heightAt(d.pos.x, d.pos.z);
+        const onGround = d.pos.y <= ground + 0.3;
+        if (onGround && p) p.spawn(d.pos.x, ground + 0.5, d.pos.z, rnd(3), 3 + Math.random() * 4, rnd(3), S.dust, 0.25);
+        // One skip off the sand, then it stays down; pieces that strike a structure just stop.
+        if (onGround && !d.bounced && d.vel.y < -6) {
+          d.bounced = true;
+          d.pos.y = ground + 0.35;
+          d.vel.set(d.vel.x * 0.5, -d.vel.y * 0.3, d.vel.z * 0.5);
+          d.spin *= 0.5;
+        } else d.life = 0;
+      }
+      if (d.life <= 0) {
         this.debris.splice(i, 1);
         continue;
       }
-      m4.compose(d.pos, q.setFromAxisAngle(d.axis, d.angle), va.setScalar(d.scale));
-      this.debrisMesh.setMatrixAt(di++, m4);
+      // Shrink out over the last half second instead of popping.
+      m4.compose(d.pos, q.setFromAxisAngle(d.axis, d.angle), va.copy(d.size).multiplyScalar(Math.min(1, d.life * 2)));
+      this.debrisMesh.setMatrixAt(di, m4);
+      this.debrisMesh.setColorAt(di++, DEBRIS_TONES[d.tone]!);
       if (p && d.burning && Math.random() < 0.7) {
         p.spawn(d.pos.x, d.pos.y, d.pos.z, d.vel.x * 0.2, d.vel.y * 0.2, d.vel.z * 0.2, S.debrisSmoke);
         p.spawn(d.pos.x, d.pos.y, d.pos.z, d.vel.x * 0.8, d.vel.y * 0.8, d.vel.z * 0.8, S.debrisFire);
@@ -425,6 +481,7 @@ export class CombatEffects implements System {
     }
     this.debrisMesh.count = di;
     this.debrisMesh.instanceMatrix.needsUpdate = true;
+    this.debrisMesh.instanceColor!.needsUpdate = true;
   }
 
   /** Remove everything in flight (used when switching between offline and online play). */

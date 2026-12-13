@@ -1,4 +1,13 @@
 import * as THREE from 'three';
+import { EXPOSURE } from '../fx/PostFX';
+import type { QualityTier } from '../fx/quality';
+
+/**
+ * The scene is lit in physical units and the post chain multiplies it by EXPOSURE. Effects are authored
+ * in display units, so they are scaled up to land where they were authored; emitters go further so they bloom.
+ */
+export const HDR_GAIN = 1 / EXPOSURE;
+export const GLOW_GAIN = HDR_GAIN * 1.4;
 
 /** How one particle looks and moves. All fields are read at spawn time; nothing is updated per frame on the CPU. */
 export interface ParticleStyle {
@@ -39,6 +48,7 @@ varying vec2 vUv;
 varying vec4 vColor;
 varying vec4 vInfo; // age 0..1, glow, shape, seed
 varying float vDepth;
+varying float vSize;
 
 void main() {
   float age = uTime - aStart.w;
@@ -71,6 +81,7 @@ void main() {
     offset = vec2(c.x * cs - c.y * sn, c.x * sn + c.y * cs) * size;
   }
   mv.xy += offset;
+  vSize = size;
   gl_Position = projectionMatrix * mv;
   vUv = c;
   vColor = aColor;
@@ -89,6 +100,7 @@ varying vec2 vUv;
 varying vec4 vColor;
 varying vec4 vInfo;
 varying float vDepth;
+varying float vSize;
 
 void main() {
   float t = vInfo.x;
@@ -113,6 +125,8 @@ void main() {
     fade = 1.0 - t * t;
   }
   float a = vColor.a * mask * fade;
+  // Puffs thin out as the camera nears them and vanish before it is inside, so smoke never blanks the view.
+  if (shape < 0.5) a *= smoothstep(vSize * 0.8, vSize * 4.0 + 20.0, vDepth) * mix(0.55, 1.0, smoothstep(60.0, 400.0, vDepth));
   if (a < 0.003) discard;
   // Smoke is shaded like a ball lit by the sun, so plumes read as volumes.
   vec3 n3 = normalize(vec3(vUv, sqrt(max(0.0, 1.0 - r * r)) + 0.35));
@@ -121,9 +135,10 @@ void main() {
   // Fire starts white-hot, settles to its colour, then cools to a dull ember.
   vec3 hot = mix(vec3(1.0, 0.96, 0.86) * max(max(vColor.r, vColor.g), vColor.b), vColor.rgb, smoothstep(0.0, 0.22, t));
   hot = mix(hot, vColor.rgb * vec3(0.55, 0.2, 0.08), smoothstep(0.45, 1.0, t));
-  vec3 col = mix(lit, hot, glow);
+  vec3 col = mix(lit * ${HDR_GAIN.toFixed(3)}, hot * ${GLOW_GAIN.toFixed(3)}, glow);
   float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDepth * vDepth);
-  float cover = a * (1.0 - glow);
+  // Fire puffs keep some cover so they stay orange against the pale sky; flashes and sparks are pure light.
+  float cover = a * (1.0 - glow * (shape < 0.5 ? 0.45 : 1.0));
   vec3 rgb = col * a;
   rgb = mix(rgb, uFogColor * cover, fog);
   gl_FragColor = vec4(rgb, cover);
@@ -176,28 +191,30 @@ export class Particles {
   readonly mesh: THREE.Mesh;
   private data: Float32Array;
   private buffer: THREE.InstancedInterleavedBuffer;
+  /** Time each slot's particle dies; slots at or above `count` are never drawn. */
+  private expire: Float32Array;
   private head = 0;
+  private count = 0;
+  private limit: number;
   private dirtyFrom = -1;
   private dirtyTo = -1;
-  private wrapped = false;
   private time = 0;
   private material: THREE.ShaderMaterial;
   private sun = new THREE.Vector3(-0.6, 0.4, 0.35).normalize();
 
   constructor(readonly capacity: number) {
     this.data = new Float32Array(capacity * STRIDE);
+    this.expire = new Float32Array(capacity);
+    this.limit = capacity;
     const geo = new THREE.InstancedBufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3));
     geo.setIndex([0, 1, 2, 0, 2, 3]);
     this.buffer = new THREE.InstancedInterleavedBuffer(this.data, STRIDE);
     this.buffer.setUsage(THREE.DynamicDrawUsage);
     // The dirty range is only forgotten once the GPU has it, so frames that are simulated but not drawn lose nothing.
-    this.buffer.onUpload(() => {
-      this.dirtyFrom = this.dirtyTo = -1;
-      this.wrapped = false;
-    });
+    this.buffer.onUpload(() => { this.dirtyFrom = this.dirtyTo = -1; });
     ['aStart', 'aVel', 'aShape', 'aColor', 'aMisc'].forEach((name, i) => geo.setAttribute(name, new THREE.InterleavedBufferAttribute(this.buffer, 4, i * 4)));
-    geo.instanceCount = capacity;
+    geo.instanceCount = 0;
     this.material = new THREE.ShaderMaterial({
       vertexShader: vertex, fragmentShader: fragment,
       uniforms: {
@@ -214,10 +231,17 @@ export class Particles {
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 20;
     this.mesh.name = 'particles';
+    this.mesh.visible = false;
   }
 
   spawn(x: number, y: number, z: number, vx: number, vy: number, vz: number, s: ParticleStyle, scale = 1): void {
-    const i = this.head;
+    // Reuse the next slot if its particle is dead; otherwise grow, and only at the limit overwrite a live one.
+    if (this.head >= this.count && this.count > 0 && this.expire[0]! <= this.time) this.head = 0;
+    let i = this.head;
+    if (i < this.count && this.expire[i]! > this.time && this.count < this.limit) i = this.count;
+    if (i >= this.limit) i = 0;
+    if (i >= this.count) this.count = i + 1;
+    this.expire[i] = this.time + s.life;
     const d = this.data;
     let o = i * STRIDE;
     d[o++] = x; d[o++] = y; d[o++] = z; d[o++] = this.time;
@@ -225,11 +249,21 @@ export class Particles {
     d[o++] = s.size0 * scale; d[o++] = s.size1 * scale; d[o++] = s.drag; d[o++] = s.lift;
     d[o++] = s.r; d[o++] = s.g; d[o++] = s.b; d[o++] = s.alpha;
     d[o++] = Math.random(); d[o++] = s.glow; d[o++] = s.streak; d[o++] = s.shape;
-    if (this.dirtyFrom < 0) this.dirtyFrom = i;
-    else if (i < this.dirtyFrom) this.wrapped = true;
-    this.dirtyTo = i;
-    this.head = (i + 1) % this.capacity;
-    if (this.head === 0) this.wrapped = true;
+    if (this.dirtyFrom < 0 || i < this.dirtyFrom) this.dirtyFrom = i;
+    if (i > this.dirtyTo) this.dirtyTo = i;
+    this.head = i + 1;
+  }
+
+  /** Most particles alive at once; lower tiers get fewer. Live particles above a lowered limit are dropped. */
+  setLimit(limit: number): void {
+    this.limit = Math.min(Math.max(limit, 1), this.capacity);
+    this.count = Math.min(this.count, this.limit);
+    this.head = Math.min(this.head, this.count);
+  }
+
+  /** Slots submitted to the GPU this frame. */
+  get drawn(): number {
+    return this.count;
   }
 
   /** Call once per frame before rendering. */
@@ -243,10 +277,14 @@ export class Particles {
       (u.uFogColor!.value as THREE.Color).copy(fog.color);
       u.uFogDensity!.value = fog instanceof THREE.FogExp2 ? fog.density : 1.2 / (fog as THREE.Fog).far;
     }
+    // Draw only up to the last live particle.
+    while (this.count > 0 && this.expire[this.count - 1]! <= time) this.count--;
+    if (this.head > this.count) this.head = this.count;
+    (this.mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = this.count;
+    this.mesh.visible = this.count > 0;
     if (this.dirtyFrom >= 0) {
       this.buffer.clearUpdateRanges();
-      if (this.wrapped || this.dirtyTo < this.dirtyFrom) this.buffer.addUpdateRange(0, this.capacity * STRIDE);
-      else this.buffer.addUpdateRange(this.dirtyFrom * STRIDE, (this.dirtyTo - this.dirtyFrom + 1) * STRIDE);
+      this.buffer.addUpdateRange(this.dirtyFrom * STRIDE, (this.dirtyTo - this.dirtyFrom + 1) * STRIDE);
       this.buffer.needsUpdate = true;
     }
   }
@@ -266,7 +304,11 @@ export class Particles {
 export const fx: { particles: Particles | null; quality: Quality } = { particles: null, quality: 'high' };
 export type Quality = 'low' | 'medium' | 'high';
 
-export function qualityFromUrl(): Quality {
+/** Most live particles per graphics tier. */
+export const PARTICLE_LIMIT: Record<QualityTier, number> = { low: 2500, medium: 8000, high: 16000, ultra: 28000 };
+
+/** Effects detail follows the graphics tier (settings.graphics.quality or ?quality=); ?fx= overrides it for testing. */
+export function fxQuality(tier: QualityTier): Quality {
   const q = new URLSearchParams(location.search).get('fx');
-  return q === 'low' || q === 'medium' || q === 'high' ? q : 'high';
+  return q === 'low' || q === 'medium' || q === 'high' ? q : tier === 'ultra' ? 'high' : tier;
 }
