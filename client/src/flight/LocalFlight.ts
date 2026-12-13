@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { AIRCRAFT, createFlightState, heightAt, stepFlight, type AircraftId } from '@mach/shared';
 import { createAircraftObject } from '../aircraft/createAircraft';
+import { controls } from '../core/Input';
 import type { AircraftEntity, GameContext, System } from '../core/types';
 
 export { FlightCamera, FlightCamera as ChaseCamera } from './FlightCamera';
@@ -46,6 +47,8 @@ export class LocalFlight implements System {
     if (y < heightAt(x, z) + 3) {
       ctx.events.emit('game', { type: 'destroyed', id: p.id, pos: [x, y, z] });
       p.flight = this.spawn();
+      // Mouse-aim must not steer the new aircraft back to where the old one was pointing.
+      controls.aim.fromArray(p.flight.quat);
       this.prevPos.fromArray(p.flight.pos);
       this.prevQuat.fromArray(p.flight.quat);
     }
