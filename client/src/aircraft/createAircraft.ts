@@ -83,7 +83,7 @@ function parseAirframe(scene: THREE.Object3D): Airframe {
 const vaporStyle = style({ life: 1.6, size0: 0.22, size1: 1.5, r: 0.95, g: 0.97, b: 1, alpha: 0.5, drag: 1.2 });
 const cloudStyle = style({ life: 0.3, size0: 1.6, size1: 4.6, r: 1, g: 1, b: 1, alpha: 0.2, drag: 0.5 });
 const coneStyle = style({ life: 0.2, size0: 1.6, size1: 4, r: 1, g: 1, b: 1, alpha: 0.16, drag: 0.3 });
-const smokeStyle = style({ life: 3.2, size0: 1.2, size1: 9, r: 0.09, g: 0.085, b: 0.08, alpha: 0.75, drag: 1.4, lift: 2.5 });
+const smokeStyle = style({ life: 3.2, size0: 1.2, size1: 9, r: 0.2, g: 0.185, b: 0.17, alpha: 0.5, drag: 1.4, lift: 2.5 });
 const greySmokeStyle = style({ life: 2.2, size0: 0.9, size1: 6, r: 0.42, g: 0.41, b: 0.4, alpha: 0.4, drag: 1.4, lift: 2 });
 const fireStyle = style({ life: 0.4, size0: 1.3, size1: 2.6, r: 1, g: 0.45, b: 0.12, alpha: 0.9, drag: 2, glow: 1 });
 

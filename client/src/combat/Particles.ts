@@ -47,6 +47,7 @@ varying vec2 vUv;
 varying vec4 vColor;
 varying vec4 vInfo; // age 0..1, glow, shape, seed
 varying float vDepth;
+varying float vSize;
 
 void main() {
   float age = uTime - aStart.w;
@@ -79,6 +80,7 @@ void main() {
     offset = vec2(c.x * cs - c.y * sn, c.x * sn + c.y * cs) * size;
   }
   mv.xy += offset;
+  vSize = size;
   gl_Position = projectionMatrix * mv;
   vUv = c;
   vColor = aColor;
@@ -97,6 +99,7 @@ varying vec2 vUv;
 varying vec4 vColor;
 varying vec4 vInfo;
 varying float vDepth;
+varying float vSize;
 
 void main() {
   float t = vInfo.x;
@@ -121,6 +124,8 @@ void main() {
     fade = 1.0 - t * t;
   }
   float a = vColor.a * mask * fade;
+  // Puffs thin out as the camera nears them and vanish before it is inside, so smoke never blanks the view.
+  if (shape < 0.5) a *= smoothstep(vSize * 0.8, vSize * 4.0 + 20.0, vDepth) * mix(0.55, 1.0, smoothstep(60.0, 400.0, vDepth));
   if (a < 0.003) discard;
   // Smoke is shaded like a ball lit by the sun, so plumes read as volumes.
   vec3 n3 = normalize(vec3(vUv, sqrt(max(0.0, 1.0 - r * r)) + 0.35));
