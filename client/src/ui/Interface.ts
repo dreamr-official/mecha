@@ -1,4 +1,5 @@
-import { AIRCRAFT, createFlightState, heightAt } from '@mach/shared';
+import { AIRCRAFT, createFlightState, deriveTelemetry, heightAt } from '@mach/shared';
+import { controls } from '../core/Input';
 import type { GameContext, GamePhase, System, UiCue } from '../core/types';
 import { h } from './dom';
 import { Hangar } from './Hangar';
@@ -158,6 +159,8 @@ export class Interface implements System {
       p.flight = createFlightState([0, heightAt(0, 0) + 1200, 0], 0, spec.maxSpeed);
       p.flight.thrust = 1;
       p.flight.boost = 1;
+      deriveTelemetry(p.flight, spec, 1 / 60);
+      controls.aim.fromArray(p.flight.quat);
     }
     this.fade.color = WHITE;
     this.fade.value = this.fade.target = 1;
@@ -176,11 +179,15 @@ export class Interface implements System {
     this.cue(on ? 'open' : 'close');
     this.menu.show(on ? 'pause' : 'flight');
     // Releases any held flight keys in the input system, which clears its state on blur.
-    if (on) window.dispatchEvent(new Event('blur'));
+    if (on) {
+      window.dispatchEvent(new Event('blur'));
+      document.exitPointerLock?.();
+    }
   }
 
+  private hadPointer = false;
+
   private installKeys() {
-    const swap: Record<string, string> = { KeyW: 'KeyS', KeyS: 'KeyW', ArrowUp: 'ArrowDown', ArrowDown: 'ArrowUp' };
     const gate = (e: KeyboardEvent) => {
       if (!e.isTrusted) return; // our own re-dispatched events pass straight through
       const flying = this.phase === 'flight' && !this.paused;
@@ -200,14 +207,18 @@ export class Interface implements System {
           return;
         }
       }
-      // Pitch inversion without touching the input system: present the opposite key to it.
-      if (getSettings().controls.invertPitch && swap[e.code] && (flying || e.type === 'keyup')) {
-        e.stopPropagation();
-        window.dispatchEvent(new KeyboardEvent(e.type, { code: swap[e.code], key: e.key, bubbles: true }));
-      }
     };
     window.addEventListener('keydown', gate, true);
     window.addEventListener('keyup', gate, true);
+    // The input system captures the pointer on any click outside a control; only let it while flying.
+    window.addEventListener('mousedown', (e) => {
+      if (this.phase !== 'flight' || this.paused) e.stopPropagation();
+    }, true);
+    // Esc with the pointer captured releases it without a key event: treat that as the pause key.
+    document.addEventListener('pointerlockchange', () => {
+      if (this.hadPointer && !document.pointerLockElement) this.setPaused(true);
+      this.hadPointer = !!document.pointerLockElement;
+    });
   }
 
   // ---------------------------------------------------------------- frame

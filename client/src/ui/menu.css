@@ -125,9 +125,9 @@
 .slider b { position: absolute; top: 4px; left: calc(var(--v) * 100%); width: 1px; height: 13px; background: var(--ink); }
 .slider:hover b, .slider:focus-visible b { width: 3px; margin-left: -1px; }
 .keys { margin: 0; padding: 0; list-style: none; }
-.keys li { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--rule); font-size: 13px; font-weight: 300; color: var(--ink-2); }
-.keys kbd { font-family: var(--mono); font-size: 11px; color: var(--ink); border: 1px solid var(--rule-strong); padding: 3px 7px 2px; margin-left: 5px; min-width: 24px; text-align: center; display: inline-block; }
-.keys .or { color: var(--ink-3); font-size: 11px; margin-left: 5px; }
+.keys li { display: grid; grid-template-columns: 1.25fr 1.2fr 1fr; gap: 16px; align-items: baseline; padding: 9px 0; border-bottom: 1px solid var(--rule); font-size: 13px; font-weight: 300; color: var(--ink-2); }
+.keys .k { font-family: var(--mono); font-size: 11px; color: var(--ink); }
+.keys .head span { font-size: 10px; font-weight: 500; font-stretch: 112%; letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-3); }
 .credits { font-size: 12px; font-weight: 300; line-height: 1.6; color: var(--ink-2); }
 .credits p { margin: 0 0 12px; }
 .credits a { color: var(--ink); pointer-events: auto; }

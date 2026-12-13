@@ -1,6 +1,6 @@
 import { AIRCRAFT } from '@mach/shared';
 import type { UiCue } from '../core/types';
-import { bindings } from './controls';
+import { CONTROL_BINDINGS } from '../core/Input';
 import { ARROW, CHEVRON_L, CHEVRON_R, flag, h, svg, wordmark } from './dom';
 import { group, speedIn } from './format';
 import { ROSTER } from './Hangar';
@@ -393,23 +393,22 @@ export class Menu {
         this.segOpt<boolean>('Spatial audio', [[true, 'Binaural'], [false, 'Stereo']], (s) => s.audio.spatial, (s, v) => { s.audio.spatial = v; },
           () => 'Binaural places other aircraft and weapons around your head. Use stereo on speakers.'),
       ),
-      Controls: (() => {
-        const list = h('ul.keys');
-        const render = () => {
-          list.replaceChildren(...bindings(getSettings().controls.invertPitch).map((b) => {
-            const keys = h('span');
-            b.keys.forEach((k, i) => { if (i) keys.append(h('span.or', 'or')); keys.append(h('kbd', k)); });
-            return h('li', h('span', b.action), keys);
-          }));
-        };
-        this.refreshers.push(render);
-        render();
-        return h('div.pane',
-          this.segOpt<boolean>('Pitch', [[false, 'Flight stick'], [true, 'Inverted']], (s) => s.controls.invertPitch, (s, v) => { s.controls.invertPitch = v; },
-            (s) => (s.controls.invertPitch ? 'W pulls the nose up, S pushes it down.' : 'S pulls the nose up, W pushes it down, as on a stick.')),
-          h('div.opt', list),
-        );
-      })(),
+      Controls: h('div.pane',
+        this.segOpt<boolean>('Pitch keys', [[false, 'Flight stick'], [true, 'Inverted']], (s) => s.controls.invertPitch, (s, v) => { s.controls.invertPitch = v; },
+          (s) => (s.controls.invertPitch ? 'W or stick forward pulls the nose up; S pushes it down.' : 'S or stick back pulls the nose up; W pushes it down.')),
+        this.segOpt<boolean>('Mouse aim', [[false, 'Forward is up'], [true, 'Back is up']], (s) => s.controls.invertMouseY, (s, v) => { s.controls.invertMouseY = v; },
+          () => 'Click the view in flight to capture the mouse; the aircraft follows the aim point. Esc releases it.'),
+        this.sliderOpt('Mouse sensitivity', (s) => s.controls.mouseSensitivity, (s, v) => { s.controls.mouseSensitivity = v; }, 0.0008, 0.005, 0.0002, (v) => (v / 0.0022).toFixed(1) + ' x'),
+        this.sliderOpt('Gamepad dead zone', (s) => s.controls.gamepadDeadzone, (s, v) => { s.controls.gamepadDeadzone = v; }, 0.04, 0.3, 0.02),
+        this.sliderOpt('Camera shake', (s) => s.controls.cameraShake, (s, v) => { s.controls.cameraShake = v; }),
+        h('div.opt',
+          h('ul.keys',
+            h('li.head', h('span', 'Action'), h('span', 'Keyboard and mouse'), h('span', 'Gamepad')),
+            ...[...CONTROL_BINDINGS, { action: 'Pause and settings', keyboard: 'Esc', gamepad: '' }].map((b) =>
+              h('li', h('span', b.action), h('span.k', b.keyboard.replace(/\s{2,}/g, ' ')), h('span.k', b.gamepad || '–'))),
+          ),
+        ),
+      ),
       Display: h('div.pane',
         this.segOpt('Speed', UNITS, (s) => s.hud.speedUnit, (s, v) => { s.hud.speedUnit = v; }),
         this.sliderOpt('Symbology brightness', (s) => s.hud.brightness, (s, v) => { s.hud.brightness = v; }, 0.5, 1, 0.05),

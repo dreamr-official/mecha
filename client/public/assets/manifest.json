@@ -11,7 +11,7 @@
   "paths": "relative to client/public/assets/, served at /assets/"
  },
  "verifiedWith": "three r187 GLTFLoader/RGBELoader/EXRLoader/TextureLoader, Web Audio decodeAudioData and FontFace in headless Chrome",
- "totalBytes": 39114781,
+ "totalBytes": 39242917,
  "assets": [
   {
    "path": "models/aircraft/challenger.glb",
@@ -2527,6 +2527,36 @@
    "author": "MACH asset research",
    "licence": "CC0-1.0",
    "notes": "All shipped GLBs rendered in three.js r187 with kiara_8_sunset IBL. Reviewer reference only; not needed at runtime."
+  },
+  {
+   "path": "fonts/archivo-var.woff2",
+   "type": "font",
+   "bytes": 90104,
+   "sourceUrl": "https://github.com/Omnibus-Type/Archivo",
+   "author": "The Archivo Project Authors (Omnibus-Type)",
+   "licence": "OFL-1.1",
+   "notes": "Interface text and menus; variable width and weight, WOFF2.",
+   "licenceFile": "fonts/OFL-Archivo.txt"
+  },
+  {
+   "path": "fonts/b612-mono-400.woff2",
+   "type": "font",
+   "bytes": 19048,
+   "sourceUrl": "https://github.com/polarsys/b612",
+   "author": "The B612 Project Authors (Airbus, Intactile Design)",
+   "licence": "OFL-1.1",
+   "notes": "HUD and interface numerals, regular, WOFF2.",
+   "licenceFile": "fonts/OFL-B612.txt"
+  },
+  {
+   "path": "fonts/b612-mono-700.woff2",
+   "type": "font",
+   "bytes": 18984,
+   "sourceUrl": "https://github.com/polarsys/b612",
+   "author": "The B612 Project Authors (Airbus, Intactile Design)",
+   "licence": "OFL-1.1",
+   "notes": "HUD and interface numerals, bold, WOFF2.",
+   "licenceFile": "fonts/OFL-B612.txt"
   }
  ]
 }

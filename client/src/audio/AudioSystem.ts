@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { AIRCRAFT, heightAt } from '@mach/shared';
 import type { AircraftEntity, GameContext, GamePhase, System, UiCue } from '../core/types';
 import { combatOf, readEvent, type CombatEvent } from '../ui/combat';
-import { STALL_MARGIN, terrainAhead } from '../ui/cues';
+import { isStalling, terrainAhead } from '../ui/cues';
 import { SPEED_OF_SOUND } from '../ui/format';
 import { getSettings, type Settings } from '../ui/settings';
 import { EngineVoice, RemoteEngine, type EngineDrive } from './engine';
@@ -359,7 +359,7 @@ export class AudioSystem implements System {
 
       alt = f.pos[1];
       agl = Math.max(0, f.pos[1] - heightAt(f.pos[0], f.pos[2]));
-      this.updateWarnings(p, speed < spec.minSpeed * STALL_MARGIN, now);
+      this.updateWarnings(p, isStalling(f, spec.minSpeed, speed), now);
     } else {
       this.updateLaunchDrive(dt);
       this.warn.kind = '';

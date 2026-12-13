@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { AIRCRAFT, heightAt } from '@mach/shared';
 import type { AircraftEntity, GameContext } from '../../core/types';
 import { combatOf, readEvent } from '../combat';
-import { STALL_MARGIN, terrainAhead } from '../cues';
+import { isStalling, terrainAhead } from '../cues';
 import { group, heading3, range, speedIn, SPEED_OF_SOUND } from '../format';
 import type { Settings } from '../settings';
 import { getSettings } from '../settings';
@@ -252,6 +252,7 @@ export class Hud {
     if (this.lastHp >= 0 && p.hp < this.lastHp - 0.01) this.hurtT = 0.5;
     this.lastHp = p.hp;
     const supersonic = speed >= SPEED_OF_SOUND;
+    const stalling = isStalling(f, spec.minSpeed, speed);
     if (supersonic !== this.wasSupersonic && boot > 2) this.machT = 2.2;
     this.wasSupersonic = supersonic;
 
@@ -262,7 +263,7 @@ export class Hud {
     this.drawLadder(cam, hdg, pitch, bore);
     this.drawMarkers(cam, pos, speed, bore);
     this.drawHeading(cx, hdg);
-    this.drawSpeed(cx - 340 * s, cy, speed, f.g, f.thrust, f.boost, speed < spec.minSpeed * STALL_MARGIN);
+    this.drawSpeed(cx - 340 * s, cy, speed, f.g, f.thrust, f.boost, stalling);
     this.drawAltitude(cx + 340 * s, cy, pos.y, f.vel[1], agl);
     this.drawContacts(ctx, p, cam, pos, speed, bore);
     if (this.settings.hud.radar) this.drawRadar(ctx, p, pos, hdg);
@@ -274,7 +275,7 @@ export class Hud {
     let caution = '';
     if (incoming) caution = 'MISSILE';
     else if (terrainAhead(pos.x, pos.y, pos.z, f.vel)) caution = 'PULL UP';
-    else if (speed < spec.minSpeed * STALL_MARGIN) caution = 'STALL';
+    else if (stalling) caution = 'STALL';
     else if (combat?.lockedBy) caution = 'LOCK';
     if (caution) {
       const y = cy + 236 * s;

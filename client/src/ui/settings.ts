@@ -2,6 +2,8 @@
  * Player settings: persisted in localStorage, published on the EventBus as `settings`.
  * Other workstreams read them from that event (or `getSettings()`); they never write them.
  */
+import { controls, saveControlSettings, type ControlSettings } from '../core/Input';
+
 export type QualityLevel = 'low' | 'medium' | 'high' | 'ultra';
 export type SpeedUnit = 'kmh' | 'kts' | 'mach';
 
@@ -21,10 +23,8 @@ export interface Settings {
     /** Head-related (binaural) panning for other aircraft and weapons. */
     spatial: boolean;
   };
-  controls: {
-    /** false: W pushes the nose down (flight stick). true: W pulls the nose up. */
-    invertPitch: boolean;
-  };
+  /** Owned and persisted by the input system (`controls.settings`); mirrored here so one event carries everything. */
+  controls: ControlSettings;
   hud: {
     speedUnit: SpeedUnit;
     /** 0.5..1 line and text opacity of the flight symbology. */
@@ -37,7 +37,7 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   graphics: { quality: 'high', renderScale: 1 },
   audio: { master: 0.8, engine: 0.8, effects: 0.9, music: 0.6, interface: 0.7, spatial: true },
-  controls: { invertPitch: false },
+  controls: { mouseSensitivity: 0.0022, invertMouseY: false, invertPitch: false, gamepadDeadzone: 0.14, cameraShake: 1 },
   hud: { speedUnit: 'kmh', brightness: 0.9, radar: true, names: true },
 };
 
@@ -72,9 +72,10 @@ export function mergeSettings(stored: unknown, defaults: Settings = DEFAULT_SETT
 
 function load(): Settings {
   try {
-    return mergeSettings(JSON.parse(localStorage.getItem(KEY) ?? 'null'));
+    const stored: unknown = JSON.parse(localStorage.getItem(KEY) ?? 'null');
+    return mergeSettings({ ...(isObject(stored) ? stored : {}), controls: controls.settings });
   } catch {
-    return mergeSettings(null);
+    return mergeSettings({ controls: controls.settings });
   }
 }
 
@@ -90,6 +91,8 @@ export function updateSettings(mutate: (draft: Settings) => void): Settings {
   const next = structuredClone(getSettings());
   mutate(next);
   current = mergeSettings(next);
+  Object.assign(controls.settings, current.controls);
+  saveControlSettings();
   try {
     localStorage.setItem(KEY, JSON.stringify(current));
   } catch {

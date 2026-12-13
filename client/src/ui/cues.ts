@@ -8,5 +8,7 @@ export function terrainAhead(x: number, y: number, z: number, v: ArrayLike<numbe
   return false;
 }
 
-/** Fraction above stall speed below which the stall caution shows. */
-export const STALL_MARGIN = 1.15;
+/** The flight model's stall telemetry when present, else a margin over the 1 g stall speed. */
+export function isStalling(f: { stall?: number }, minSpeed: number, speed: number): boolean {
+  return typeof f.stall === 'number' ? f.stall > 0.35 : speed < minSpeed * 1.15;
+}
