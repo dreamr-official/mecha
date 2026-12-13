@@ -129,12 +129,12 @@ export class EngineVoice {
     const pitch = 150 + 520 * power + 160 * speed + 70 * surge;
     for (const o of this.whine) glide(o.frequency, pitch, now, 0.12);
     glide(this.whineF.frequency, pitch * 2.6, now, 0.12);
-    glide(this.whineG.gain, (0.012 + 0.03 * power) * run * (1 - 0.5 * boost), now);
+    glide(this.whineG.gain, (0.03 + 0.075 * power) * run * (1 - 0.5 * boost), now);
     glide(this.whistle.frequency, 2300 + 3600 * power, now, 0.15);
-    glide(this.whistleG.gain, 0.0035 * power * run * (1 - 0.6 * boost), now);
+    glide(this.whistleG.gain, 0.014 * power * run * (1 - 0.6 * boost), now);
 
     glide(this.burnF.frequency, 240 + 900 * boost + 300 * Math.max(0, surge), now);
-    glide(this.burnG.gain, 0.62 * boost * boost * run, now, 0.09);
+    glide(this.burnG.gain, 0.38 * boost * boost * run, now, 0.09);
 
     // Wind grows with the square of airspeed and brightens toward Mach 1.
     const q = speed * speed;
