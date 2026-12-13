@@ -64,10 +64,10 @@ export const loadTerrainTextures = (anisotropy: number) => loadTextureArrays(TER
 function strataTexture(): THREE.DataTexture {
   const W = 2048;
   const TOP = 1640; // metres covered
-  const pale = [0.60, 0.42, 0.27];
-  const red = [0.42, 0.215, 0.14];
-  const dark = [0.235, 0.135, 0.095];
-  const cream = [0.70, 0.56, 0.41];
+  const pale = [0.62, 0.48, 0.345];
+  const red = [0.47, 0.305, 0.215];
+  const dark = [0.31, 0.215, 0.165];
+  const cream = [0.72, 0.61, 0.475];
   const data = new Uint8Array(W * 4);
   let seed = 12345;
   const rnd = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) | 0) >>> 0) / 4294967296;
@@ -257,11 +257,17 @@ vec4 noiseSample(vec2 uv, float scale) {
   return textureGrad(uNoiseTex, uv, gDx.xz / scale, gDy.xz / scale);
 }
 
+vec3 paleRock(vec3 a) {
+  float y = dot(a, vec3(0.2126, 0.7152, 0.0722));
+  return mix(vec3(1.0), mix(vec3(y), a, 0.3), 0.75);
+}
 // One planar projection of a layer at two scales. 'tu'/'tv' are the world axes of u and v.
 void project(float layer, vec2 uv, vec2 dx, vec2 dy, vec3 tu, vec3 tv, float near, float far, vec3 tint, float w) {
   int l = int(layer);
   vec3 a = textureGrad(uAlbedo, vec3(uv / far, layer), dx / far, dy / far).rgb / uMean[l];
   TAP(1)
+  // The cliff scan is strongly stained; the beds carry the colour, the scan only its relief.
+  if (l == 1) a = paleRock(a);
   #if SIMPLE
   // Lowest tier: one colour sample per projection, lit by the baked normal.
   gAlbedo += w * tint * a;
@@ -281,6 +287,7 @@ void project(float layer, vec2 uv, vec2 dx, vec2 dy, vec3 tu, vec3 tv, float nea
     vec3 na = textureGrad(uAlbedo, vec3(uv / near, layer), dx / near, dy / near).rgb / uMean[l];
     vec2 nn = textureGrad(uNormal, vec3(uv / near, layer), dx / near, dy / near).xy * 2.0 - 1.0;
     TAP(2)
+    if (l == 1) na = paleRock(na);
     a *= mix(vec3(1.0), na, nearW);
     n = n * (1.0 - 0.4 * nearW) + nn * nearW;
     #if DETAIL > 1
@@ -332,11 +339,11 @@ void main() {
       vec2 cu = alongX ? P.zy : P.xy;
       vec2 cdx = alongX ? gDx.zy : gDx.xy;
       vec2 cdy = alongX ? gDy.zy : gDy.xy;
-      vec3 rock = textureGrad(uAlbedo, vec3(cu / 370.0, 1.0), cdx / 370.0, cdy / 370.0).rgb / uMean[1];
+      vec3 rock = paleRock(textureGrad(uAlbedo, vec3(cu / 370.0, 1.0), cdx / 370.0, cdy / 370.0).rgb / uMean[1]);
       TAP(1)
       cliffCol *= rock;
       // Dark rock is rock in a crevice.
-      ao *= mix(1.0, smoothstep(0.35, 1.0, dot(rock, vec3(0.3333))), m.a * farW * 0.6);
+      ao *= mix(1.0, smoothstep(0.5, 1.0, dot(rock, vec3(0.3333))), m.a * farW * 0.6);
     }
     albedo = mix(m.rgb, cliffCol, m.a) * farW;
   }

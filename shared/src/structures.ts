@@ -241,7 +241,16 @@ function refinery(cx: number, cz: number): void {
       // The middle avenue stays open as a low-level run.
       if (i === 0 || roll < 0.16) continue;
       const kind = r();
-      if (kind < 0.26) {
+      if (d < 3.7 && r() < 0.6) {
+        // Main works: the heart of the plant is a cluster of tall process halls with set-back upper storeys.
+        const h = 240 + 30 * Math.floor(r() * 9);
+        const upper = 60 + 30 * Math.floor(r() * 4);
+        part('refinery', r() < 0.6 ? StructMaterial.Ivory : StructMaterial.Concrete, x, z, 0, 0, g - 3, 0, 150, h, 150);
+        part('refinery', StructMaterial.Concrete, x, z, 0, -30, g + h - 3, 15, 90, upper, 90);
+        part('refinery', StructMaterial.Steel, x, z, 0, 45, g + h - 3, -45, 45, 30, 45);
+        cyl('refinery', StructMaterial.Soot, x + 48, g + h - 3 + 75, z + 48, 7.5, 75, 0.7);
+        cyl('refinery', StructMaterial.Soot, x + 24, g + h - 3 + 45, z + 54, 6, 45, 0.7);
+      } else if (kind < 0.26) {
         // Tank farm: 2 x 2 tanks.
         const big = r() < 0.5;
         for (const [ox, oz] of [[-40, -40], [40, -40], [-40, 40], [40, 40]]) {
@@ -300,6 +309,11 @@ function refinery(cx: number, cz: number): void {
   // The flare tower: tallest thing on the playa.
   part('refinery', StructMaterial.Concrete, cx, cz, 0, 0, g - 3, -N * BLOCK - 240, 120, 45, 120);
   cyl('refinery', StructMaterial.Steel, cx, g + 42 + 255, cz - N * BLOCK - 240, 12, 255, 0.5);
+  // Three more flares around the rim, so the plant has a skyline from every side.
+  for (const [ox, oz, h] of [[N * BLOCK + 240, 0, 420], [-N * BLOCK - 240, 240, 600], [240, N * BLOCK + 240, 480]] as const) {
+    part('refinery', StructMaterial.Concrete, cx, cz, 0, ox, g - 3, oz, 120, 45, 120);
+    cyl('refinery', StructMaterial.Steel, cx + ox, g + 42 + h / 2, cz + oz, 12, h / 2, 0.5);
+  }
   sites.push({ family: 'refinery', name: 'REFINERY', x: cx, y: g, z: cz, radius: (N + 1) * BLOCK + 240 });
 }
 
