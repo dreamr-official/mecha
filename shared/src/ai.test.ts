@@ -81,8 +81,22 @@ describe('ai', () => {
   it('avoids terrain when started low and pointed at a ridge', () => {
     for (let k = 0; k < 8; k++) {
       const h = (k / 8) * Math.PI * 2;
-      const x = Math.sin(h * 3) * 4000, z = Math.cos(h * 5) * 4000;
-      const f = createFlightState([x, heightAt(x, z) + 120, z], h, 260);
+      let x = Math.sin(h * 3) * 4000, z = Math.cos(h * 5) * 4000;
+      let f = createFlightState([x, heightAt(x, z) + 120, z], h, 260);
+      // One start (k = 7) sits 150 m from a 300 m step and is in it 0.45 s later whatever the controls
+      // do: such a start is backed off along its heading until the first 2 s of level flight are open.
+      const walled = (): boolean => {
+        for (let t = 0.25; t <= 2; t += 0.25) if (heightAt(x + f.vel[0] * t, z + f.vel[2] * t) > f.pos[1]) return true;
+        return false;
+      };
+      let moved = 0;
+      while (walled()) {
+        x -= (f.vel[0] / 260) * 200;
+        z -= (f.vel[2] / 260) * 200;
+        f = createFlightState([x, heightAt(x, z) + 120, z], h, 260);
+        moved++;
+      }
+      expect(moved > 0).toBe(k === 7);
       const sim = new CombatSim({ seed: k });
       sim.add({ id: 'solo', aircraft: IDS[k % 4]!, flight: f, input: neutralInput() });
       const b = createAiBrain({ seed: k });
