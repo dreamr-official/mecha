@@ -33,6 +33,9 @@ export class AudioSystem implements System {
   private master!: GainNode;
   private analyser!: AnalyserNode;
   private bus!: { engine: GainNode; fx: GainNode; music: GainNode; ui: GainNode };
+  private send!: { engine: GainNode; fx: GainNode; music: GainNode; ui: GainNode };
+  private shEngine!: Shared;
+  private shUi!: Shared;
   /** Low-pass over engine and effects: closes under sustained high g. */
   private strain!: BiquadFilterNode;
   private engine!: EngineVoice;
@@ -117,17 +120,21 @@ export class AudioSystem implements System {
 
     const convolver = ac.createConvolver();
     convolver.buffer = reverbImpulse(ac);
-    const reverbIn = gain(ac, 1);
-    chain(reverbIn, convolver, gain(ac, 0.5), this.master);
+    chain(convolver, gain(ac, 0.5), this.master);
+    // One reverb, one send per category, so a category's volume also governs its tail.
+    this.send = { engine: gain(ac, 1), fx: gain(ac, 1), music: gain(ac, 1), ui: gain(ac, 1) };
+    for (const g of Object.values(this.send)) g.connect(convolver);
 
     const sh: Shared = {
       ac,
       white: noiseBuffer(ac, 'white', 3, 11),
       pink: noiseBuffer(ac, 'pink', 5, 23),
       brown: noiseBuffer(ac, 'brown', 6, 37),
-      reverb: reverbIn,
+      reverb: this.send.fx,
     };
     this.sh = sh;
+    this.shEngine = { ...sh, reverb: this.send.engine };
+    this.shUi = { ...sh, reverb: this.send.ui };
 
     this.strain = filter(ac, 'lowpass', 20000, 0.5);
     this.strain.connect(this.master);
@@ -138,10 +145,10 @@ export class AudioSystem implements System {
     this.bus.ui.connect(this.master);
 
     // Player engine. Wind bypasses the canyon echo; the engine feeds it.
-    this.engine = new EngineVoice(sh, this.bus.engine);
+    this.engine = new EngineVoice(this.shEngine, this.bus.engine);
     this.engine.out.connect(this.bus.engine);
     this.engineReverb = gain(ac, 0);
-    chain(this.engine.out, this.engineReverb, reverbIn);
+    chain(this.engine.out, this.engineReverb, this.send.engine);
     // Ground and canyon-wall reflection: one filtered slap whose delay follows height above terrain.
     const delay = ac.createDelay(1.2);
     delay.delayTime.value = 0.3;
@@ -154,7 +161,7 @@ export class AudioSystem implements System {
     // Hangar room tone: mains hum and air handling, mostly reverb.
     this.hangar = gain(ac, 0);
     this.hangar.connect(this.bus.fx);
-    chain(this.hangar, gain(ac, 0.8), reverbIn);
+    chain(this.hangar, gain(ac, 0.8), this.send.fx);
     for (const [f, l] of [[50, 0.05], [100.4, 0.022], [149.7, 0.008]]) {
       const o = ac.createOscillator();
       o.frequency.value = f;
@@ -171,7 +178,7 @@ export class AudioSystem implements System {
     chain(loop(ac, sh.white, 0.0008), filter(ac, 'lowpass', 6), gain(ac, 2.5)).connect(gust.gain);
     chain(loop(ac, sh.pink, 0.6), filter(ac, 'bandpass', 420, 0.5), gust, gain(ac, 0.3), this.desert);
 
-    this.music = new Music(sh, this.bus.music);
+    this.music = new Music({ ...sh, reverb: this.send.music }, this.bus.music);
 
     // Recorded layers join the synthesised beds when (and if) they load.
     this.samples = new SampleBank(ac);
@@ -196,10 +203,11 @@ export class AudioSystem implements System {
     const now = sh.ac.currentTime;
     const a = s.audio;
     glide(this.master.gain, a.master * a.master * 1.1, now, 0.05);
-    glide(this.bus.engine.gain, a.engine * a.engine * 1.15, now, 0.05);
-    glide(this.bus.fx.gain, a.effects * a.effects, now, 0.05);
-    glide(this.bus.music.gain, a.music * a.music * 2.2, now, 0.05);
-    glide(this.bus.ui.gain, a.interface * a.interface * 1.4, now, 0.05);
+    const levels = { engine: a.engine * a.engine * 1.15, fx: a.effects * a.effects, music: a.music * a.music * 2.2, ui: a.interface * a.interface * 1.4 };
+    for (const k of ['engine', 'fx', 'music', 'ui'] as const) {
+      glide(this.bus[k].gain, levels[k], now, 0.05);
+      glide(this.send[k].gain, levels[k], now, 0.05);
+    }
     for (const r of this.remotes.values()) r.setModel(a.spatial);
   }
 
@@ -221,7 +229,7 @@ export class AudioSystem implements System {
   private onCue(cue: UiCue) {
     const sh = this.sh;
     if (!sh || sh.ac.state !== 'running') return;
-    shots.uiCue(sh, this.bus.ui, sh.ac.currentTime + 0.005, cue);
+    shots.uiCue(this.shUi, this.bus.ui, sh.ac.currentTime + 0.005, cue);
     if (cue === 'power') this.launch = { stage: 1, t: 0 };
     else if (cue === 'ignite') this.launch = { stage: 2, t: 0 };
     else if (cue === 'catapult') this.launch = { stage: 3, t: 0 };
@@ -283,7 +291,7 @@ export class AudioSystem implements System {
         if (own) {
           shots.hullHit(sh, this.bus.fx, t);
           this.samples.play('impact', this.bus.fx, t, 0.7, 0.9 + Math.random() * 0.2);
-        } else if (e.by === me) shots.hitConfirm(sh, this.bus.ui, t);
+        } else if (e.by === me) shots.hitConfirm(this.shUi, this.bus.ui, t);
         break;
       case 'destroyed':
       case 'explosion': {
@@ -348,7 +356,7 @@ export class AudioSystem implements System {
       d.running = 1;
 
       // Afterburner light-off on the rising edge.
-      if (f.boost > 0.12 && this.lastBoost <= 0.12 && this.flightT > 1) shots.ignition(sh, this.bus.engine, now);
+      if (f.boost > 0.12 && this.lastBoost <= 0.12 && this.flightT > 1) shots.ignition(this.shEngine, this.bus.engine, now);
       this.lastBoost = f.boost;
       const supersonic = d.mach >= 1;
       if (supersonic !== this.wasSupersonic && this.flightT > 2) {
@@ -424,7 +432,6 @@ export class AudioSystem implements System {
   }
 
   private updateWarnings(p: AircraftEntity, stalling: boolean, now: number) {
-    const sh = this.sh!;
     const c = combatOf(p);
     const f = p.flight;
     const lock = c?.lock ?? 0;
@@ -438,9 +445,9 @@ export class AudioSystem implements System {
       this.warn.kind = kind;
       this.warn.next = now;
     }
-    if (kind && now >= this.warn.next) this.warn.next = now + shots.warning(sh, this.bus.ui, now + 0.01, kind, lock);
+    if (kind && now >= this.warn.next) this.warn.next = now + shots.warning(this.shUi, this.bus.ui, now + 0.01, kind, lock);
     const locked = lock >= 1;
-    if (locked && !this.hadLock) shots.warning(sh, this.bus.ui, now + 0.01, 'lock');
+    if (locked && !this.hadLock) shots.warning(this.shUi, this.bus.ui, now + 0.01, 'lock');
     this.hadLock = locked;
   }
 
