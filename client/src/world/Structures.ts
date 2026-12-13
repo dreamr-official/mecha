@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GRID_SIZE, GRID_SPACING, STRUCTURES, STRUCTURE_SITES, SUN_DIR, heightAt, StructMaterial, structureAt, type StructPrim } from '@mach/shared';
 import { ATMOSPHERE_GLSL, OUTPUT_GLSL, atmosphereUniforms, registerSurfaceMaterial } from './atmosphere';
 import { loadTextureArrays, type TextureArrays } from './Terrain';
+import { sunShadow } from './terrainData';
 
 export const STRUCTURE_LAYERS = ['concrete_wall_008', 'metal_plate_02', 'rusty_metal_04'] as const;
 export const loadStructureTextures = (anisotropy: number) => loadTextureArrays(STRUCTURE_LAYERS, anisotropy);
@@ -63,6 +64,7 @@ const VERT = /* glsl */ `
 attribute vec4 aCentre;  // xyz, yaw
 attribute vec4 aSize;    // half extents, taper
 attribute vec2 aMaterial; // material id, per-primitive seed
+uniform float uPixelAngle; // radians per pixel
 varying vec3 vWorld;
 varying vec3 vLocal;
 varying vec3 vNormal;
@@ -72,7 +74,10 @@ varying vec2 vMaterial;
 void main() {
   float f = position.y * 0.5 + 0.5;
   float scale = 1.0 + (aSize.w - 1.0) * f;
-  vec3 local = vec3(position.x * aSize.x * scale, position.y * aSize.y, position.z * aSize.z * scale);
+  // Members thinner than a pixel are widened to one, so masts and pipes hold as lines instead of breaking into dashes.
+  float px = distance(aCentre.xyz, cameraPosition) * uPixelAngle;
+  vec3 wide = clamp(0.75 * px / aSize.xyz, 1.0, 12.0);
+  vec3 local = vec3(position.x * aSize.x * scale, position.y * aSize.y, position.z * aSize.z * scale) * wide;
   float c = cos(aCentre.w);
   float s = sin(aCentre.w);
   vec3 n = normal;
@@ -141,7 +146,8 @@ void main() {
   else if (mat == 1) { base = vec3(0.33, 0.265, 0.175); rough = 0.9; }
   else if (mat == 2) { base = vec3(0.16, 0.145, 0.125); rough = 0.55; layer = 1.0; }
   else if (mat == 3) { base = vec3(0.255, 0.07, 0.025); rough = 0.85; layer = 2.0; }
-  else if (mat == 4) { base = vec3(0.075, 0.064, 0.056); rough = 0.42; panelDepth = 0.35; }
+  else if (mat == 4) { base = vec3(0.105, 0.088, 0.074); rough = 0.82; panelDepth = 0.0; }
+  else if (mat == 8) { base = vec3(0.47, 0.34, 0.25); rough = 0.95; panelDepth = 0.0; }
   else if (mat == 5) { base = vec3(0.02, 0.0155, 0.013); rough = 0.9; layer = 1.0; }
   else if (mat == 6) { base = vec3(0.50, 0.41, 0.31); rough = 0.97; layer = 0.0; panelDepth = 0.0; }
   else { base = vec3(0.0); panelDepth = 0.0; }
@@ -189,6 +195,42 @@ void main() {
     recess = max(recess, open * 0.6);
   }
   albedo *= 1.0 - 0.55 * seam - 0.2 * sub;
+  // Ancient stone: thick beds of differing colour, worn by sand; one great niche carved in each tall face, a seam of light inlaid down it.
+  float glow = 0.0;
+  if (mat == 4 || mat == 8) {
+    float bed = texture2D(uNoiseTex, vec2(0.37, vWorld.y / (mat == 8 ? 700.0 : 2600.0) + (mat == 8 ? 0.0 : seed))).r;
+    float fine = texture2D(uNoiseTex, vec2(uv.x / 4000.0, vWorld.y / 260.0)).g;
+    albedo *= 0.62 + 0.5 * bed + 0.34 * fine;
+    float worn = texture2D(uNoiseTex, uv / 170.0 + seed).b;
+    float pit = texture2D(uNoiseTex, uv / 23.0 + seed * 2.0).r;
+    albedo = mix(albedo, albedo * 1.5 + 0.012, smoothstep(0.5, 0.8, worn) * 0.7);
+    albedo *= 1.0 - 0.45 * smoothstep(0.62, 0.8, pit) * nearW;
+    if (mat == 8) albedo = mix(albedo, albedo * vec3(0.55, 0.36, 0.27), smoothstep(0.45, 0.7, bed) * 0.6);
+  }
+  if (mat == 4 && !topFace && vSize.y > 100.0) {
+    float across = abs(vFace.x) > 0.5 ? vLocal.z : vLocal.x;
+    float halfW = (abs(vFace.x) > 0.5 ? vSize.z : vSize.x) * (1.0 + (vSize.w - 1.0) * (vLocal.y / vSize.y * 0.5 + 0.5));
+    float upF = vLocal.y / vSize.y * 0.5 + 0.5;
+    if (halfW > 30.0) {
+      float fwu = max(fwidth(across), fwidth(vLocal.y));
+      float a = abs(across) / halfW;
+      float lo = 0.14 + 0.1 * hash21(vec2(seed * 31.0, 3.0));
+      float hi = 0.62 + 0.22 * hash21(vec2(seed * 17.0, 5.0));
+      float inX = 1.0 - smoothstep(0.36, 0.36 + fwu / halfW, a);
+      float inY = smoothstep(lo, lo + fwu / (2.0 * vSize.y), upF) * (1.0 - smoothstep(hi, hi + fwu / (2.0 * vSize.y), upF));
+      float niche = inX * inY;
+      // Stepped reveal: a second, deeper panel inside the first.
+      float inner = (1.0 - smoothstep(0.2, 0.2 + fwu / halfW, a)) * smoothstep(lo + 0.04, lo + 0.045, upF) * (1.0 - smoothstep(hi - 0.05, hi - 0.045, upF));
+      albedo *= 1.0 - 0.38 * niche - 0.3 * inner;
+      recess = max(recess, 0.5 * niche + 0.4 * inner);
+      // The head of the niche is in shade, as a deep cut would be.
+      albedo *= 1.0 - 0.5 * niche * smoothstep(hi - 0.1, hi, upF);
+      float w = max(1.6, 0.9 * fwu);
+      glow = (1.0 - smoothstep(w * 0.5, w, abs(across))) * min(1.0, 1.6 / w) * smoothstep(lo + 0.06, lo + 0.08, upF) * (1.0 - smoothstep(hi - 0.1, hi - 0.07, upF));
+      // The seam is broken where the stone has failed.
+      glow *= step(0.3, texture2D(uNoiseTex, vec2(seed, vLocal.y / 900.0)).g);
+    }
+  }
 
   // Weathering: rust and grime run down from seams and tops; sand piles against the base.
   float n1 = texture2D(uNoiseTex, vec2(uv.x / 37.0, uv.y / 900.0) + seed).r;
@@ -203,7 +245,7 @@ void main() {
     // Drifted sand: wind ripples, no grime.
     albedo = base * mix(vec3(1.0), texB, 0.5) * (0.9 + 0.2 * n2);
     nt = vec2(sin(uv.x * 2.1 + n2 * 9.0), 0.0) * 0.25 * nearW;
-  } else if (mat != 4) {
+  } else if (mat != 4 && mat != 7) {
     float ground = shadowCeilingGround(vWorld.xz);
     float above = vWorld.y - ground;
     float sandUp = 1.0 - smoothstep(4.0, 26.0 + 30.0 * n2, above);
@@ -234,6 +276,7 @@ void main() {
   float shadow = smoothstep(-10.0, 10.0, vWorld.y - shadowCeiling(vWorld.xz));
   shadow = mix(shadow, 1.0, step(INNER_HALF, max(abs(vWorld.x), abs(vWorld.z))));
   shadow *= smoothstep(-0.05, 0.05, dot(N, uSunDir));
+  shadow *= structureShadow(vWorld, N);
   float up = 0.5 + 0.5 * n.y;
   // Occlusion: undersides, recesses, seams, and the first metres above the ground.
   float ao = mix(1.0, arm.r, nearW) * (1.0 - 0.6 * recess) * (1.0 - 0.3 * seam);
@@ -254,7 +297,7 @@ void main() {
   color += uSunColor * shadow * max(nl, 0.0) * fres * a2 / (PI * d * d) * 0.25;
   vec3 R = reflect(-V, n);
   float fr = f0 + (1.0 - f0) * pow(1.0 - max(dot(n, V), 0.0), 5.0);
-  color += skyRadiance(normalize(vec3(R.x, abs(R.y) + 0.02, R.z))) * fr * (1.0 - rough) * (1.0 - rough) * ao * (mat == 4 ? 0.9 : 0.6);
+  color += skyRadiance(normalize(vec3(R.x, abs(R.y) + 0.02, R.z))) * fr * (1.0 - rough) * (1.0 - rough) * ao * 0.6;
 
   // Work lights: warm lamps on the module, a row under the roof line and a row above the ground.
   if (!topFace && mat <= 2 && vSize.y > 20.0) {
@@ -274,6 +317,7 @@ void main() {
     color += lit * lamp * (core * 140.0 + pool * 4.0 * albedo);
   }
 
+  color += glow * vec3(1.0, 0.6, 0.26) * 28.0;
   // Flare flame: brightest at the lip, flickering.
   if (mat == 7) {
     float h = clamp(vLocal.y / vSize.y * 0.5 + 0.5, 0.0, 1.0);
@@ -345,10 +389,6 @@ function dress(density: number): Drawn[] {
     const lx = p.hx * 2;
     const lz = p.hz * 2;
     if (p.material === StructMaterial.Basalt) {
-      // Ledges every 90 m: the ancient structures read as courses of stone, not one extrusion.
-      for (let h = 90; h < height - 30; h += 90) {
-        add('box', StructMaterial.Basalt, 0, base + h, 0, p.hx * at(h) + DRESS_REACH, 2.2, p.hz * at(h) + DRESS_REACH, at(h + 2.2) / at(h - 2.2));
-      }
       return;
     }
     if (p.material !== StructMaterial.Ivory && p.material !== StructMaterial.Concrete) return;
@@ -468,6 +508,54 @@ function instanced(geometry: THREE.BufferGeometry, list: Drawn[]): THREE.Instanc
   return geo;
 }
 
+/** Angle one pixel subtends; set each frame from the camera and the drawing buffer. */
+export const PIXEL_ANGLE = { value: 0.0016 };
+
+/**
+ * Shadows of the structures on each other, where they stand close together (the refinery and the comb):
+ * the height of their combined shadow volume over a square of the playa, swept like the terrain's.
+ */
+function structureShadowField(): { texture: THREE.DataTexture; region: THREE.Vector3 } {
+  const N = 1024;
+  const near = STRUCTURES.filter((p) => (p.family === 'refinery' || p.family === 'comb') && p.hy * 2 >= 15);
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const p of near) {
+    const r = Math.hypot(p.hx, p.hz);
+    x0 = Math.min(x0, p.x - r); x1 = Math.max(x1, p.x + r);
+    z0 = Math.min(z0, p.z - r); z1 = Math.max(z1, p.z + r);
+  }
+  const size = Math.max(x1 - x0, z1 - z0) + 200;
+  x0 = (x0 + x1 - size) / 2;
+  z0 = (z0 + z1 - size) / 2;
+  const cell = size / N;
+  const tops = new Float32Array(N * N).fill(-1000);
+  for (const p of near) {
+    // Footprint at mid height; decks and beams with air under them are left out by the thickness test above.
+    const s = (1 + p.taper) / 2;
+    const hx = p.hx * s, hz = p.hz * s;
+    const r = Math.hypot(hx, hz);
+    const c = Math.cos(p.yaw), sn = Math.sin(p.yaw);
+    const top = p.y + p.hy;
+    const i0 = Math.max(0, Math.floor((p.x - r - x0) / cell)), i1 = Math.min(N - 1, Math.ceil((p.x + r - x0) / cell));
+    const j0 = Math.max(0, Math.floor((p.z - r - z0) / cell)), j1 = Math.min(N - 1, Math.ceil((p.z + r - z0) / cell));
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const dx = x0 + (i + 0.5) * cell - p.x, dz = z0 + (j + 0.5) * cell - p.z;
+        const lx = c * dx - sn * dz, lz = sn * dx + c * dz;
+        const inside = p.kind === 'cyl' ? lx * lx + lz * lz <= hx * hx : Math.abs(lx) <= hx && Math.abs(lz) <= hz;
+        if (inside && top > tops[j * N + i]) tops[j * N + i] = top;
+      }
+    }
+  }
+  const field = sunShadow(tops, N, cell);
+  const data = new Uint16Array(N * N);
+  for (let k = 0; k < data.length; k++) data[k] = THREE.DataUtils.toHalfFloat(field[k]);
+  const texture = new THREE.DataTexture(data, N, N, THREE.RedFormat, THREE.HalfFloatType);
+  texture.magFilter = texture.minFilter = THREE.LinearFilter;
+  texture.needsUpdate = true;
+  return { texture, region: new THREE.Vector3(x0, z0, 1 / size) };
+}
+
 /** Draws every shared collision primitive and its dressing: two instanced draw calls for the whole world. */
 export class Structures {
   readonly group = new THREE.Group();
@@ -476,9 +564,12 @@ export class Structures {
   /** Primitives drawn, including dressing. */
   count = 0;
   private meshes: THREE.Mesh[] = [];
+  private shadowTex: THREE.Texture;
 
   constructor(tex: TextureArrays, groundTex: THREE.Texture, private density: number) {
     const all = this.list();
+    const shadowField = structureShadowField();
+    this.shadowTex = shadowField.texture;
     const make = (cylinder: boolean) => {
       const list = all.filter(({ p }) => (p.kind === 'cyl') === cylinder);
       const base = cylinder ? new THREE.CylinderGeometry(1, 1, 2, 40, 1) : new THREE.BoxGeometry(2, 2, 2);
@@ -486,11 +577,20 @@ export class Structures {
         uniforms: {
           ...atmosphereUniforms,
           uAlbedo: { value: tex.albedo }, uNormal: { value: tex.normal }, uArm: { value: tex.arm }, uMean: { value: tex.means },
-          uGroundTex: { value: groundTex },
+          uGroundTex: { value: groundTex }, uPixelAngle: PIXEL_ANGLE,
+          uStructShadow: { value: shadowField.texture }, uStructRegion: { value: shadowField.region },
         },
         defines: { CYLINDER: cylinder ? 1 : 0 },
         vertexShader: VERT,
         fragmentShader: FRAG.replace('void main() {', `uniform sampler2D uGroundTex;
+uniform sampler2D uStructShadow;
+uniform vec3 uStructRegion; // min x, min z, 1 / size
+// Sun visibility past the other structures. Sampled a little off the surface, so a building does not shade its own walls.
+float structureShadow(vec3 P, vec3 N) {
+  vec2 uv = (P.xz + N.xz * 11.0 + uSunDir.xz * 5.0 - uStructRegion.xy) * uStructRegion.z;
+  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return 1.0;
+  return smoothstep(-3.0, 5.0, P.y + 6.0 - textureLod(uStructShadow, uv, 0.0).r);
+}
 float shadowCeilingGround(vec2 xz) {
   // Terrain height from the surface texture's companion: coarse, only used to pile sand at the base.
   return textureLod(uGroundTex, (xz + INNER_HALF) / (2.0 * INNER_HALF), 0.0).r;
@@ -529,6 +629,7 @@ void main() {`),
 
   dispose(): void {
     this.materials.forEach((m) => m.dispose());
+    this.shadowTex.dispose();
     this.group.children.forEach((c) => (c as THREE.Mesh).geometry.dispose());
   }
 }

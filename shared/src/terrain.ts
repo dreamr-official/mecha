@@ -113,6 +113,15 @@ function ramp(t: number): number {
   t = clamp01(t);
   return 0.6 * t + 0.4 * t * t * (3 - 2 * t);
 }
+/** Cliff profile, 0..1: a talus foot easing up into a wall that meets the rim at a hard corner. */
+function scarp(t: number): number {
+  t = clamp01(t);
+  // Two cliffs, each standing on a bench: the lower bench is the talus foot, the upper a ledge halfway up.
+  const k = t < 0.5 ? 0 : 1;
+  const f = t * 2 - k;
+  const r = f < 0.3 ? (0.1 * f) / 0.3 : 0.1 + 0.9 * Math.pow((f - 0.3) / 0.7, 0.8);
+  return (k + r) / 2;
+}
 function smin(a: number, b: number, k: number): number {
   const h = clamp01(0.5 + (0.5 * (b - a)) / k);
   return b + (a - b) * h - k * h * (1 - h);
@@ -233,7 +242,7 @@ function sideCanyons(hv: number, hp: number, s: number, t: number, floor: number
     if (d > 700) continue;
     const u = a / len;
     const bed = floor + (hp - floor) * u * Math.sqrt(u);
-    hv = smin(hv, bed + (hp - bed) * ramp((d - 34 - 70 * (1 - u)) / (130 + 230 * (1 - u))), 24);
+    hv = smin(hv, bed + (hp - bed) * scarp((d - 40 - 30 * (1 - u)) / (60 + 90 * (1 - u))), 12);
   }
   return hv;
 }
@@ -246,7 +255,7 @@ function dunes(x: number, z: number, wavelength: number, seed: number): number {
   const phase = u + warp;
   const cell = Math.floor(phase);
   const f = phase - cell;
-  const crest = 0.8;
+  const crest = 0.86;
   let p: number;
   if (f < crest) {
     const s = f / crest;
@@ -257,7 +266,7 @@ function dunes(x: number, z: number, wavelength: number, seed: number): number {
   }
   // Crests rise and die along their length so ridges branch and merge instead of running forever.
   const along = gnoise(u * 0.4 + 13.7, v * 0.55 - 9.1 + cell * 0.61, seed + 2);
-  return p * smoothstep(-0.55, 0.45, along);
+  return p * smoothstep(-0.8, 0.1, along);
 }
 
 /**
@@ -274,7 +283,9 @@ export function sampleTerrain(x: number, z: number, out: TerrainSample = scratch
   const dp = -3200 + 0.22 * x - z + 6400 * w1 + 1500 * w2 - 1500 * Math.abs(w2) + 130 * w3;
   // The plateau top steps across several strata, giving tiered tablelands instead of one flat roof.
   const hp = 800 + 330 * fbm(x / 6400 + 0.4, z / 6400 + 6.6, 2, 31) + 90 * w2 + 130 * clamp01(dp / 12000);
-  let hv = hp * ramp(dp / 900);
+  // Gullies and buttresses: every wall is pushed in and out along its length.
+  const gully = 90 * Math.abs(gnoise(x / 360 - 3.1, z / 360 + 4.7, 131)) + 34 * Math.abs(gnoise(x / 120 + 8.3, z / 120 - 1.9, 133)) - 40;
+  let hv = hp * scarp((dp + 3 * gully) / 380);
 
   if (dp > -1500) {
     // --- The Trench.
@@ -282,8 +293,8 @@ export function sampleTerrain(x: number, z: number, out: TerrainSample = scratch
     const cx = 2600 / 5200 * Math.cos(tz / 5200 + 0.6) + 1100 / 1900 * Math.cos(tz / 1900 + 2.1) + 380 / 640 * Math.cos(tz / 640 + 0.5);
     const sTrench = x - trenchX(tz);
     const dTrench = Math.abs(sTrench) / Math.sqrt(1 + cx * cx);
-    const floorT = 230 + 120 * gnoise(z / 2300, 7.7, 41);
-    hv = smin(hv, 26 + hp * ramp((dTrench - floorT) / (520 + 340 * w2)), 30);
+    const floorT = 100 + 40 * gnoise(z / 2300, 7.7, 41);
+    hv = smin(hv, 26 + hp * scarp((dTrench - floorT + gully) / (170 + 90 * w2)), 12);
     hv = sideCanyons(hv, hp, sTrench, z + 300 * w2, 26, 201);
 
     // --- The Cut.
@@ -291,8 +302,8 @@ export function sampleTerrain(x: number, z: number, out: TerrainSample = scratch
     const cz = 2300 / 4300 * Math.cos(tx / 4300 + 1.0) + 900 / 1500 * Math.cos(tx / 1500 + 0.3);
     const sCut = z - cutZ(tx);
     const dCut = Math.abs(sCut) / Math.sqrt(1 + cz * cz);
-    const floorC = 150 + 70 * gnoise(x / 1900, 3.1, 43);
-    hv = smin(hv, 60 + hp * ramp((dCut - floorC) / (430 + 260 * w2)), 30);
+    const floorC = 64 + 22 * gnoise(x / 1900, 3.1, 43);
+    hv = smin(hv, 60 + hp * scarp((dCut - floorC + gully) / (130 + 60 * w2)), 12);
     hv = sideCanyons(hv, hp, sCut, x - 300 * w2, 60, 251);
 
     // --- The Labyrinth: a district of parallel fins and slots along a jointed noise field.
@@ -307,7 +318,7 @@ export function sampleTerrain(x: number, z: number, out: TerrainSample = scratch
       const g = Math.sqrt((ndx / 760) * (ndx / 760) + (ndz / 2700) * (ndz / 2700));
       const dSlot = Math.abs(n) / Math.max(g, 1e-5);
       const depth = lab * (330 + 200 * gnoise(x / 3100 - 2.2, z / 3100 + 8.4, 61));
-      hv = smin(hv, hp - depth * (1 - ramp((dSlot - 46) / 120)), 20);
+      hv = smin(hv, hp - depth * (1 - scarp((dSlot - 44) / 70)), 12);
     }
   }
 
@@ -345,7 +356,7 @@ export function sampleTerrain(x: number, z: number, out: TerrainSample = scratch
         const d = r - Math.sqrt(ax * ax + az * az) + r * edge;
         if (d < -200) continue;
         const hm = hp * (r > 520 ? 0.84 + 0.16 * h3 : 0.45 + 0.5 * h3);
-        hv = smax(hv, hm * ramp((d + 190) / (210 + 0.12 * r)), 24);
+        hv = smax(hv, hm * scarp((d + 150 + gully) / (130 + 0.08 * r)), 12);
       }
     }
   }
@@ -358,13 +369,13 @@ export function sampleTerrain(x: number, z: number, out: TerrainSample = scratch
   const playaMask = 1 - smoothstep(playa.radius - 900, playa.radius, pr);
   const erg = smoothstep(-0.25, 0.25, gnoise(x / 11000 - 4.4, z / 11000 + 1.9, 83) + 0.55 * clamp01(-dp / 9000) - 0.15);
   const shelter = 1 - smoothstep(10, 150, hv);
-  const duneAmount = erg * (1 - playaMask) * (0.12 + 0.88 * shelter) * (dp > 0 ? 0.25 : 1);
+  const duneAmount = (0.7 + 0.3 * erg) * (1 - playaMask) * (0.12 + 0.88 * shelter) * (dp > 0 ? 0.25 : 1);
   let low = 26 * gnoise(x / 8000 + 2.2, z / 8000 - 6.1, 87);
   if (duneAmount > 0.002) {
-    const mega = dunes(x, z, 2500, 91);
-    const mid = dunes(x + 310 * w2, z, 520, 95);
+    const mega = dunes(x, z, 1700, 91);
+    const mid = dunes(x + 310 * w2, z, 430, 95);
     const star = dunes(z * 0.8 - x * 0.2, x * 0.9 + z * 0.3, 3700, 97);
-    low += duneAmount * (92 * mega + 70 * star * star + (14 + 20 * mega) * mid);
+    low += duneAmount * (74 * mega + 38 * star * star + (30 + 34 * mega) * mid + 9 * dunes(x - 190 * w2, z + 70, 140, 99));
   }
   low = low * (1 - playaMask) + -14 * playaMask;
 

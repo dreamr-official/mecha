@@ -76,7 +76,7 @@ describe('structures', () => {
   });
 
   it('respects taper: a point beside the top of a monolith misses, beside the base hits', () => {
-    const i = STRUCTURES.findIndex((p) => p.family === 'monolith');
+    const i = STRUCTURES.findIndex((p) => p.family === 'monolith' && p.taper < 0.7);
     const p = STRUCTURES[i];
     const c = Math.cos(p.yaw);
     const s = Math.sin(p.yaw);
@@ -85,6 +85,18 @@ describe('structures', () => {
     const z = p.z - s * off;
     expect(structureAt(x, p.y - p.hy * 0.9, z)).toBe(i);
     expect(structureAt(x, p.y + p.hy * 0.9, z)).toBe(-1);
+  });
+
+  it('leaves a slot at least 60 m wide through every monolith', () => {
+    const sites = STRUCTURE_SITES.filter((q) => q.family === 'monolith');
+    expect(sites.length).toBeGreaterThan(3);
+    for (const site of sites) {
+      const g = sampleTerrain(site.x, site.z);
+      const height = site.y - g;
+      // The aircraft test radius is 3 m; a 30 m sphere on the axis leaves 60 m clear.
+      for (const f of [0.15, 0.3, 0.42]) expect(structureAt(site.x, g + height * f, site.z, 30)).toBe(-1);
+      expect(structureAt(site.x, g + height * 0.54, site.z)).toBeGreaterThanOrEqual(0);
+    }
   });
 
   it('finds flared tops from every grid cell they reach', () => {

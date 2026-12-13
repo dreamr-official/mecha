@@ -456,7 +456,7 @@ export class PostFX implements System {
     const effects: Effect[] = [new ExposureEffect()];
     if (s.bloom) effects.push(new BloomEffect({ mipmapBlur: true, luminanceThreshold: 1.0 / EXPOSURE, luminanceSmoothing: 0.25 / EXPOSURE, intensity: 0.4 * EXPOSURE, radius: 0.72, levels: 7 }));
     effects.push(new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC }));
-    if (s.msaa === 0) effects.push(new SMAAEffect({ preset: s.tier === 'low' ? SMAAPreset.LOW : SMAAPreset.MEDIUM }));
+    if (s.msaa === 0) effects.push(new SMAAEffect({ preset: s.tier === 'high' ? SMAAPreset.HIGH : SMAAPreset.MEDIUM }));
     this.composer.addPass(new EffectPass(camera, ...effects));
     this.composer.addPass(new EffectPass(camera, this.finish));
     // Depth-reading effects look at the opaque scene's own depth; the composer's copy is never filled.
