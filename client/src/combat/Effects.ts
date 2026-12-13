@@ -218,6 +218,8 @@ export class CombatEffects implements System {
         if (ent) ent.hp = e.hp;
         break;
       case 'missile':
+        // A missile snapshot can get here before the launch event.
+        if (this.missiles.some((x) => x.mid === e.mid)) break;
         this.missiles.push({ mid: e.mid, owner: e.id, target: e.target ?? '', pos: [...e.pos], vel: [...e.vel], age: 0, spec: LOADOUT[ent?.aircraft ?? 'phantom'].missile, carry: 0 });
         break;
       case 'decoyed': {
@@ -346,6 +348,11 @@ export class CombatEffects implements System {
         // The snapshot is one send interval old on average by the time it is replaced.
         for (let k = 0; k < 3; k++) m.pos[k] += (s.pos[k]! + s.vel[k]! / SNAPSHOT_RATE - m.pos[k]!) * 0.35;
         m.vel = [...s.vel];
+      }
+      // Gone from the server's list (the end event was missed): drop the local copy.
+      for (let i = this.missiles.length - 1; i >= 0; i--) {
+        const m = this.missiles[i]!;
+        if (m.age > 0.3 && !served.some((s) => s.mid === m.mid)) this.missiles.splice(i, 1);
       }
     }
     for (const m of this.missiles) {
