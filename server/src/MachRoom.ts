@@ -84,7 +84,7 @@ export class MachRoom extends Room {
     const pilots = [...this.world.pilots.values()];
     const r = (v: number) => Math.round(v * 1000) / 1000;
     return {
-      code: this.code, humans: pilots.filter((p) => !p.ai).length, bots: pilots.filter((p) => p.ai).length,
+      humans: pilots.filter((p) => !p.ai).length, bots: pilots.filter((p) => p.ai).length,
       tickMs: r(this.lastLoad.tickMs), maxTickMs: r(this.lastLoad.maxTickMs), ticksPerSecond: r(this.lastLoad.ticksPerSecond), skippedTicks: this.lastLoad.skippedTicks,
     };
   }
