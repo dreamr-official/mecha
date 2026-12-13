@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  AIRCRAFT, CombatSim, WORLD_SIZE, createAiBrain, createFlightState, dist, heightAt, neutralInput, steerToward, stepFlight, thinkAiInSim, v3,
+  AIRCRAFT, CombatSim, STRUCTURES, WORLD_SIZE, hitsWorld, structureAt, createAiBrain, createFlightState, dist, heightAt, neutralInput, steerToward, stepFlight, thinkAiInSim, v3,
   type AiBrain, type AircraftId, type GameEvent,
 } from './index';
 
@@ -69,6 +69,38 @@ describe('ai', () => {
       expect(minAgl).toBeGreaterThan(15);
       expect(b.mode).toBe('patrol');
     }
+  });
+
+  it('flies around megastructures when aimed straight at their members', () => {
+    let runs = 0, crashes = 0;
+    const stride = Math.max(1, Math.floor(STRUCTURES.length / 150));
+    for (let n = 0; n < STRUCTURES.length; n += stride) {
+      const prim = STRUCTURES[n]!;
+      for (let k = 0; k < 2; k++) {
+        const a = n * 0.7 + k * 1.9;
+        const d = 2500;
+        const x = prim.x + Math.sin(a) * d, z = prim.z + Math.cos(a) * d;
+        // Level run at the member's height; skip legs the ground or another member already blocks.
+        let ground = heightAt(x, z);
+        for (let r = 0; r <= d; r += 100) ground = Math.max(ground, heightAt(prim.x + Math.sin(a) * r, prim.z + Math.cos(a) * r));
+        const y = prim.y;
+        if (y < ground + 80 || structureAt(x, y, z, 400) >= 0) continue;
+        const aircraft = IDS[runs % 4]!;
+        const f = createFlightState([x, y, z], a + Math.PI, AIRCRAFT[aircraft].cruiseSpeed);
+        const brain = createAiBrain({ seed: 5 + runs, skill: 0.6 });
+        brain.waypoint = [prim.x - Math.sin(a) * d, y, prim.z - Math.cos(a) * d];
+        const sim = new CombatSim({ seed: runs });
+        sim.add({ id: 'solo', aircraft, flight: f, input: neutralInput() });
+        runs++;
+        for (let t = 0; t < 40 * 60; t++) {
+          stepFlight(f, thinkAiInSim(brain, sim, 'solo', DT), AIRCRAFT[aircraft], DT);
+          sim.step(DT);
+          if (hitsWorld(f.pos[0], f.pos[1], f.pos[2])) { crashes++; break; }
+        }
+      }
+    }
+    expect(runs).toBeGreaterThan(40);
+    expect(crashes).toBe(0);
   });
 
   it('holds formation on a manoeuvring leader', () => {

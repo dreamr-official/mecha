@@ -6,6 +6,7 @@ import { AIRCRAFT, type AircraftId, type AircraftSpec } from './aircraft';
 import { LOADOUT, angleOff, dist, leadPoint, norm, rand, sub, type CombatSim, type LockState } from './combat';
 import { GRAVITY, NEUTRAL_THROTTLE, neutralInput, steerToward, type FlightState, type PilotInput, type Steering } from './flight';
 import { clamp, damp, v3, type Vec3 } from './math';
+import { structureAt } from './structures';
 import { CEILING, WORLD_SIZE, heightAt } from './terrain';
 
 export interface AiContact {
@@ -144,6 +145,47 @@ function terrainDanger(f: FlightState, spec: AircraftSpec): { urgency: number; s
   const hl = heightAt(ax - right[0] * off, az - right[2] * off);
   const hr = heightAt(ax + right[0] * off, az + right[2] * off);
   return { urgency, side: clamp((hl - hr) / 300, -1, 1) };
+}
+
+/** Clearance kept from megastructure members, in metres. */
+const STRUCT_MARGIN = 60;
+
+/**
+ * Megastructures are walls, towers and decks, so climbing is not always the way out. Sweeps the
+ * flight path a few seconds ahead; when it is blocked, tries headings fanned out to the sides,
+ * above and below, and returns the nearest one that stays clear with how urgently to take it.
+ */
+function structureDanger(f: FlightState): { urgency: number; escape: Vec3 } | null {
+  const speed = Math.max(v3.len(f.vel), 60);
+  const dir = v3.scale(f.vel, 1 / speed);
+  const reach = speed * 4.5;
+  const blockedAt = (d: Vec3): number => {
+    for (let s = 60; s <= reach; s += 60) {
+      if (structureAt(f.pos[0] + d[0] * s, f.pos[1] + d[1] * s, f.pos[2] + d[2] * s, STRUCT_MARGIN) >= 0) return s;
+    }
+    return Infinity;
+  };
+  const hit = blockedAt(dir);
+  if (hit === Infinity) return null;
+  const flat = norm([dir[0], 0, dir[2]]);
+  const right: Vec3 = [-flat[2], 0, flat[0]];
+  let best: Vec3 | null = null;
+  let bestClear = hit;
+  // Smallest turn first, so the nearest open heading wins; a wider one must be clear for longer.
+  for (const a of [0.35, 0.7, 1.05, 1.4]) {
+    for (const [side, up] of [[1, 0], [-1, 0], [0, 1], [0.7, 0.7], [-0.7, 0.7], [0, -1]] as const) {
+      const d = norm(v3.add(v3.add(v3.scale(dir, Math.cos(a)), right, Math.sin(a) * side), UP, Math.sin(a) * up));
+      // Never trade a wall for the ground.
+      if (up < 0 && f.pos[1] + d[1] * reach * 0.5 < heightAt(f.pos[0] + d[0] * reach * 0.5, f.pos[2] + d[2] * reach * 0.5) + FLOOR * 2) continue;
+      const clear = blockedAt(d);
+      if (clear === Infinity) return { urgency: clamp(1.6 - hit / reach, 0.3, 1.5), escape: d };
+      if (clear > bestClear) {
+        bestClear = clear;
+        best = d;
+      }
+    }
+  }
+  return { urgency: clamp(1.6 - hit / reach, 0.3, 1.5), escape: best ?? norm(v3.add(v3.scale(dir, -0.2), UP, 1)) };
 }
 
 function pickWaypoint(b: AiBrain): void {
@@ -353,6 +395,18 @@ export function thinkAi(b: AiBrain, self: AiContact, view: AiView, dt: number): 
       steer.gain = 1;
       fire = false;
       wantSpeed = diving > 0.2 ? spec.cornerSpeed * 1.3 : Math.max(wantSpeed, spec.cruiseSpeed);
+    }
+  }
+  const wall = structureDanger(f);
+  if (wall) {
+    const w = clamp(wall.urgency * 1.4, 0, 1);
+    steer.dir = norm(v3.add(v3.scale(steer.dir, 1 - w), wall.escape, w));
+    if (w > 0.5) {
+      b.mode = 'recover';
+      steer.up = null;
+      steer.gain = 1;
+      fire = false;
+      wantSpeed = Math.min(wantSpeed, spec.cornerSpeed * 1.3);
     }
   }
   // Too slow to manoeuvre: unload and accelerate.

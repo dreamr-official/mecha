@@ -3,8 +3,10 @@ import type { AircraftId } from '@mach/shared';
 
 // Palette from docs/research/visual-board.md: graphite hulls, bone upper panels, titanium engines.
 export const PALETTE = {
-  graphite: 0x2b2a2c,
-  bone: 0xcfc6b6,
+  // Tuned in the DUST world: the board's #2B2A2C crushed to a black cut-out against pale sand and haze, so
+  // the graphite is lifted to a cool slate and the bone is paler, keeping panel detail readable in shade.
+  graphite: 0x474a50,
+  bone: 0xddd6c8,
   titanium: 0x8c8a86,
   canopy: 0x3a2a14,
   exhaustCore: 0xeaf6ff,

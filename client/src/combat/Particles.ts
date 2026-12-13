@@ -1,4 +1,12 @@
 import * as THREE from 'three';
+import { EXPOSURE } from '../fx/PostFX';
+
+/**
+ * The scene is lit in physical units and the post chain multiplies it by EXPOSURE. Effects are authored
+ * in display units, so they are scaled up to land where they were authored; emitters go further so they bloom.
+ */
+export const HDR_GAIN = 1 / EXPOSURE;
+export const GLOW_GAIN = HDR_GAIN * 1.4;
 
 /** How one particle looks and moves. All fields are read at spawn time; nothing is updated per frame on the CPU. */
 export interface ParticleStyle {
@@ -121,9 +129,10 @@ void main() {
   // Fire starts white-hot, settles to its colour, then cools to a dull ember.
   vec3 hot = mix(vec3(1.0, 0.96, 0.86) * max(max(vColor.r, vColor.g), vColor.b), vColor.rgb, smoothstep(0.0, 0.22, t));
   hot = mix(hot, vColor.rgb * vec3(0.55, 0.2, 0.08), smoothstep(0.45, 1.0, t));
-  vec3 col = mix(lit, hot, glow);
+  vec3 col = mix(lit * ${HDR_GAIN.toFixed(3)}, hot * ${GLOW_GAIN.toFixed(3)}, glow);
   float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDepth * vDepth);
-  float cover = a * (1.0 - glow);
+  // Fire puffs keep some cover so they stay orange against the pale sky; flashes and sparks are pure light.
+  float cover = a * (1.0 - glow * (shape < 0.5 ? 0.45 : 1.0));
   vec3 rgb = col * a;
   rgb = mix(rgb, uFogColor * cover, fog);
   gl_FragColor = vec4(rgb, cover);

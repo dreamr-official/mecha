@@ -1,5 +1,5 @@
 import {
-  AIRCRAFT, CombatSim, RESPAWN_DELAY, createAiBrain, createFlightState, heightAt, neutralInput, stepFlight, thinkAiInSim,
+  AIRCRAFT, CombatSim, RESPAWN_DELAY, createAiBrain, createFlightState, heightAt, hitsWorld, neutralInput, stepFlight, thinkAiInSim,
   type AiBrain, type AircraftId, type FlightState,
 } from '@mach/shared';
 import { createAircraftObject, viewOf } from '../aircraft/createAircraft';
@@ -136,7 +136,7 @@ export class OfflineCombat implements System {
       c.input = thinkAiInSim(b.brain, sim, c.id, dt);
       stepFlight(c.flight, c.input, AIRCRAFT[c.aircraft], dt);
       const [x, y, z] = c.flight.pos;
-      if (y < heightAt(x, z) + 3) sim.kill(c.id, 'ground');
+      if (hitsWorld(x, y, z)) sim.kill(c.id, 'ground');
     }
 
     this.emitting = true;

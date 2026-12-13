@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { AIRCRAFT, type AircraftId, type FlightState } from '@mach/shared';
-import { fx, style, type Particles } from '../combat/Particles';
+import { HDR_GAIN, fx, style, type Particles } from '../combat/Particles';
 import { Exhaust, HeatShimmer, type EngineMount } from './Exhaust';
 import { hullMaterial, nozzleMaterial, PALETTE, sharedMaterial, type HullUniforms } from './materials';
 
@@ -218,7 +218,7 @@ export class AircraftView {
     this.exhaust?.update(time, thrust, boost);
     this.shimmer?.update(time, thrust, boost);
     // Cold titanium at cruise; the petals only glow, warm, once reheat is lit.
-    this.nozzle.emissiveIntensity = thrust * 0.02 + boost * 0.3;
+    this.nozzle.emissiveIntensity = (thrust * 0.02 + boost * 0.3) * HDR_GAIN;
     this.hull.uDamage.value += (this.damage - this.hull.uDamage.value) * (1 - Math.exp(-6 * dt));
     this.hull.uTime.value = time;
     if (this.lights) (this.lights.material as THREE.PointsMaterial).opacity = this.hostile ? 1 : 0.55 + 0.45 * Math.sign(Math.sin(time * 5.2) + 0.9);
