@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  AIRCRAFT, TICK_RATE, createFlightState, decodeInput, decodeSnapshot, encodeInput, heightAt, neutralInput, quantizeInput, spawnState, stepFlight,
+  AIRCRAFT, MAX_BOTS, TICK_RATE, createFlightState, flightPathClear, decodeInput, decodeSnapshot, encodeInput, heightAt, neutralInput, quantizeInput, spawnState, stepFlight,
   type FlightState, type PilotInput,
 } from '@mach/shared';
 import { Reconciler } from '../../client/src/net/Reconciler';
@@ -145,6 +145,19 @@ describe('remote interpolation', () => {
 });
 
 describe('world', () => {
+  it('spawns and respawns humans and bots with a clear flight path', () => {
+    const world = new World();
+    world.addPilot('a', 'A', 'viper');
+    world.addPilot('b', 'B', 'titan');
+    world.setBots(MAX_BOTS);
+    for (const p of world.pilots.values()) expect(flightPathClear(p.flight, p.aircraft)).toBe(true);
+    for (const p of [...world.pilots.values()]) {
+      world.damage(p.id, 1e9);
+      expect(p.alive).toBe(true);
+      expect(flightPathClear(p.flight, p.aircraft)).toBe(true);
+    }
+  });
+
   it('launches a joining pilot fast and level from the slot spawn the client also computes', () => {
     const world = new World();
     const a = world.addPilot('a', 'A', 'viper')!;

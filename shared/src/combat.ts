@@ -422,6 +422,7 @@ export class CombatSim {
   remove(id: string): void {
     this.combatants.delete(id);
     this.lastPos.delete(id);
+    for (const key of this.sight.keys()) if (key.startsWith(id + '>') || key.endsWith('>' + id)) this.sight.delete(key);
     for (const m of this.missiles) if (m.target === id) m.target = '';
   }
 
@@ -578,6 +579,20 @@ export class CombatSim {
     }
   }
 
+  /** Last line-of-sight answer per seeker and target: the walk over terrain and structures is the costly part of a lock. */
+  private sight = new Map<string, { clear: boolean; tick: number }>();
+  /** Line of sight from `c` to `o`, re-tested every 6 ticks (0.1 s) rather than every tick. */
+  private sees(c: Combatant, o: Combatant): boolean {
+    const key = c.id + '>' + o.id;
+    let s = this.sight.get(key);
+    if (!s) this.sight.set(key, (s = { clear: false, tick: -Infinity }));
+    if (this.tick - s.tick >= 6 || this.tick < s.tick) {
+      s.clear = lineOfSight(c.flight.pos, o.flight.pos);
+      s.tick = this.tick;
+    }
+    return s.clear;
+  }
+
   private updateLock(c: Combatant, ms: MissileSpec, dt: number) {
     const lock = c.weapons.lock;
     const f = c.flight;
@@ -595,7 +610,7 @@ export class CombatSim {
       const cone = ms.lockCone * (held ? 1.25 : 1);
       if (cos < Math.cos(cone)) continue;
       const score = Math.acos(clamp(cos, -1, 1)) / cone + (range / ms.lockRange) * 0.35 - (held ? 0.3 : 0);
-      if (score < bestScore && lineOfSight(f.pos, o.flight.pos)) {
+      if (score < bestScore && this.sees(c, o)) {
         bestScore = score;
         best = o;
       }
