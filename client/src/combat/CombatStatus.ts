@@ -1,6 +1,7 @@
 import { LOADOUT, leadPoint, type GameEvent, type Vec3 } from '@mach/shared';
 import type { AircraftEntity, GameContext, System } from '../core/types';
 import type { CombatStatus as Status } from '../ui/combat';
+import { NetClient } from '../net';
 import { CombatEffects } from './Effects';
 
 /**
@@ -16,6 +17,8 @@ export class CombatStatus implements System {
     targetId: null, lock: 0, lockedBy: null, incoming: [],
   };
   private last = performance.now();
+  /** Simulated time since the last frame. */
+  private stepped = 0;
   private heat = 0;
   private overheated = false;
   private sinceShot = 9;
@@ -95,13 +98,19 @@ export class CombatStatus implements System {
     }
   }
 
+  fixedUpdate(_ctx: GameContext, dt: number) {
+    this.stepped += dt;
+  }
+
   update(ctx: GameContext) {
     const p = ctx.player as (AircraftEntity & { combat?: Status }) | null;
-    if (!p) return;
-    // Reloads follow the server's clock, so count real time: the frame step is capped on slow frames.
     const now = performance.now();
-    const dt = Math.min(1, (now - this.last) / 1000);
+    // Mirror whichever clock runs the weapons: the server's (real time) online, the local sim's
+    // fixed steps offline. The two part ways on slow frames, where the frame step is capped.
+    const dt = NetClient.current?.state === 'connected' ? (now - this.last) / 1000 : this.stepped;
     this.last = now;
+    this.stepped = 0;
+    if (!p) return;
     const s = this.status;
     const load = LOADOUT[p.aircraft];
 
@@ -115,17 +124,21 @@ export class CombatStatus implements System {
     s.cannon.ready = this.overheated ? Math.min(0.99, (1 - this.heat) / 0.55) : 1;
 
     if (s.missiles.ammo < s.missiles.max) {
-      if ((this.missileReload += dt) >= load.missile.reload) {
-        this.missileReload = 0;
+      this.missileReload += dt;
+      while (this.missileReload >= load.missile.reload && s.missiles.ammo < s.missiles.max) {
+        this.missileReload -= load.missile.reload;
         s.missiles.ammo++;
       }
+      if (s.missiles.ammo >= s.missiles.max) this.missileReload = 0;
       s.missiles.ready = s.missiles.ammo > 0 ? 1 : this.missileReload / load.missile.reload;
     } else s.missiles.ready = 1;
     if (s.flares.ammo < s.flares.max) {
-      if ((this.flareReload += dt) >= load.flare.reload) {
-        this.flareReload = 0;
+      this.flareReload += dt;
+      while (this.flareReload >= load.flare.reload && s.flares.ammo < s.flares.max) {
+        this.flareReload -= load.flare.reload;
         s.flares.ammo++;
       }
+      if (s.flares.ammo >= s.flares.max) this.flareReload = 0;
       s.flares.ready = s.flares.ammo > 0 ? 1 : this.flareReload / load.flare.reload;
     } else s.flares.ready = 1;
 
