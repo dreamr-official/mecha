@@ -42,10 +42,13 @@ export class DustWorld implements System {
     };
     scene.add(this.terrain.mesh);
 
-    this.structures = new Structures(structureTextures, data.heightTex);
+    this.structures = new Structures(structureTextures, data.heightTex, q.scatterDensity);
     scene.add(this.structures.group);
 
-    quality.onChange((s) => this.terrain.setOptions({ lodRange: s.terrainLodRange, detail: s.terrainDetail }));
+    quality.onChange((s) => {
+      this.terrain.setOptions({ lodRange: s.terrainLodRange, detail: s.terrainDetail });
+      this.structures.setDensity(s.scatterDensity);
+    });
   }
 
   dispose(): void {
