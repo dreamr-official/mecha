@@ -154,3 +154,8 @@
 @media (prefers-reduced-motion: reduce) {
   .rise, .title .wordmark path { transition-duration: 0.01s !important; transition-delay: 0s !important; }
 }
+
+/* ---------- Connection line ---------- */
+.link { position: absolute; top: var(--pad); left: var(--pad); opacity: 0; transition: opacity 0.6s var(--ease); color: var(--hud, #bff3ea); text-shadow: 0 0 2px #14110e, 0 1px 2px #14110e; white-space: pre; pointer-events: none; }
+.link[data-on] { opacity: 0.85; }
+.link[data-on][data-warn] { color: var(--warn, #ffb020); opacity: 1; }

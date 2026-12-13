@@ -55,6 +55,7 @@ export class Menu {
   private copyBtn!: HTMLButtonElement;
   private launchBtn!: HTMLButtonElement;
   private swapTimer = 0;
+  private link = h('div.link.label', { role: 'status' });
 
   constructor(parent: HTMLElement, private host: MenuHost) {
     this.root = parent;
@@ -71,6 +72,9 @@ export class Menu {
     this.privateCode = this.isPrivate ? normalizeRoomCode(active.room) || generateRoomCode() : generateRoomCode();
     this.index = Math.max(0, ROSTER.indexOf(this.plan.aircraft));
 
+    parent.append(this.link);
+    host.session.onChange(() => this.renderLink());
+    window.setInterval(() => this.renderLink(), 1000); // ping moves without a change event
     parent.append(this.scrim, this.buildTitle(invited), this.buildHangar(invited), this.buildLaunch(), this.buildPause(), this.buildSheet());
     onSettings(() => this.refreshers.forEach((fn) => fn()));
     this.refreshers.push(() => this.renderCraft(0));
@@ -99,6 +103,7 @@ export class Menu {
     flag(this.scrim, 'on', screen === 'title' || screen === 'hangar');
     flag(this.launchEl, 'on', screen === 'launch');
     if (screen !== 'pause' && screen !== 'title' && screen !== 'hangar') this.closeSettings();
+    this.renderLink();
   }
 
   private button(cls: string, label: string | Node, onclick: () => void, attrs: Record<string, string> = {}) {
@@ -201,6 +206,21 @@ export class Menu {
     this.refreshers.push(() => { who.textContent = `${AIRCRAFT[this.plan.aircraft].name}  /  ${this.plan.name || 'PILOT'}`; });
     this.launchEl = h('div.launch', h('div.row', who, h('div.steps', ...this.launchSteps)), this.launchTrack);
     return this.launchEl;
+  }
+
+  /** One line of connection state, shown from launch onwards. */
+  private renderLink() {
+    const st = this.host.session.status();
+    const room = this.host.session.active().room;
+    const sky = room === OPEN_ROOM ? 'Open sky' : `Flight ${st.room || room}`;
+    const text = st.state === 'connected' ? `${sky}  /  ${st.pilots.length} ${st.pilots.length === 1 ? 'pilot' : 'pilots'}  /  ${st.ping} ms`
+      : st.state === 'waking' ? 'Server waking, about a minute. Flying solo until then'
+      : st.state === 'connecting' ? `Joining ${sky.toLowerCase()}`
+      : st.state === 'reconnecting' ? 'Link lost. Reconnecting'
+      : st.error ? `${st.error}. Flying solo` : 'Flying solo';
+    this.link.textContent = text;
+    flag(this.link, 'warn', st.state !== 'connected' && st.state !== 'connecting');
+    flag(this.link, 'on', this.screen === 'launch' || this.screen === 'flight' || this.screen === 'pause');
   }
 
   /** Drives the launch readout: `step` 0 power, 1 engines, 2 catapult; `progress` 0..1. */
@@ -312,8 +332,8 @@ export class Menu {
   }
 
   private async copyInvite(labelEl: HTMLElement, restore = 'Copy invite link') {
-    const room = this.screen === 'pause' ? this.host.session.active().room : this.plan.room;
-    const url = this.host.session.inviteUrl(room);
+    // In the hangar nothing is joined yet, so the link is built from the code on screen.
+    const url = this.screen === 'pause' ? this.host.session.inviteUrl(this.host.session.active().room) : `${location.origin}${location.pathname}?room=${encodeURIComponent(this.plan.room)}`;
     let ok = false;
     try {
       await navigator.clipboard.writeText(url);

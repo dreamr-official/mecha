@@ -11,7 +11,6 @@ const params = new URLSearchParams(location.search);
 const requested = params.get('aircraft') ?? '';
 const aircraft: AircraftId = requested in AIRCRAFT ? (requested as AircraftId) : 'phantom';
 const name = params.get('name') ?? 'PILOT';
-const code = params.get('room') ?? 'open';
 
 const game = new Game(document.getElementById('view') as HTMLCanvasElement);
 // Order matters: input → simulation → network → camera → presentation.
@@ -19,7 +18,8 @@ game.add(
   new InputSystem(),
   new DustWorld(),
   new LocalFlight(aircraft, name),
-  new NetClient({ name, aircraft, code }),
+  // No room code: the menus join one at launch.
+  new NetClient({ name, aircraft }),
   new ChaseCamera(),
   new Interface(),
   new AudioSystem(),

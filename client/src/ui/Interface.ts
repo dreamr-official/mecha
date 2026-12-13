@@ -5,7 +5,8 @@ import { h } from './dom';
 import { Hangar } from './Hangar';
 import { Hud } from './hud/Hud';
 import { Menu, type MenuHost } from './Menu';
-import { UrlSession, samePlan, type FlightPlan, type SessionAdapter } from './session';
+import { NetClient } from '../net';
+import { NetSession, type FlightPlan, type SessionAdapter } from './session';
 import { getSettings, onSettings, type Settings } from './settings';
 import './base.css';
 import './menu.css';
@@ -18,7 +19,7 @@ const WHITE = '#fff4e2';
  */
 export class Interface implements System {
   private ctx!: GameContext;
-  private session: SessionAdapter = new UrlSession();
+  private session: SessionAdapter = new NetSession(NetClient);
   private hangar!: Hangar;
   private menu!: Menu;
   private hud!: Hud;
@@ -30,6 +31,7 @@ export class Interface implements System {
   private fade = { value: 1, target: 0, rate: 0.9, color: '#000' };
   private airborneAt = -1;
   private pendingLaunch = false;
+  private tabbing = false;
   private pixelRatio = 0;
 
   async init(ctx: GameContext) {
@@ -69,6 +71,7 @@ export class Interface implements System {
       this.beginLaunch(true);
     } else {
       this.menu.show('title');
+      this.session.prewarm();
     }
 
     this.installKeys();
@@ -111,20 +114,22 @@ export class Interface implements System {
     if (this.pendingLaunch || this.phase !== 'menu') return;
     this.pendingLaunch = true;
     this.cue('select');
-    if (samePlan(plan, this.session.active())) {
+    const active = this.session.active();
+    this.menu.show('launch');
+    if (plan.name === active.name && plan.aircraft === active.aircraft) {
       void this.session.commit(plan);
-      this.menu.show('launch');
       this.beginLaunch(false);
       return;
     }
-    // The running game was started with a different plan; restart into this one behind black.
-    this.menu.show('launch');
+    // The running game was started as another pilot or aircraft; restart into this one behind black.
     this.fadeTo(1, 5, '#000');
     window.setTimeout(() => void this.session.commit(plan), 260);
   }
 
   private beginLaunch(fromBlack: boolean) {
     this.hangar.startLaunch(fromBlack);
+    // Wake the server while the catapult charges.
+    this.session.prewarm();
     this.setPhase('launch');
     this.cue('power');
     if (fromBlack) {
@@ -154,7 +159,6 @@ export class Interface implements System {
     const p = ctx.player;
     if (p) {
       // Start the flight fresh, fast and level, whatever the idle aircraft did during the menus.
-      // TODO(multiplayer): replace with a server-side spawn when joining becomes part of launch.
       const spec = AIRCRAFT[p.aircraft];
       p.flight = createFlightState([0, heightAt(0, 0) + 1200, 0], 0, spec.maxSpeed);
       p.flight.thrust = 1;
@@ -162,6 +166,9 @@ export class Interface implements System {
       deriveTelemetry(p.flight, spec, 1 / 60);
       controls.aim.fromArray(p.flight.quat);
     }
+    // Join as the aircraft leaves the hangar, so the server spawns it now and not mid-sequence.
+    // The pilot flies solo until, or unless, the room answers.
+    this.session.connect();
     this.fade.color = WHITE;
     this.fade.value = this.fade.target = 1;
     this.airborneAt = ctx.time;
@@ -200,7 +207,9 @@ export class Interface implements System {
           // Menus own the keyboard; nothing reaches the aircraft.
           // Keys the menu does not use carry on to the focused control (Tab, slider arrows, Enter on a button).
           const t = e.target;
-          const onControl = t instanceof HTMLElement && t.matches('button:focus-visible, a:focus-visible, [role="slider"]:focus-visible');
+          if (e.code === 'Tab') this.tabbing = true;
+          // Only a control the pilot tabbed to takes Enter and arrows; otherwise Enter stays the screen's main action.
+          const onControl = this.tabbing && t instanceof HTMLElement && t.matches('button, a, input[type="range"], [role="slider"]');
           if (onControl && /^(Enter|NumpadEnter|Space|Arrow)/.test(e.code)) return;
           if (!this.menu.key(e)) return;
           e.preventDefault();
@@ -210,6 +219,7 @@ export class Interface implements System {
       }
     };
     window.addEventListener('keydown', gate, true);
+    window.addEventListener('pointerdown', () => { this.tabbing = false; }, true);
     window.addEventListener('keyup', gate, true);
     // Stop them at the document on the way back up, before the input system's window listener.
     document.addEventListener('keydown', (e) => {

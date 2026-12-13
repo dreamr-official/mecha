@@ -24,10 +24,45 @@ export interface SessionAdapter {
    * resolves `restarting` when the page is about to reload into it.
    */
   commit(plan: FlightPlan): Promise<'ready' | 'restarting'>;
+  /** Joins the committed plan's room. Never rejects: the pilot flies solo until, or unless, it succeeds. */
+  connect(): void;
+  /** Starts waking a sleeping server; call when the menus open. */
+  prewarm(): void;
+  status(): LinkStatus;
+  /** Subscribes to status changes; returns an unsubscribe function. */
+  onChange(fn: () => void): () => void;
   /** Shareable link that drops a friend into the same room. */
   inviteUrl(room: string): string;
   /** Back to the hangar. */
   leave(): void;
+}
+
+export interface LinkStatus {
+  state: 'offline' | 'connecting' | 'waking' | 'connected' | 'reconnecting';
+  /** Why the last attempt failed, in words fit for a menu; '' if it did not. */
+  error: string;
+  room: string;
+  ping: number;
+  pilots: string[];
+}
+
+/** The part of the multiplayer client the menus use (NetClient satisfies it). */
+export interface NetLink {
+  state: LinkStatus['state'];
+  error: string;
+  roomCode: string;
+  ping: number;
+  players: { name: string; ai: boolean; connected: boolean }[];
+  inviteLink: string;
+  enterRoom(code: string): Promise<void>;
+  leave(): Promise<void>;
+  onChange(fn: () => void): () => void;
+}
+
+/** Where the multiplayer client is found (the NetClient class satisfies it). */
+export interface NetSource {
+  current: NetLink | null;
+  prewarm(): void;
 }
 
 export const OPEN_ROOM = 'open';
@@ -73,24 +108,28 @@ export function planToQuery(plan: FlightPlan): string {
   return `?${q}`;
 }
 
-export const samePlan = (a: FlightPlan, b: FlightPlan) => a.name === b.name && a.aircraft === b.aircraft && a.room === b.room;
-
 /**
- * Scaffold implementation: the game reads its plan from `?room&name&aircraft` at start-up,
- * so a changed plan means reloading into the new URL. A flag in sessionStorage tells the next
- * page load to skip the menus and go straight to the launch sequence.
+ * Live implementation on the multiplayer client. Callsign and aircraft are fixed when the game
+ * starts (`?name&aircraft`), so changing either reloads into the new URL; a flag in sessionStorage
+ * tells the next page load to skip the menus and go straight to the launch sequence. The room is
+ * joined at launch, never at page load.
  */
-export class UrlSession implements SessionAdapter {
+export class NetSession implements SessionAdapter {
   private readonly plan: FlightPlan;
   private readonly wasResuming: boolean;
   private readonly wasInvited: boolean;
 
-  constructor(private loc: Location = window.location) {
+  constructor(private source: NetSource, private loc: Location = window.location) {
     // Must mirror main.ts: these are the values the running game actually used.
     const q = new URLSearchParams(loc.search);
     const aircraft = q.get('aircraft');
-    this.plan = { name: q.get('name') ?? 'PILOT', aircraft: isAircraft(aircraft) ? aircraft : 'phantom', room: q.get('room') ?? OPEN_ROOM };
-    this.wasInvited = q.has('room') && this.plan.room !== OPEN_ROOM;
+    const room = q.get('room');
+    this.plan = {
+      name: q.get('name') ?? 'PILOT',
+      aircraft: isAircraft(aircraft) ? aircraft : 'phantom',
+      room: room === null || room.toLowerCase() === OPEN_ROOM ? OPEN_ROOM : normalizeRoomCode(room) || OPEN_ROOM,
+    };
+    this.wasInvited = this.plan.room !== OPEN_ROOM;
     let flag = false;
     try {
       flag = sessionStorage.getItem(RESUME_KEY) === '1';
@@ -99,24 +138,48 @@ export class UrlSession implements SessionAdapter {
     this.wasResuming = flag;
   }
 
+  private net() { return this.source.current; }
+
   active() { return { ...this.plan }; }
-  invited() { return this.wasInvited; }
+  invited() { return this.wasInvited && !this.wasResuming; }
   resuming() { return this.wasResuming; }
 
   commit(plan: FlightPlan): Promise<'ready' | 'restarting'> {
     rememberPilot(plan);
-    if (samePlan(plan, this.plan)) return Promise.resolve('ready');
+    if (plan.name === this.plan.name && plan.aircraft === this.plan.aircraft) {
+      this.plan.room = plan.room;
+      return Promise.resolve('ready');
+    }
     try { sessionStorage.setItem(RESUME_KEY, '1'); } catch { /* the menus simply show again */ }
     this.loc.assign(`${this.loc.pathname}${planToQuery(plan)}`);
     return Promise.resolve('restarting');
   }
 
+  connect() {
+    // A failure leaves the pilot flying solo; status() carries the reason.
+    this.net()?.enterRoom(this.plan.room).catch(() => undefined);
+  }
+
+  prewarm() { this.source.prewarm(); }
+
+  status(): LinkStatus {
+    const n = this.net();
+    if (!n) return { state: 'offline', error: '', room: '', ping: 0, pilots: [] };
+    return { state: n.state, error: n.error, room: n.roomCode, ping: n.ping, pilots: n.players.map((p) => p.name) };
+  }
+
+  onChange(fn: () => void) { return this.net()?.onChange(fn) ?? (() => undefined); }
+
   inviteUrl(room: string) {
-    return `${this.loc.origin}${this.loc.pathname}?room=${encodeURIComponent(room)}`;
+    return this.net()?.inviteLink || `${this.loc.origin}${this.loc.pathname}?room=${encodeURIComponent(room)}`;
   }
 
   leave() {
-    this.loc.assign(`${this.loc.pathname}${this.loc.search}`);
+    const home = `${this.loc.pathname}${planToQuery({ ...this.plan, room: OPEN_ROOM })}`;
+    const go = () => this.loc.assign(home);
+    const n = this.net();
+    if (n) void Promise.race([n.leave().catch(() => undefined), new Promise((r) => setTimeout(r, 800))]).then(go);
+    else go();
   }
 }
 
