@@ -111,29 +111,29 @@ const pair = (x: number, y: number, z: number): Vec3[] => [[-x, y, z], [x, y, z]
 export const LOADOUT: Record<AircraftId, Loadout> = {
   // Balanced: twin cannons in the wing roots, six missiles.
   phantom: {
-    cannon: { rate: 26, muzzleSpeed: 1250, damage: 6, spread: 0.0035, life: 1.7, heatPerShot: 0.011, coolRate: 0.3, muzzles: pair(1.55, 0.25, -3.4) },
-    missile: { ...missileBase, capacity: 6, hardpoints: [...pair(3.6, -0.45, 0.8), ...pair(4.9, -0.35, 1.7)] },
+    cannon: { rate: 26, muzzleSpeed: 1250, damage: 6, spread: 0.0035, life: 1.7, heatPerShot: 0.011, coolRate: 0.3, muzzles: pair(1.2, 0.22, -3.1) },
+    missile: { ...missileBase, capacity: 6, hardpoints: [...pair(2.6, -0.54, 1.9), ...pair(3.9, -0.52, 3.2)] },
     flare: flareBase,
     hitRadius: 7.5,
   },
   // Interceptor: one long, hard-hitting gun and fast missiles with a narrow seeker.
   viper: {
-    cannon: { rate: 15, muzzleSpeed: 1500, damage: 11, spread: 0.002, life: 1.7, heatPerShot: 0.02, coolRate: 0.3, muzzles: [[0, -0.55, -6.2]] },
-    missile: { ...missileBase, capacity: 4, accel: 520, maxSpeed: 1450, maxTurn: 600, lockRange: 6500, lockCone: 0.3, hardpoints: pair(2.3, -0.5, 2.6) },
+    cannon: { rate: 15, muzzleSpeed: 1500, damage: 11, spread: 0.002, life: 1.7, heatPerShot: 0.02, coolRate: 0.3, muzzles: [[0, -0.36, -5.1]] },
+    missile: { ...missileBase, capacity: 4, accel: 520, maxSpeed: 1450, maxTurn: 600, lockRange: 6500, lockCone: 0.3, hardpoints: pair(2.3, -0.32, 1.3) },
     flare: { ...flareBase, capacity: 8 },
     hitRadius: 7,
   },
   // Gunship: four barrels, a wall of rounds, heavy missiles that lock slowly.
   titan: {
-    cannon: { rate: 40, muzzleSpeed: 1100, damage: 5, spread: 0.007, life: 1.8, heatPerShot: 0.0065, coolRate: 0.26, muzzles: [...pair(1.1, -0.75, -5.6), ...pair(1.75, -0.75, -5.2)] },
-    missile: { ...missileBase, capacity: 8, reload: 6, lockTime: 1.5, damage: 78, blastRadius: 60, fuse: 30, maxTurn: 560, hardpoints: [...pair(4.2, -0.7, 0.6), ...pair(6.0, -0.65, 1.0), ...pair(7.8, -0.6, 1.4)] },
+    cannon: { rate: 40, muzzleSpeed: 1100, damage: 5, spread: 0.007, life: 1.8, heatPerShot: 0.0065, coolRate: 0.26, muzzles: [...pair(0.5, -0.72, -8.1), ...pair(0.95, -0.8, -7.3)] },
+    missile: { ...missileBase, capacity: 8, reload: 6, lockTime: 1.5, damage: 78, blastRadius: 60, fuse: 30, maxTurn: 560, hardpoints: [...pair(4.7, -0.54, 0.5), ...pair(6.0, -0.54, 1.0), ...pair(7.3, -0.54, 1.5)] },
     flare: { ...flareBase, capacity: 16, salvo: 3 },
     hitRadius: 9.5,
   },
   // Recon: light guns, a quick seeker and extra countermeasures.
   ghost: {
-    cannon: { rate: 22, muzzleSpeed: 1250, damage: 5, spread: 0.003, life: 1.6, heatPerShot: 0.011, coolRate: 0.34, muzzles: pair(1.25, 0.05, -2.6) },
-    missile: { ...missileBase, capacity: 4, lockTime: 0.7, lockCone: 0.5, hardpoints: pair(2.6, -0.3, 0.9) },
+    cannon: { rate: 22, muzzleSpeed: 1250, damage: 5, spread: 0.003, life: 1.6, heatPerShot: 0.011, coolRate: 0.34, muzzles: pair(1.1, -0.02, -4.3) },
+    missile: { ...missileBase, capacity: 4, lockTime: 0.7, lockCone: 0.5, hardpoints: pair(2.3, -0.3, 0.2) },
     flare: { ...flareBase, capacity: 18, decoyChance: 0.4 },
     hitRadius: 7,
   },
