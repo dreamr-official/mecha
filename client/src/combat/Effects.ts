@@ -5,6 +5,7 @@ import {
   type CombatSim, type GameEvent, type MissileSpec, type Vec3,
 } from '@mach/shared';
 import { NetClient } from '../net';
+import { TRANSPARENT_HAZE_GLSL, hazeUniforms } from '../world/atmosphere';
 import { viewOf } from '../aircraft/createAircraft';
 import type { AircraftEntity, GameContext, System } from '../core/types';
 import { GLOW_GAIN, fx, style, type Particles } from './Particles';
@@ -40,11 +41,13 @@ const rnd = (a = 1) => (Math.random() - 0.5) * 2 * a;
 const MAX_TRACERS = 768;
 
 const tracerVertex = /* glsl */ `
+${TRANSPARENT_HAZE_GLSL}
 attribute vec3 aHead;
 attribute vec3 aTail;
 attribute vec3 aColor;
 varying vec3 vColor;
 varying vec2 vUv;
+varying float vClear;
 void main() {
   vec4 h = viewMatrix * vec4(aHead, 1.0);
   vec4 t = viewMatrix * vec4(aTail, 1.0);
@@ -56,16 +59,19 @@ void main() {
   gl_Position = projectionMatrix * c;
   vColor = aColor;
   vUv = position.xy;
+  // Drawn after the world's haze pass: emitted light is dimmed by the haze over its own distance.
+  vClear = transparentHaze(mix(aTail, aHead, position.y), cameraPosition).a;
 }`;
 
 const tracerFragment = /* glsl */ `
 varying vec3 vColor;
 varying vec2 vUv;
+varying float vClear;
 void main() {
   float across = 1.0 - abs(vUv.x);
   float along = smoothstep(0.0, 0.35, vUv.y) * (1.0 - smoothstep(0.93, 1.0, vUv.y));
   float a = across * across * along;
-  gl_FragColor = vec4(mix(vColor, vec3(3.0), across * across * 0.6 * vUv.y) * a * ${GLOW_GAIN.toFixed(3)}, 1.0);
+  gl_FragColor = vec4(mix(vColor, vec3(3.0), across * across * 0.6 * vUv.y) * a * vClear * ${GLOW_GAIN.toFixed(3)}, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
@@ -177,7 +183,7 @@ export class CombatEffects implements System {
     geo.setAttribute('aColor', this.tracerColor);
     geo.instanceCount = 0;
     this.tracerMesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({
-      vertexShader: tracerVertex, fragmentShader: tracerFragment, transparent: true, depthWrite: false,
+      vertexShader: tracerVertex, fragmentShader: tracerFragment, uniforms: { ...hazeUniforms }, transparent: true, depthWrite: false,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, side: THREE.DoubleSide,
     }));
     this.tracerMesh.frustumCulled = false;

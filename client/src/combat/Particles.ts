@@ -99,8 +99,6 @@ uniform sampler2D uNoise;
 uniform vec3 uSunView;
 uniform vec3 uSunColor;
 uniform vec3 uAmbient;
-uniform vec3 uFogColor;
-uniform float uFogDensity;
 varying vec2 vUv;
 varying vec4 vColor;
 varying vec4 vInfo;
@@ -142,11 +140,9 @@ void main() {
   vec3 hot = mix(vec3(1.0, 0.96, 0.86) * max(max(vColor.r, vColor.g), vColor.b), vColor.rgb, smoothstep(0.0, 0.22, t));
   hot = mix(hot, vColor.rgb * vec3(0.55, 0.2, 0.08), smoothstep(0.45, 1.0, t));
   vec3 col = mix(lit * ${HDR_GAIN.toFixed(3)}, hot * ${GLOW_GAIN.toFixed(3)}, glow);
-  float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDepth * vDepth);
   // Fire puffs keep some cover so they stay orange against the pale sky; flashes and sparks are pure light.
   float cover = a * (1.0 - glow * (shape < 0.5 ? 0.45 : 1.0));
   vec3 rgb = col * a;
-  rgb = mix(rgb, uFogColor * cover, fog);
   rgb = rgb * vHaze.a + vHaze.rgb * cover;
   gl_FragColor = vec4(rgb, cover);
   #include <tonemapping_fragment>
@@ -228,7 +224,6 @@ export class Particles {
         ...hazeUniforms, uTime: { value: 0 }, uNoise: { value: getNoise() },
         uSunView: { value: new THREE.Vector3(0, 1, 0) }, uSunColor: { value: new THREE.Color(1.25, 1.12, 0.95) },
         uAmbient: { value: new THREE.Color(0.42, 0.45, 0.5) },
-        uFogColor: { value: new THREE.Color(0.8, 0.8, 0.8) }, uFogDensity: { value: 0 },
       },
       transparent: true, depthWrite: false, premultipliedAlpha: true,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
@@ -274,16 +269,11 @@ export class Particles {
   }
 
   /** Call once per frame before rendering. */
-  update(time: number, scene: THREE.Scene, camera: THREE.Camera): void {
+  update(time: number, camera: THREE.Camera): void {
     this.time = time;
     const u = this.material.uniforms;
     u.uTime!.value = time;
     (u.uSunView!.value as THREE.Vector3).copy(this.sun).transformDirection(camera.matrixWorldInverse);
-    const fog = scene.fog;
-    if (fog) {
-      (u.uFogColor!.value as THREE.Color).copy(fog.color);
-      u.uFogDensity!.value = fog instanceof THREE.FogExp2 ? fog.density : 1.2 / (fog as THREE.Fog).far;
-    }
     // Draw only up to the last live particle.
     while (this.count > 0 && this.expire[this.count - 1]! <= time) this.count--;
     if (this.head > this.count) this.head = this.count;

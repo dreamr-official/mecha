@@ -50,7 +50,7 @@ export class AircraftSystem implements System {
       const light = o as THREE.DirectionalLight;
       if (light.isDirectionalLight) fx.particles!.setSun(sun.copy(light.position).sub(light.target.position), light.color);
     });
-    fx.particles!.update(ctx.time, ctx.scene, ctx.camera);
+    fx.particles!.update(ctx.time, ctx.camera);
   }
 
   /** Triangles and draw calls per aircraft, for the performance overlay. */

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLOW_GAIN, getNoise } from '../combat/Particles';
+import { TRANSPARENT_HAZE_GLSL, hazeUniforms } from '../world/atmosphere';
 import { PALETTE } from './materials';
 
 export interface EngineMount {
@@ -62,6 +63,7 @@ function haloTexture(): THREE.Texture {
 }
 
 const plumeVertex = /* glsl */ `
+${TRANSPARENT_HAZE_GLSL}
 attribute float aLayer;
 uniform float uThrust;
 uniform float uBoost;
@@ -70,6 +72,7 @@ uniform vec2 uNozzle; // half width, half height
 varying float vT;
 varying float vLayer;
 varying float vRim;
+varying float vClear;
 void main() {
   float t = uv.y;
   // Layer sizes relative to the nozzle, and how far each reaches.
@@ -89,6 +92,8 @@ void main() {
   vT = t;
   vLayer = aLayer;
   gl_Position = projectionMatrix * mv;
+  // Drawn after the world's haze pass: emitted light is dimmed by the haze over its own distance.
+  vClear = transparentHaze((modelMatrix * vec4(p, 1.0)).xyz, cameraPosition).a;
 }`;
 
 const plumeFragment = /* glsl */ `
@@ -101,6 +106,7 @@ uniform vec3 uReheat;
 varying float vT;
 varying float vLayer;
 varying float vRim;
+varying float vClear;
 void main() {
   float flicker = 0.9 + 0.1 * sin(uTime * 61.0 + vT * 33.0);
   float power = 0.25 + 0.75 * uThrust;
@@ -118,7 +124,7 @@ void main() {
     col = uReheat * 0.8;
     a = pow(1.0 - vT, 1.3) * pow(vRim, 2.2) * uBoost * 0.3 * smoothstep(0.0, 0.1, vT);
   }
-  gl_FragColor = vec4(col * a * flicker * ${GLOW_GAIN.toFixed(3)}, 1.0);
+  gl_FragColor = vec4(col * a * flicker * vClear * ${GLOW_GAIN.toFixed(3)}, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
@@ -135,6 +141,7 @@ export class Exhaust {
       const mat = new THREE.ShaderMaterial({
         vertexShader: plumeVertex, fragmentShader: plumeFragment,
         uniforms: {
+          ...hazeUniforms,
           uThrust: { value: 0.6 }, uBoost: { value: 0 }, uTime: { value: 0 },
           uNozzle: { value: new THREE.Vector2(e.width, e.height) },
           uCore: { value: new THREE.Color(PALETTE.exhaustCore) }, uSheath: { value: new THREE.Color(PALETTE.exhaustSheath) },
