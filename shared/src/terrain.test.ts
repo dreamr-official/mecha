@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GRID_SPACING, WORLD_SIZE, gridHeight, heightAt, sampleTerrain } from './terrain';
+import { GRID_SPACING, LANDMARKS, WORLD_SIZE, gridHeight, heightAt, sampleTerrain } from './terrain';
 import { STRUCTURES, STRUCTURE_SITES, hitsWorld, structureAt } from './structures';
 
 describe('terrain', () => {
@@ -33,6 +33,12 @@ describe('terrain', () => {
       worst = Math.max(worst, Math.abs(heightAt(x + 0.5, z) - heightAt(x, z)));
     }
     expect(worst).toBeLessThan(4);
+  });
+
+  it('digs the pit and the crater below the surrounding desert', () => {
+    const { pit, crater } = LANDMARKS;
+    expect(heightAt(pit.x, pit.z)).toBeLessThan(heightAt(pit.x + pit.radius * 1.4, pit.z) - 200);
+    expect(heightAt(crater.x + crater.radius * 0.5, crater.z)).toBeLessThan(heightAt(crater.x + crater.radius * 2.5, crater.z) - 80);
   });
 
   it('samples fast enough for the server to build tiles on demand', () => {
@@ -79,6 +85,19 @@ describe('structures', () => {
     const z = p.z - s * off;
     expect(structureAt(x, p.y - p.hy * 0.9, z)).toBe(i);
     expect(structureAt(x, p.y + p.hy * 0.9, z)).toBe(-1);
+  });
+
+  it('finds flared tops from every grid cell they reach', () => {
+    for (const p of STRUCTURES) {
+      if (p.taper <= 1 || p.kind !== 'box') continue;
+      const c = Math.cos(p.yaw);
+      const s = Math.sin(p.yaw);
+      for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+        const lx = sx * p.hx * p.taper * 0.98;
+        const lz = sz * p.hz * p.taper * 0.98;
+        expect(structureAt(p.x + c * lx + s * lz, p.y + p.hy * 0.99, p.z - s * lx + c * lz)).toBeGreaterThanOrEqual(0);
+      }
+    }
   });
 
   it('ground still counts', () => {
