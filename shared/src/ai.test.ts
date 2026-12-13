@@ -158,9 +158,10 @@ describe('ai', () => {
           // Not a start that is already flying into a hillside.
           let hill = false;
           for (let r = 100; r <= 1000 && !hill; r += 100) hill = heightAt(x - Math.sin(a) * r, z - Math.cos(a) * r) > y - 100;
-          // Nor one with a canyon wall or fin standing above it under 0.6 s ahead: no control input clears
-          // that (0 of 1,350 held-control combinations did, for a 29 m rise 125 m in front of a GHOST).
-          for (let r = 25; r <= AIRCRAFT[aircraft].cruiseSpeed * 0.6 && !hill; r += 25) hill = heightAt(x - Math.sin(a) * r, z - Math.cos(a) * r) > y;
+          // Nor one with a canyon wall, fin or pinnacle standing above it under 0.6 s ahead: no control
+          // input clears that (0 of 1,350 held-control combinations did, for a 29 m rise 125 m in front
+          // of a GHOST). Sampled every 5 m, as a pinnacle's tip is 20 m across.
+          for (let r = 5; r <= AIRCRAFT[aircraft].cruiseSpeed * 0.6 && !hill; r += 5) hill = heightAt(x - Math.sin(a) * r, z - Math.cos(a) * r) > y;
           if (hill) continue;
           runs++;
           covered.add(n);

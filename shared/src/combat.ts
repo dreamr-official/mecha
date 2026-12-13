@@ -422,6 +422,7 @@ export class CombatSim {
   remove(id: string): void {
     this.combatants.delete(id);
     this.lastPos.delete(id);
+    for (const key of this.sight.keys()) if (key.startsWith(id + '>') || key.endsWith('>' + id)) this.sight.delete(key);
     for (const m of this.missiles) if (m.target === id) m.target = '';
   }
 
