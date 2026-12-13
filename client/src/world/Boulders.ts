@@ -6,11 +6,11 @@ import { ATMOSPHERE_GLSL, OUTPUT_GLSL, atmosphereUniforms, registerSurfaceMateri
 
 /**
  * Fallen blocks: one photoscanned boulder cluster instanced over talus slopes and canyon floors.
- * Dressing only, kept under about 10 m tall; nothing here collides.
+ * Dressing only: nothing here collides, so every block is under 6 m, less than the terrain clearance a pilot must keep anyway.
  */
 
-const CELL = 1000;
-const RANGE = 2600;
+const CELL = 500;
+const RANGE = 1500;
 const URL = '/assets/models/terrain/namaqualand_boulders_01_lod1.glb';
 
 const VERT = /* glsl */ `
@@ -74,13 +74,13 @@ function placements(density: number): Spot[] {
       // Most blocks lie against the wall feet; a few have rolled to the middle.
       const side = r() < 0.5 ? -1 : 1;
       const off = side * (r() < 0.75 ? 55 + 90 * r() : 60 * r());
-      const size = 5 + 22 * Math.pow(r(), 3);
+      const size = 2.5 + 3.5 * Math.pow(r(), 2);
       add(cx + ox * off, cz + oz * off, size);
     }
   };
-  floor(Math.round(1500 * density), (t) => { const z = -27000 + 26000 * t; return [trenchX(z), z]; }, () => [1, 0]);
-  floor(Math.round(1100 * density), (t) => { const x = -14000 + 34000 * t; return [x, cutZ(x)]; }, () => [0, 1]);
-  const want = spots.length + Math.round(3600 * density);
+  floor(Math.round(3200 * density), (t) => { const z = -27000 + 26000 * t; return [trenchX(z), z]; }, () => [1, 0]);
+  floor(Math.round(2400 * density), (t) => { const x = -14000 + 34000 * t; return [x, cutZ(x)]; }, () => [0, 1]);
+  const want = spots.length + Math.round(7000 * density);
   for (let tries = 0; tries < 400000 && spots.length < want; tries++) {
     const x = (r() - 0.5) * 56000;
     const z = (r() - 0.5) * 56000;
@@ -88,8 +88,8 @@ function placements(density: number): Spot[] {
     const g = Math.hypot(heightAt(x + 24, z) - heightAt(x - 24, z), heightAt(x, z + 24) - heightAt(x, z - 24)) / 48;
     // Talus: steeper than sand lies, gentler than a cliff.
     if (g < 0.3 || g > 0.6 || h > 520) continue;
-    const n = 1 + Math.floor(r() * 4);
-    for (let k = 0; k < n; k++) add(x + (r() - 0.5) * 120, z + (r() - 0.5) * 120, 4 + 20 * Math.pow(r(), 3));
+    const n = 2 + Math.floor(r() * 6);
+    for (let k = 0; k < n; k++) add(x + (r() - 0.5) * 120, z + (r() - 0.5) * 120, 2 + 4 * Math.pow(r(), 2));
   }
   return spots;
 }

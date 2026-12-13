@@ -441,7 +441,7 @@ void main() {
   // Sunlit ground and walls throw warm light into shadowed faces that look away from the sun.
   ambient += uSunColor * vec3(0.5, 0.4, 0.3) * 0.085 * (0.6 + 0.4 * ao) * clamp(0.6 - dot(n, uSunDir) * 0.4, 0.0, 1.0) * (1.0 - 0.6 * up) * (1.0 + 2.0 * (1.0 - shadow));
   // Out of the sun the fill is the open sky and the light off the far wall and the sand floor.
-  ambient += (uSkyAmbient * 0.65 + uSunColor * vec3(0.5, 0.42, 0.33) * 0.085) * (1.0 - shadow) * (0.5 + 0.5 * ao);
+  ambient += (uSkyAmbient * 1.0 + uSunColor * vec3(0.55, 0.47, 0.38) * 0.17) * (1.0 - shadow) * (0.5 + 0.5 * ao);
   // Shaded sand is lit by the sky and the bright sand around it; it never goes brown.
   ambient *= 1.0 + 0.7 * gSandW * (1.0 - shadow);
   vec3 color = albedo / PI * (direct + ambient);

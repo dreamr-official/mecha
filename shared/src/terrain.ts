@@ -223,7 +223,7 @@ const WIND_Z = 0.3907;
  * slot that narrows and climbs until it tops out on the plateau. `s` is the signed lateral offset
  * from the main centreline, `t` the distance along it.
  */
-function sideCanyons(hv: number, hp: number, s: number, t: number, floor: number, seed: number): number {
+function sideCanyons(hv: number, hp: number, s: number, t: number, floor: number, seed: number, gully: number): number {
   const a = Math.abs(s);
   if (a > 7200) return hv;
   const side = s < 0 ? 0 : 1;
@@ -242,7 +242,7 @@ function sideCanyons(hv: number, hp: number, s: number, t: number, floor: number
     if (d > 700) continue;
     const u = a / len;
     const bed = floor + (hp - floor) * u * Math.sqrt(u);
-    hv = smin(hv, bed + (hp - bed) * scarp((d - 40 - 30 * (1 - u)) / (60 + 90 * (1 - u))), 12);
+    hv = smin(hv, bed + (hp - bed) * scarp(Math.min(d - 40 - 30 * (1 - u) + 0.6 * gully, d - 26) / (60 + 90 * (1 - u))), 12);
   }
   return hv;
 }
@@ -291,6 +291,8 @@ export function sampleTerrain(x: number, z: number, out: TerrainSample = scratch
   const gully = 190 * Math.abs(gnoise(gx / 210 - 3.1, gz / 210 + 4.7, 131)) + 70 * Math.abs(gnoise(gx / 80 + 8.3, gz / 80 - 1.9, 133)) - 80;
   let hv = hp * scarp((dp + 3 * gully) / 380);
   let bedSand = 0;
+  // Buttress field for free-standing rock: ridged at 260 m and 90 m, so alcoves are sharp-headed and deep.
+  const buttress = 250 * Math.abs(gnoise(gx / 260 + 5.7, gz / 260 - 2.3, 141)) + 95 * Math.abs(gnoise(gx / 90 - 7.1, gz / 90 + 3.9, 143)) - 105;
 
   if (dp > -1500) {
     // --- The Trench.
@@ -304,7 +306,7 @@ export function sampleTerrain(x: number, z: number, out: TerrainSample = scratch
     const bedT = 26 + 7 * gnoise(x / 75 + 1.9, z / 110 - 6.2, 137) - 11 * (1 - smoothstep(9, 34, wash));
     hv = smin(hv, bedT + hp * scarp(Math.min(dTrench - floorT + gully, dTrench - 48) / (190 + 90 * w2)), 12);
     bedSand = (1 - smoothstep(5, 24, hv - bedT)) * (0.25 + 0.75 * smoothstep(8, 30, wash));
-    hv = sideCanyons(hv, hp, sTrench, z + 300 * w2, 26, 201);
+    hv = sideCanyons(hv, hp, sTrench, z + 300 * w2, 26, 201, gully);
 
     // --- The Cut.
     const tx = x + 400 * w2;
@@ -316,7 +318,7 @@ export function sampleTerrain(x: number, z: number, out: TerrainSample = scratch
     const bedC = 60 + 6 * gnoise(x / 100 - 4.4, z / 70 + 2.6, 139) - 9 * (1 - smoothstep(7, 26, washC));
     hv = smin(hv, bedC + hp * scarp(Math.min(dCut - floorC + gully, dCut - 42) / (150 + 60 * w2)), 12);
     bedSand = Math.max(bedSand, (1 - smoothstep(5, 24, hv - bedC)) * (0.25 + 0.75 * smoothstep(7, 24, washC)));
-    hv = sideCanyons(hv, hp, sCut, x - 300 * w2, 60, 251);
+    hv = sideCanyons(hv, hp, sCut, x - 300 * w2, 60, 251, gully);
 
     // --- The Labyrinth: a district of parallel fins and slots along a jointed noise field.
     const lx = x - LANDMARKS.labyrinth.x;
@@ -366,9 +368,47 @@ export function sampleTerrain(x: number, z: number, out: TerrainSample = scratch
         const ax = (ex * ca + ez * sa) / stretch;
         const az = -ex * sa + ez * ca;
         const d = r - Math.sqrt(ax * ax + az * az) + r * edge;
-        if (d < -200) continue;
+        if (d < -330) continue;
         const hm = hp * (r > 520 ? 0.84 + 0.16 * h3 : 0.45 + 0.5 * h3);
-        hv = smax(hv, hm * scarp((d + 150 + (r > 300 ? 2 : 1.4) * gully) / (150 + 0.08 * r)), 12);
+        // Outside faces: deep alcoves between buttresses, the wall standing well back from its talus.
+        const face = Math.min(d + 110 + 1.6 * buttress, d + 330);
+        // Buttress noses step down away from the body, so the skyline descends in shoulders.
+        let ho = hm * (0.55 + 0.45 * smoothstep(-280, -30, d)) * scarp(face / (150 + 0.06 * r));
+        if (r > 320) {
+          // Stepped rim: a cap rock set back behind a bench, with its own ragged edge.
+          const inset = 90 + 0.16 * r + 140 * h1;
+          const cap = scarp((d - inset + 1.2 * buttress + 90) / 130);
+          ho = 0.72 * ho + 0.28 * hm * cap;
+        }
+        hv = smax(hv, ho, 12);
+        // Pinnacles detached from the wall, standing in the talus apron.
+        if (d > -330 && d < 40) {
+          const PC = 230;
+          const qx = Math.floor(x / PC);
+          const qz = Math.floor(z / PC);
+          for (let b = 0; b <= 1; b++) {
+            for (let a = 0; a <= 1; a++) {
+              const jx = qx + a - (x / PC - qx < 0.5 ? 1 : 0);
+              const jz = qz + b - (z / PC - qz < 0.5 ? 1 : 0);
+              const hs = hash01(jx, jz, 171);
+              if (hs > 0.3) continue;
+              const sx = (jx + 0.3 + 0.4 * hash01(jx, jz, 172)) * PC;
+              const sz = (jz + 0.3 + 0.4 * hash01(jx, jz, 173)) * PC;
+              // The spire's own distance from the wall decides whether it exists and how tall it stands.
+              const sex = sx - px;
+              const sez = sz - pz;
+              const sax = (sex * ca + sez * sa) / stretch;
+              const saz = -sex * sa + sez * ca;
+              const sd = r - Math.sqrt(sax * sax + saz * saz) + r * edge;
+              if (sd > -60 || sd < -260) continue;
+              const sr = 50 + 40 * hash01(jx, jz, 174) + 0.2 * buttress;
+              const dist = Math.hypot(x - sx, z - sz);
+              if (dist > sr + 45) continue;
+              const sh = hm * (0.35 + 0.5 * hash01(jx, jz, 175)) * (1 + sd / 420);
+              hv = smax(hv, sh * scarp((sr - dist) / 70 + 0.6), 8);
+            }
+          }
+        }
       }
     }
   }
