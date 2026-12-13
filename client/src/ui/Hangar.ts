@@ -593,7 +593,7 @@ export class Hangar {
     let power = 0;
     let burn = 0;
     if (this.launchT >= 0) {
-      this.launchT += dt;
+      this.launchT = Math.max(0, this.launchT + dt); // the first frame after a reload can report a slightly negative dt
       const t = this.launchT;
       power = smooth(0.2, 2.2, t);
       burn = smooth(1.3, CATAPULT_AT, t);
