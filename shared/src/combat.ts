@@ -369,6 +369,7 @@ export interface CombatOptions {
 
 export class CombatSim {
   readonly combatants = new Map<string, Combatant>();
+  private lastPos = new Map<string, Vec3>();
   readonly bullets: Bullet[] = [];
   readonly missiles: Missile[] = [];
   readonly flares: Flare[] = [];
@@ -442,7 +443,8 @@ export class CombatSim {
     this.stepBullets(dt);
     this.stepFlares(dt);
     this.stepMissiles(dt);
-    if (this.opts.collisions !== false) this.collide(dt);
+    if (this.opts.collisions !== false) this.collide();
+    for (const c of this.combatants.values()) this.lastPos.set(c.id, [...c.flight.pos]);
     const out = this.events;
     this.events = [];
     return out;
@@ -694,8 +696,14 @@ export class CombatSim {
     }
   }
 
-  private collide(dt: number) {
+  private collide() {
     const list = [...this.combatants.values()];
+    const moved = (c: Combatant): Vec3 => {
+      const from = this.lastPos.get(c.id);
+      const m = from ? sub(c.flight.pos, from) : ([0, 0, 0] as Vec3);
+      // A respawn is a jump, not a flight path.
+      return v3.dot(m, m) < 200 * 200 ? m : [0, 0, 0];
+    };
     for (let i = 0; i < list.length; i++) {
       const a = list[i]!;
       if (!a.alive || a.shield > 0) continue;
@@ -703,11 +711,12 @@ export class CombatSim {
         const b = list[j]!;
         if (!b.alive || b.shield > 0) continue;
         const r = (LOADOUT[a.aircraft].hitRadius + LOADOUT[b.aircraft].hitRadius) * 0.6;
-        // Closest approach over the tick just flown, so fast head-on passes cannot skip through.
+        // Closest approach along what each actually flew since the last step (the host may hold an
+        // aircraft still or step it twice), so fast head-on passes cannot skip through.
         const d = sub(a.flight.pos, b.flight.pos);
-        const w = sub(a.flight.vel, b.flight.vel);
+        const w = sub(moved(a), moved(b));
         const ww = v3.dot(w, w);
-        const back = ww > 1e-6 ? clamp(v3.dot(d, w) / ww, 0, dt) : 0;
+        const back = ww > 1e-6 ? clamp(v3.dot(d, w) / ww, 0, 1) : 0;
         if (Math.hypot(d[0] - w[0] * back, d[1] - w[1] * back, d[2] - w[2] * back) > r) continue;
         this.destroy(a, 'collision', b.id);
         this.destroy(b, 'collision', a.id);
