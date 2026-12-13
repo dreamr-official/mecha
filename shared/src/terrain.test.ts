@@ -87,6 +87,21 @@ describe('structures', () => {
     expect(structureAt(x, p.y + p.hy * 0.9, z)).toBe(-1);
   });
 
+  it('has an enclosed hall that can be flown end to end', () => {
+    const site = STRUCTURE_SITES.find((q) => q.family === 'hall')!;
+    const c = Math.cos(0.54), s = Math.sin(0.54);
+    for (let l = -900; l <= 900; l += 25) {
+      const x = site.x + c * l, z = site.z - s * l;
+      for (const o of [-20, 0, 20]) expect(structureAt(x + s * o, site.y, z + c * o, 30)).toBe(-1);
+      expect(site.y - 30).toBeGreaterThan(heightAt(x, z));
+      // Roofed and walled for its whole length.
+      if (Math.abs(l) < 740) {
+        expect(structureAt(x, site.y + 60, z)).toBeGreaterThanOrEqual(0);
+        for (const o of [-70, 70]) expect(structureAt(x + s * o, site.y, z + c * o)).toBeGreaterThanOrEqual(0);
+      }
+    }
+  });
+
   it('leaves a slot at least 60 m wide through every monolith', () => {
     const sites = STRUCTURE_SITES.filter((q) => q.family === 'monolith');
     expect(sites.length).toBeGreaterThan(3);

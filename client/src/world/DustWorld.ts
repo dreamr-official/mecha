@@ -3,6 +3,7 @@ import { quality } from '../fx/quality';
 import { atmosphere, makeNoiseTexture } from './atmosphere';
 import { Sky } from './Sky';
 import * as THREE from 'three';
+import { Boulders } from './Boulders';
 import { PIXEL_ANGLE, Structures, castStructureShadows, loadStructureTextures } from './Structures';
 import { Terrain, loadTerrainTextures } from './Terrain';
 import { buildTerrainData, shadowTexture, type TerrainData } from './terrainData';
@@ -14,6 +15,7 @@ export class DustWorld implements System {
   private terrain!: Terrain;
   private sky!: Sky;
   private structures!: Structures;
+  private boulders!: Boulders;
   private data!: TerrainData;
   private shadowTex: import('three').Texture | null = null;
 
@@ -47,7 +49,10 @@ export class DustWorld implements System {
     scene.onBeforeRender = (...args) => {
       before.apply(scene, args);
       // Menus look at another layer and draw none of the world.
-      if (args[2].layers.test(this.terrain.mesh.layers)) this.terrain.update(args[2]);
+      if (args[2].layers.test(this.terrain.mesh.layers)) {
+        this.terrain.update(args[2]);
+        this.boulders?.update(args[2]);
+      }
       const cam = args[2] as THREE.PerspectiveCamera;
       if (cam.isPerspectiveCamera) PIXEL_ANGLE.value = (2 * Math.tan((cam.fov * Math.PI) / 360)) / args[0].getDrawingBufferSize(size).y;
     };
@@ -55,10 +60,13 @@ export class DustWorld implements System {
 
     this.structures = new Structures(structureTextures, data.heightTex, q.scatterDensity);
     scene.add(this.structures.group);
+    this.boulders = new Boulders(q.scatterDensity);
+    scene.add(this.boulders.group);
 
     quality.onChange((s) => {
       this.terrain.setOptions({ lodRange: s.terrainLodRange, detail: s.terrainDetail, simple: s.terrainSimple, far: s.terrainFar, drawDistance: s.drawDistance });
       this.structures.setDensity(s.scatterDensity);
+      this.boulders.setDensity(s.scatterDensity);
       this.sky.setClouds(s.clouds > 0);
       this.setShadowResolution(s.shadowResolution);
       const a = Math.min(s.anisotropy, renderer.capabilities.getMaxAnisotropy());
@@ -83,6 +91,7 @@ export class DustWorld implements System {
   dispose(): void {
     this.terrain.dispose();
     this.structures.dispose();
+    this.boulders.dispose();
     this.sky.dispose();
   }
 }

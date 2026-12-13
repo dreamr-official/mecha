@@ -20,9 +20,11 @@ export const enum StructMaterial {
   Soot = 5,
   /** Living sandstone: natural bridges. */
   Sandstone = 8,
+  /** Dressed stone lining a hall: never sunlit, lit by its own inlaid strips. */
+  Lining = 9,
 }
 
-export type StructFamily = 'spine' | 'comb' | 'anvil' | 'well' | 'monolith' | 'refinery' | 'gate' | 'gallery' | 'bridge';
+export type StructFamily = 'spine' | 'comb' | 'anvil' | 'well' | 'monolith' | 'refinery' | 'gate' | 'gallery' | 'bridge' | 'hall' | 'remnant';
 
 /**
  * A box or an upright cylinder. Boxes may taper: the top face is the base scaled by `taper`
@@ -260,6 +262,63 @@ function gallery(x: number, z: number, yaw: number, length: number): void {
   sites.push({ family: 'gallery', name: 'GALLERY', x, y: floor, z, radius: length / 2 + 100 });
 }
 
+// --- HALL: an enclosed passage, a kilometre and a half of roofed stone ---------------------------------
+
+export const HALL = { width: 110, height: 95 } as const;
+
+function hall(x: number, z: number, yaw: number, length: number): void {
+  const c = Math.cos(yaw);
+  const s = Math.sin(yaw);
+  const W = HALL.width;
+  const H = HALL.height;
+  const T = 48;
+  let floor = -Infinity;
+  for (let l = -length / 2; l <= length / 2; l += 40) {
+    for (const o of [-W / 2, 0, W / 2]) floor = Math.max(floor, ground(x + c * l + s * o, z - s * l + c * o));
+  }
+  floor += 6;
+  const span = W + 2 * T + 6;
+  // Shell: floor slab, two walls, roof.
+  part('hall', StructMaterial.Basalt, x, z, yaw, 0, floor - ROOT, 0, length, ROOT - 3, span);
+  for (const side of [-1, 1]) part('hall', StructMaterial.Basalt, x, z, yaw, 0, floor - ROOT, side * (W / 2 + 3 + T / 2), length, H + ROOT + 3, T);
+  part('hall', StructMaterial.Basalt, x, z, yaw, 0, floor + H + 3, 0, length + 40, 50, span + 30);
+  // Lining: the faces seen from inside.
+  part('hall', StructMaterial.Lining, x, z, yaw, 0, floor - 3, 0, length, 3, W);
+  part('hall', StructMaterial.Lining, x, z, yaw, 0, floor + H, 0, length, 3, W);
+  for (const side of [-1, 1]) part('hall', StructMaterial.Lining, x, z, yaw, 0, floor, side * (W / 2 + 1.5), length, H, 3);
+  // Battered buttresses down both flanks, and a pair of pylons at each mouth.
+  for (let l = -length / 2 + 90; l <= length / 2 - 90; l += 165) {
+    for (const side of [-1, 1]) part('hall', StructMaterial.Basalt, x, z, yaw, l, floor - ROOT, side * (span / 2 + 22), 60, H + ROOT + 30, 70, 0.6);
+  }
+  for (const end of [-1, 1]) {
+    for (const side of [-1, 1]) {
+      part('hall', StructMaterial.Basalt, x, z, yaw, end * (length / 2 + 10), floor - ROOT, side * (W / 2 + 3 + T / 2 + 20), 90, H + ROOT + (end * side > 0 ? 190 : 110), T + 60, 0.62);
+    }
+  }
+  // The roof has settled unevenly: slabs of different heights ride on it.
+  const r = rng(977);
+  for (let l = -length / 2 + 120; l < length / 2 - 120; l += 210) {
+    part('hall', StructMaterial.Basalt, x, z, yaw, l + 60 * r(), floor + H + 53, (r() - 0.5) * 80, 110 + 60 * r(), 18 + 50 * r(), span * (0.45 + 0.4 * r()), 0.85, (r() - 0.5) * 0.2);
+  }
+  sites.push({ family: 'hall', name: 'HALL', x, y: floor + H / 2, z, radius: length / 2 + 120 });
+}
+
+// --- Remnants: abandoned pipe crossings and broken pylons on the canyon floors -------------------------
+
+function remnant(x: number, z: number, yaw: number, lift: number, seed: number): void {
+  const r = rng(seed);
+  const g = ground(x, z);
+  // A pipe still spanning the slot on two trestles, a second one fallen with one end on the floor.
+  part('remnant', StructMaterial.Rust, x, z, yaw, 0, g + lift, 0, 420, 12, 12);
+  for (const side of [-1, 1]) part('remnant', StructMaterial.Steel, x, z, yaw, side * (52 + 10 * r()), g - 40, 0, 12, lift + 40, 16, 0.7);
+  part('remnant', StructMaterial.Rust, x, z, yaw, 30 * (r() - 0.5), g - 4, 150 + 60 * r(), 150, 11, 11, 1, 0.5 + 0.5 * r());
+  // Broken pylon stubs.
+  for (let i = 0; i < 2; i++) {
+    part('remnant', StructMaterial.Steel, x, z, yaw, (r() - 0.5) * 90, g - 30, -(140 + 160 * r()) * (i ? 1 : -1.8), 16, 70 + 90 * r(), 16, 0.45, r());
+  }
+  sites.push({ family: 'remnant', name: 'WRECKAGE', x, y: g + lift, z, radius: 260 });
+}
+
 // --- Refinery: the abandoned works on the dry lake ---------------------------------------------------
 
 function refinery(cx: number, cz: number): void {
@@ -439,6 +498,10 @@ function build(): void {
   for (const z of [-9800, -16200, -22500]) bridge(trenchX(z), z, trenchYaw(z), 330);
   for (const x of [-2500, 14500]) bridge(x, cutZ(x), cutYaw(x) + Math.PI / 2, 300);
   for (const x of [-7000, 9000]) gallery(x, cutZ(x), cutYaw(x), 960);
+  [-5200, -11000, -14800, -17600, -21000].forEach((z, i) => remnant(trenchX(z), z, trenchYaw(z), 70 + 25 * (i % 3), 311 + i));
+  [2500, 11500].forEach((x, i) => remnant(x, cutZ(x), cutYaw(x) + Math.PI / 2, 60 + 30 * i, 331 + i));
+  // The hall points at the refinery from the south-west edge of the playa.
+  hall(playa.x - 3270, playa.z + 1980, 0.54, 1500);
 }
 build();
 
