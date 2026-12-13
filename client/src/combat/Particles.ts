@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { EXPOSURE } from '../fx/PostFX';
+import type { QualityTier } from '../fx/quality';
 
 /**
  * The scene is lit in physical units and the post chain multiplies it by EXPOSURE. Effects are authored
@@ -190,28 +191,30 @@ export class Particles {
   readonly mesh: THREE.Mesh;
   private data: Float32Array;
   private buffer: THREE.InstancedInterleavedBuffer;
+  /** Time each slot's particle dies; slots at or above `count` are never drawn. */
+  private expire: Float32Array;
   private head = 0;
+  private count = 0;
+  private limit: number;
   private dirtyFrom = -1;
   private dirtyTo = -1;
-  private wrapped = false;
   private time = 0;
   private material: THREE.ShaderMaterial;
   private sun = new THREE.Vector3(-0.6, 0.4, 0.35).normalize();
 
   constructor(readonly capacity: number) {
     this.data = new Float32Array(capacity * STRIDE);
+    this.expire = new Float32Array(capacity);
+    this.limit = capacity;
     const geo = new THREE.InstancedBufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3));
     geo.setIndex([0, 1, 2, 0, 2, 3]);
     this.buffer = new THREE.InstancedInterleavedBuffer(this.data, STRIDE);
     this.buffer.setUsage(THREE.DynamicDrawUsage);
     // The dirty range is only forgotten once the GPU has it, so frames that are simulated but not drawn lose nothing.
-    this.buffer.onUpload(() => {
-      this.dirtyFrom = this.dirtyTo = -1;
-      this.wrapped = false;
-    });
+    this.buffer.onUpload(() => { this.dirtyFrom = this.dirtyTo = -1; });
     ['aStart', 'aVel', 'aShape', 'aColor', 'aMisc'].forEach((name, i) => geo.setAttribute(name, new THREE.InterleavedBufferAttribute(this.buffer, 4, i * 4)));
-    geo.instanceCount = capacity;
+    geo.instanceCount = 0;
     this.material = new THREE.ShaderMaterial({
       vertexShader: vertex, fragmentShader: fragment,
       uniforms: {
@@ -228,10 +231,17 @@ export class Particles {
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 20;
     this.mesh.name = 'particles';
+    this.mesh.visible = false;
   }
 
   spawn(x: number, y: number, z: number, vx: number, vy: number, vz: number, s: ParticleStyle, scale = 1): void {
-    const i = this.head;
+    // Reuse the next slot if its particle is dead; otherwise grow, and only at the limit overwrite a live one.
+    if (this.head >= this.count && this.count > 0 && this.expire[0]! <= this.time) this.head = 0;
+    let i = this.head;
+    if (i < this.count && this.expire[i]! > this.time && this.count < this.limit) i = this.count;
+    if (i >= this.limit) i = 0;
+    if (i >= this.count) this.count = i + 1;
+    this.expire[i] = this.time + s.life;
     const d = this.data;
     let o = i * STRIDE;
     d[o++] = x; d[o++] = y; d[o++] = z; d[o++] = this.time;
@@ -239,11 +249,21 @@ export class Particles {
     d[o++] = s.size0 * scale; d[o++] = s.size1 * scale; d[o++] = s.drag; d[o++] = s.lift;
     d[o++] = s.r; d[o++] = s.g; d[o++] = s.b; d[o++] = s.alpha;
     d[o++] = Math.random(); d[o++] = s.glow; d[o++] = s.streak; d[o++] = s.shape;
-    if (this.dirtyFrom < 0) this.dirtyFrom = i;
-    else if (i < this.dirtyFrom) this.wrapped = true;
-    this.dirtyTo = i;
-    this.head = (i + 1) % this.capacity;
-    if (this.head === 0) this.wrapped = true;
+    if (this.dirtyFrom < 0 || i < this.dirtyFrom) this.dirtyFrom = i;
+    if (i > this.dirtyTo) this.dirtyTo = i;
+    this.head = i + 1;
+  }
+
+  /** Most particles alive at once; lower tiers get fewer. Live particles above a lowered limit are dropped. */
+  setLimit(limit: number): void {
+    this.limit = Math.min(Math.max(limit, 1), this.capacity);
+    this.count = Math.min(this.count, this.limit);
+    this.head = Math.min(this.head, this.count);
+  }
+
+  /** Slots submitted to the GPU this frame. */
+  get drawn(): number {
+    return this.count;
   }
 
   /** Call once per frame before rendering. */
@@ -257,10 +277,14 @@ export class Particles {
       (u.uFogColor!.value as THREE.Color).copy(fog.color);
       u.uFogDensity!.value = fog instanceof THREE.FogExp2 ? fog.density : 1.2 / (fog as THREE.Fog).far;
     }
+    // Draw only up to the last live particle.
+    while (this.count > 0 && this.expire[this.count - 1]! <= time) this.count--;
+    if (this.head > this.count) this.head = this.count;
+    (this.mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = this.count;
+    this.mesh.visible = this.count > 0;
     if (this.dirtyFrom >= 0) {
       this.buffer.clearUpdateRanges();
-      if (this.wrapped || this.dirtyTo < this.dirtyFrom) this.buffer.addUpdateRange(0, this.capacity * STRIDE);
-      else this.buffer.addUpdateRange(this.dirtyFrom * STRIDE, (this.dirtyTo - this.dirtyFrom + 1) * STRIDE);
+      this.buffer.addUpdateRange(this.dirtyFrom * STRIDE, (this.dirtyTo - this.dirtyFrom + 1) * STRIDE);
       this.buffer.needsUpdate = true;
     }
   }
@@ -280,7 +304,11 @@ export class Particles {
 export const fx: { particles: Particles | null; quality: Quality } = { particles: null, quality: 'high' };
 export type Quality = 'low' | 'medium' | 'high';
 
-export function qualityFromUrl(): Quality {
+/** Most live particles per graphics tier. */
+export const PARTICLE_LIMIT: Record<QualityTier, number> = { low: 2500, medium: 8000, high: 16000, ultra: 28000 };
+
+/** Effects detail follows the graphics tier (settings.graphics.quality or ?quality=); ?fx= overrides it for testing. */
+export function fxQuality(tier: QualityTier): Quality {
   const q = new URLSearchParams(location.search).get('fx');
-  return q === 'low' || q === 'medium' || q === 'high' ? q : 'high';
+  return q === 'low' || q === 'medium' || q === 'high' ? q : tier === 'ultra' ? 'high' : tier;
 }

@@ -223,10 +223,16 @@ function grabScene(renderer: THREE.WebGLRenderer): void {
     sceneCopy.ok = true;
     return;
   }
-  if (!(sceneCopy.tex instanceof THREE.FramebufferTexture) || !sceneCopy.size.equals(tmpSize)) {
-    if (sceneCopy.tex instanceof THREE.FramebufferTexture) sceneCopy.tex.dispose();
+  // The copy must match what is bound: half-float in the post chain, 8-bit (without alpha, if the canvas has none)
+  // when a menu or the Low tier draws straight to the canvas. A mismatch is a GL_INVALID_OPERATION.
+  const type = target ? target.texture.type : THREE.UnsignedByteType;
+  const format = target || renderer.getContextAttributes().alpha ? THREE.RGBAFormat : THREE.RGBFormat;
+  const old = sceneCopy.tex;
+  if (!(old instanceof THREE.FramebufferTexture) || !sceneCopy.size.equals(tmpSize) || old.type !== type || old.format !== format) {
+    if (old instanceof THREE.FramebufferTexture) old.dispose();
     sceneCopy.tex = new THREE.FramebufferTexture(tmpSize.x, tmpSize.y);
-    if (target) sceneCopy.tex.type = target.texture.type;
+    sceneCopy.tex.type = type;
+    sceneCopy.tex.format = format;
     sceneCopy.tex.minFilter = sceneCopy.tex.magFilter = THREE.LinearFilter;
     sceneCopy.size.copy(tmpSize);
   }
