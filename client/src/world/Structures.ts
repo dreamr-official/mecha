@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GRID_SIZE, GRID_SPACING, STRUCTURES, STRUCTURE_SITES, SUN_DIR, StructMaterial, structureAt, type StructPrim } from '@mach/shared';
+import { GRID_SIZE, GRID_SPACING, STRUCTURES, STRUCTURE_SITES, SUN_DIR, heightAt, StructMaterial, structureAt, type StructPrim } from '@mach/shared';
 import { ATMOSPHERE_GLSL, OUTPUT_GLSL, atmosphereUniforms, registerSurfaceMaterial } from './atmosphere';
 import { loadTextureArrays, type TextureArrays } from './Terrain';
 
@@ -142,7 +142,9 @@ void main() {
   else if (mat == 2) { base = vec3(0.16, 0.145, 0.125); rough = 0.55; layer = 1.0; }
   else if (mat == 3) { base = vec3(0.255, 0.07, 0.025); rough = 0.85; layer = 2.0; }
   else if (mat == 4) { base = vec3(0.075, 0.064, 0.056); rough = 0.42; panelDepth = 0.35; }
-  else { base = vec3(0.02, 0.0155, 0.013); rough = 0.9; layer = 1.0; }
+  else if (mat == 5) { base = vec3(0.02, 0.0155, 0.013); rough = 0.9; layer = 1.0; }
+  else if (mat == 6) { base = vec3(0.50, 0.41, 0.31); rough = 0.97; layer = 0.0; panelDepth = 0.0; }
+  else { base = vec3(0.0); panelDepth = 0.0; }
 
   // Texture at two scales so it holds from 30 m to 3 km.
   float t0 = 14.0, t1 = 96.0;
@@ -197,10 +199,18 @@ void main() {
   if (mat <= 1) albedo = mix(albedo, albedo * vec3(0.45, 0.26, 0.15), streak * 0.75);
   else if (mat == 2 || mat == 3) albedo = mix(albedo, vec3(0.19, 0.06, 0.025) * tex, smoothstep(0.35, 0.8, n2 + 0.35 * n3) * 0.7);
   albedo *= 0.8 + 0.4 * n2;
-  if (mat != 4) {
+  if (mat == 6) {
+    // Drifted sand: wind ripples, no grime.
+    albedo = base * mix(vec3(1.0), texB, 0.5) * (0.9 + 0.2 * n2);
+    nt = vec2(sin(uv.x * 2.1 + n2 * 9.0), 0.0) * 0.25 * nearW;
+  } else if (mat != 4) {
     float ground = shadowCeilingGround(vWorld.xz);
-    float sandUp = 1.0 - smoothstep(4.0, 26.0 + 30.0 * n2, vWorld.y - ground);
-    albedo = mix(albedo, vec3(0.50, 0.41, 0.31), sandUp * 0.75);
+    float above = vWorld.y - ground;
+    float sandUp = 1.0 - smoothstep(4.0, 26.0 + 30.0 * n2, above);
+    // A tide mark of grime and scour above the sand line, ragged along the wall.
+    float tide = (1.0 - smoothstep(18.0, 50.0 + 60.0 * n1, above)) * (topFace ? 0.0 : 1.0);
+    albedo *= 1.0 - 0.38 * tide * (0.5 + 0.5 * n3);
+    albedo = mix(albedo, vec3(0.50, 0.41, 0.31), sandUp * 0.85);
     // Wind-blown dust lies on every upward face.
     albedo = mix(albedo, vec3(0.48, 0.40, 0.30), smoothstep(0.6, 1.0, N.y) * (0.35 + 0.35 * n2));
     rough = mix(rough, 0.95, max(sandUp, streak));
@@ -229,7 +239,7 @@ void main() {
   float ao = mix(1.0, arm.r, nearW) * (1.0 - 0.6 * recess) * (1.0 - 0.3 * seam);
   ao *= mix(0.55, 1.0, smoothstep(-1.0, -0.2, N.y));
   // Walls darken into the ground they stand on.
-  if (!topFace) ao *= mix(0.55, 1.0, smoothstep(0.0, 14.0, vWorld.y - shadowCeilingGround(vWorld.xz)));
+  if (!topFace && mat != 6) ao *= mix(0.55, 1.0, smoothstep(0.0, 14.0, vWorld.y - shadowCeilingGround(vWorld.xz)));
   vec3 ambient = mix(uGroundBounce, uSkyAmbient, up) * ao;
   ambient += uSunColor * vec3(0.5, 0.4, 0.3) * 0.07 * clamp(0.6 - nl * 0.4, 0.0, 1.0) * (1.0 - 0.5 * up);
   vec3 color = albedo / PI * (uSunColor * max(nl, 0.0) * shadow + ambient);
@@ -256,12 +266,19 @@ void main() {
     float r = length(d);
     float fw = max(fwidth(uv.x), fwidth(uv.y));
     // A lamp under a pixel across is spread over that pixel rather than lost.
-    float radius = max(0.45, 0.9 * fw);
-    float core = (1.0 - smoothstep(radius * 0.5, radius, r)) * min(1.0, 0.45 / radius);
+    float radius = max(0.6, 0.9 * fw);
+    float core = (1.0 - smoothstep(radius * 0.5, radius, r)) * min(1.0, 0.6 / radius);
     // The pool it throws down the wall, visible wherever the sun is not.
     float pool = step(0.0, d.y) * exp(-length(d * vec2(1.0, 0.4)) / 3.5) * (1.0 - smoothstep(4.0, 40.0, fw));
     vec3 lamp = vec3(1.0, 0.56, 0.22);
-    color += lit * lamp * (core * 26.0 + pool * 1.6 * albedo);
+    color += lit * lamp * (core * 140.0 + pool * 4.0 * albedo);
+  }
+
+  // Flare flame: brightest at the lip, flickering.
+  if (mat == 7) {
+    float h = clamp(vLocal.y / vSize.y * 0.5 + 0.5, 0.0, 1.0);
+    float flick = 0.75 + 0.25 * texture2D(uNoiseTex, vec2(uTime * 0.9 + seed * 7.0, h * 0.3)).r;
+    color = mix(vec3(1.0, 0.42, 0.1), vec3(1.0, 0.16, 0.03), h) * 420.0 * flick * (1.0 - 0.6 * h);
   }
 
   gl_FragColor = vec4(surfaceOutput(color, vWorld), 1.0);
@@ -272,6 +289,9 @@ void main() {
 /** A drawn primitive: a collision primitive or a piece of dressing, with its shading seed. */
 interface Drawn { p: StructPrim; seed: number }
 
+const SAND = 6 as StructMaterial;
+const FLAME = 7 as StructMaterial;
+const ground = (x: number, z: number) => heightAt(x, z);
 const DRESS_REACH = 2.5; // dressing stays inside the 3 m radius aircraft are tested with
 
 /**
@@ -292,7 +312,7 @@ function dress(density: number): Drawn[] {
     const c = Math.cos(p.yaw);
     const s = Math.sin(p.yaw);
     const add = (kind: 'box' | 'cyl', material: StructMaterial, lx: number, y: number, lz: number, hx: number, hy: number, hz: number, taper = 1) => {
-      const keep = rand() <= density;
+      const keep = rand() <= density || material === FLAME;
       const seed = rand();
       if (!keep) return;
       out.push({ p: { kind, x: p.x + c * lx + s * lz, y, z: p.z - s * lx + c * lz, hx, hy, hz, yaw: p.yaw, taper, material, family: p.family }, seed });
@@ -304,6 +324,11 @@ function dress(density: number): Drawn[] {
     const at = (h: number) => 1 + (p.taper - 1) * (h / height);
 
     if (p.kind === 'cyl') {
+      // Flares burn at the tip of the tallest towers; lesser stacks carry a warm beacon ring.
+      if (p.family === 'refinery' && height > 400) add('cyl', FLAME, 0, top + 21, 0, 9, 21, 9, 0.25);
+      else if (p.family === 'refinery' && height > 200) add('cyl', FLAME, 0, top - 6, 0, p.hx * p.taper + 0.6, 0.7, p.hx * p.taper + 0.6);
+      // Sand banked against the foot.
+      if (p.hx >= 10 && base < ground(p.x, p.z) + 1) add('cyl', SAND, 0, base + 6.5, 0, p.hx + 9, 3.5, p.hx + 9, (p.hx + 1) / (p.hx + 9));
       if (p.hx < 6 || height < 40) return;
       const skin = p.material === StructMaterial.Soot || p.material === StructMaterial.Steel ? StructMaterial.Steel : p.material;
       // Flanges up the shell, a rim, and a gallery near the top of tall stacks.
@@ -373,6 +398,12 @@ function dress(density: number): Drawn[] {
           }
         }
       }
+    }
+    // Sand banked against the foot, deeper on the windward side.
+    if (base < ground(p.x, p.z) + 1) {
+      const h = 3 + 3 * rand();
+      const reach = 9 + 6 * rand();
+      add('box', SAND, -reach * 0.35, base + 3 + h, 0, p.hx + reach, h, p.hz + reach * 0.7, Math.min((p.hx + 1) / (p.hx + reach), (p.hz + 1) / (p.hz + reach * 0.7)));
     }
     // Plinth and cornice.
     add('box', StructMaterial.Concrete, 0, base + 5, 0, p.hx + DRESS_REACH, 5, p.hz + DRESS_REACH, at(10));

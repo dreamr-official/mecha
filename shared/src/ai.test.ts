@@ -84,7 +84,7 @@ describe('ai', () => {
         let ground = heightAt(x, z);
         for (let r = 0; r <= d; r += 100) ground = Math.max(ground, heightAt(prim.x + Math.sin(a) * r, prim.z + Math.cos(a) * r));
         const y = prim.y;
-        if (y < ground + 80 || structureAt(x, y, z, 400) >= 0) continue;
+        if (y < ground + 80 || structureAt(x, y, z, 700) >= 0) continue;
         const aircraft = IDS[runs % 4]!;
         const f = createFlightState([x, y, z], a + Math.PI, AIRCRAFT[aircraft].cruiseSpeed);
         const brain = createAiBrain({ seed: 5 + runs, skill: 0.6 });

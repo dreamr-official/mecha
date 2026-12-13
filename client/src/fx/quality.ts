@@ -51,7 +51,7 @@ export interface QualitySettings {
 const TIERS: Record<QualityTier, QualitySettings> = {
   low: { tier: 'low', maxPixelRatio: 0.75, minScale: 0.5, post: false, anisotropy: 1, msaa: 0, terrainLodRange: 1300, drawDistance: 30000, terrainFar: 900, terrainSimple: true, terrainDetail: 0, shadowResolution: 1024, bloom: false, lightShafts: 0, clouds: 0, motionBlur: false, lens: false, dustStreaks: 0, dustSheets: 0, scatterDensity: 0 },
   medium: { tier: 'medium', maxPixelRatio: 1.25, minScale: 0.5, post: true, anisotropy: 4, msaa: 0, terrainLodRange: 1700, drawDistance: 46000, terrainFar: 3600, terrainSimple: false, terrainDetail: 1, shadowResolution: 2048, bloom: true, lightShafts: 0, clouds: 1, motionBlur: false, lens: true, dustStreaks: 500, dustSheets: 48, scatterDensity: 0.5 },
-  high: { tier: 'high', maxPixelRatio: 1.5, minScale: 0.5, post: true, anisotropy: 8, msaa: 4, terrainLodRange: 2200, drawDistance: 70000, terrainFar: 5000, terrainSimple: false, terrainDetail: 2, shadowResolution: 4096, bloom: true, lightShafts: 16, clouds: 1, motionBlur: true, lens: true, dustStreaks: 1400, dustSheets: 110, scatterDensity: 1 },
+  high: { tier: 'high', maxPixelRatio: 1.5, minScale: 0.5, post: true, anisotropy: 8, msaa: 0, terrainLodRange: 2200, drawDistance: 70000, terrainFar: 5000, terrainSimple: false, terrainDetail: 2, shadowResolution: 4096, bloom: true, lightShafts: 16, clouds: 1, motionBlur: true, lens: true, dustStreaks: 1400, dustSheets: 110, scatterDensity: 1 },
   ultra: { tier: 'ultra', maxPixelRatio: 2, minScale: 0.6, post: true, anisotropy: 16, msaa: 4, terrainLodRange: 3000, drawDistance: 100000, terrainFar: 6000, terrainSimple: false, terrainDetail: 2, shadowResolution: 4096, bloom: true, lightShafts: 32, clouds: 2, motionBlur: true, lens: true, dustStreaks: 2600, dustSheets: 180, scatterDensity: 1 },
 };
 
@@ -61,6 +61,15 @@ const urlTier = new URLSearchParams(location.search).get('quality');
 
 function initialTier(): QualityTier {
   return isTier(urlTier) ? urlTier : getSettings().graphics.quality;
+}
+
+// ?q.<field>=<value> overrides one field of every tier, for measuring what a feature costs.
+for (const [key, value] of new URLSearchParams(location.search)) {
+  if (!key.startsWith('q.')) continue;
+  const field = key.slice(2);
+  for (const tier of Object.values(TIERS) as unknown as Record<string, unknown>[]) {
+    if (field in tier && field !== 'tier') tier[field] = typeof tier[field] === 'boolean' ? value === '1' || value === 'true' : Number(value);
+  }
 }
 
 class Quality {
