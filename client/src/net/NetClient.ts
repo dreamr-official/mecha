@@ -183,6 +183,8 @@ export class NetClient implements System {
     (window as unknown as { machNet: NetClient }).machNet = this;
     // Without a code the menus decide when to join (enterRoom, createRoom, joinRoom).
     this.options = { ...this.options, bots: this.options.bots ?? (params.has('bots') ? num('bots') : undefined) };
+    // Applies to the next room joined; the menus only change pilot while offline.
+    ctx.events.on('pilot', (pilot) => { this.options = { ...this.options, ...pilot }; });
     if (this.options.code === undefined) return;
     // Not awaited: the game starts at once and the pilot flies solo until the server answers.
     this.connect(this.options, 'joinOrCreate')

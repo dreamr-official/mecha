@@ -56,6 +56,8 @@ export interface ClientEvents {
   phase: { phase: GamePhase; previous: GamePhase };
   /** Player settings, emitted once after init and on every change. */
   settings: Settings;
+  /** The pilot chose a callsign and aircraft in the menus; applies to the local aircraft and to the next room joined. */
+  pilot: { name: string; aircraft: AircraftId };
   /** Interface moments that other systems (audio) may want to score. */
   ui: { cue: UiCue; value?: number };
 }

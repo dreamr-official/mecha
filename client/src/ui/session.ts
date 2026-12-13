@@ -17,13 +17,8 @@ export interface SessionAdapter {
   active(): FlightPlan;
   /** Whether the pilot arrived through an invite link (a private room in the URL). */
   invited(): boolean;
-  /** True when this page load is the second half of a launch that needed a restart. */
-  resuming(): boolean;
-  /**
-   * Commits a plan. Resolves `ready` when the running game already matches it;
-   * resolves `restarting` when the page is about to reload into it.
-   */
-  commit(plan: FlightPlan): Promise<'ready' | 'restarting'>;
+  /** Commits a plan: the running game takes on its callsign and aircraft, and `connect` will join its room. */
+  commit(plan: FlightPlan): void;
   /** Joins the committed plan's room. Never rejects: the pilot flies solo until, or unless, it succeeds. */
   connect(): void;
   /** Starts waking a sleeping server; call when the menus open. */
@@ -68,7 +63,6 @@ export interface NetSource {
 export const OPEN_ROOM = 'open';
 const CODE_ALPHABET = 'ACDEFGHJKLMNPQRTUVWXY34679'; // no look-alikes (0/O, 1/I, 5/S, 8/B, 2/Z)
 const PLAN_KEY = 'mach.pilot.v1';
-const RESUME_KEY = 'mach.launch';
 
 export function generateRoomCode(random: () => number = Math.random): string {
   let code = '';
@@ -109,18 +103,16 @@ export function planToQuery(plan: FlightPlan): string {
 }
 
 /**
- * Live implementation on the multiplayer client. Callsign and aircraft are fixed when the game
- * starts (`?name&aircraft`), so changing either reloads into the new URL; a flag in sessionStorage
- * tells the next page load to skip the menus and go straight to the launch sequence. The room is
- * joined at launch, never at page load.
+ * Live implementation on the multiplayer client. The room is joined at launch, never at page load;
+ * `?room&name&aircraft` only pre-fill the menus.
  */
 export class NetSession implements SessionAdapter {
   private readonly plan: FlightPlan;
-  private readonly wasResuming: boolean;
   private readonly wasInvited: boolean;
 
-  constructor(private source: NetSource, private loc: Location = window.location) {
-    // Must mirror main.ts: these are the values the running game actually used.
+  /** `apply` hands a changed callsign or aircraft to the running game. */
+  constructor(private source: NetSource, private apply: (pilot: { name: string; aircraft: AircraftId }) => void, private loc: Location = window.location) {
+    // Must mirror main.ts: these are the values the running game started with.
     const q = new URLSearchParams(loc.search);
     const aircraft = q.get('aircraft');
     const room = q.get('room');
@@ -130,29 +122,19 @@ export class NetSession implements SessionAdapter {
       room: room === null || room.toLowerCase() === OPEN_ROOM ? OPEN_ROOM : normalizeRoomCode(room) || OPEN_ROOM,
     };
     this.wasInvited = this.plan.room !== OPEN_ROOM;
-    let flag = false;
-    try {
-      flag = sessionStorage.getItem(RESUME_KEY) === '1';
-      sessionStorage.removeItem(RESUME_KEY);
-    } catch { /* storage unavailable */ }
-    this.wasResuming = flag;
   }
 
   private net() { return this.source.current; }
 
   active() { return { ...this.plan }; }
-  invited() { return this.wasInvited && !this.wasResuming; }
-  resuming() { return this.wasResuming; }
+  invited() { return this.wasInvited; }
 
-  commit(plan: FlightPlan): Promise<'ready' | 'restarting'> {
+  commit(plan: FlightPlan) {
     rememberPilot(plan);
-    if (plan.name === this.plan.name && plan.aircraft === this.plan.aircraft) {
-      this.plan.room = plan.room;
-      return Promise.resolve('ready');
-    }
-    try { sessionStorage.setItem(RESUME_KEY, '1'); } catch { /* the menus simply show again */ }
-    this.loc.assign(`${this.loc.pathname}${planToQuery(plan)}`);
-    return Promise.resolve('restarting');
+    if (plan.name !== this.plan.name || plan.aircraft !== this.plan.aircraft) this.apply({ name: plan.name, aircraft: plan.aircraft });
+    Object.assign(this.plan, plan);
+    // Keep the address in step, so a refresh comes back as the same pilot.
+    try { history.replaceState(null, '', `${this.loc.pathname}${planToQuery(plan)}`); } catch { /* not essential */ }
   }
 
   connect() {

@@ -219,7 +219,7 @@ export class Menu {
       : st.state === 'reconnecting' ? 'Link lost. Reconnecting'
       : st.error ? `${st.error}. Flying solo` : 'Flying solo';
     this.link.textContent = text;
-    flag(this.link, 'warn', st.state !== 'connected' && st.state !== 'connecting');
+    flag(this.link, 'warn', st.state === 'waking' || st.state === 'reconnecting' || (st.state === 'offline' && st.error !== ''));
     flag(this.link, 'on', this.screen === 'launch' || this.screen === 'flight' || this.screen === 'pause');
   }
 

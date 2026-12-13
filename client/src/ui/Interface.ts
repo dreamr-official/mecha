@@ -19,7 +19,7 @@ const WHITE = '#fff4e2';
  */
 export class Interface implements System {
   private ctx!: GameContext;
-  private session: SessionAdapter = new NetSession(NetClient);
+  private session: SessionAdapter = new NetSession(NetClient, (pilot) => this.ctx.events.emit('pilot', pilot));
   private hangar!: Hangar;
   private menu!: Menu;
   private hud!: Hud;
@@ -65,14 +65,8 @@ export class Interface implements System {
 
     this.hangar.select(this.menu.aircraftIndex);
     this.hangar.enter(ctx);
-    if (this.session.resuming()) {
-      // Second half of a launch that had to restart the page: straight to the catapult.
-      this.menu.show('launch');
-      this.beginLaunch(true);
-    } else {
-      this.menu.show('title');
-      this.session.prewarm();
-    }
+    this.menu.show('title');
+    this.session.prewarm();
 
     this.installKeys();
     onSettings((s) => this.applySettings(s, true));
@@ -114,28 +108,17 @@ export class Interface implements System {
     if (this.pendingLaunch || this.phase !== 'menu') return;
     this.pendingLaunch = true;
     this.cue('select');
-    const active = this.session.active();
+    this.session.commit(plan);
     this.menu.show('launch');
-    if (plan.name === active.name && plan.aircraft === active.aircraft) {
-      void this.session.commit(plan);
-      this.beginLaunch(false);
-      return;
-    }
-    // The running game was started as another pilot or aircraft; restart into this one behind black.
-    this.fadeTo(1, 5, '#000');
-    window.setTimeout(() => void this.session.commit(plan), 260);
+    this.beginLaunch();
   }
 
-  private beginLaunch(fromBlack: boolean) {
-    this.hangar.startLaunch(fromBlack);
+  private beginLaunch() {
+    this.hangar.startLaunch();
     // Wake the server while the catapult charges.
     this.session.prewarm();
     this.setPhase('launch');
     this.cue('power');
-    if (fromBlack) {
-      this.fade.value = 1;
-      this.fadeTo(0, 1.6, '#000');
-    }
   }
 
   private updateLaunch() {

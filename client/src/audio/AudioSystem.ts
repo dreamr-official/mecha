@@ -50,7 +50,6 @@ export class AudioSystem implements System {
   private phase: GamePhase = 'menu';
   private unlocked = false;
   private failed = false;
-  private unlock: () => void = () => {};
   private faded = false;
 
   private launch = { stage: 0, t: 0 };
@@ -86,7 +85,6 @@ export class AudioSystem implements System {
       if (ac.state !== 'running') void ac.resume();
       this.unlocked = true;
     };
-    this.unlock = unlock;
     window.addEventListener('pointerdown', unlock, true);
     window.addEventListener('keydown', unlock, true);
     document.addEventListener('visibilitychange', () => {
@@ -217,9 +215,6 @@ export class AudioSystem implements System {
     this.phase = phase;
     if (phase === 'launch') {
       this.launch = { stage: 0, t: 0 };
-      // A launch that follows a page reload has had no key press on this page. Browsers that carry
-      // the earlier gesture across a same-site navigation start here; the rest stay silent until one.
-      this.unlock();
     }
     if (phase === 'flight') {
       this.flightT = 0;

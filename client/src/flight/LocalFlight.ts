@@ -36,6 +36,27 @@ export class LocalFlight implements System {
     ctx.events.emit('entityAdded', player);
     this.prevPos.fromArray(player.flight.pos);
     this.prevQuat.fromArray(player.flight.quat);
+    ctx.events.on('pilot', (pilot) => this.setPilot(ctx, pilot.aircraft, pilot.name));
+  }
+
+  /** Swaps the local aircraft and callsign in place; position and motion carry over. */
+  private setPilot(ctx: GameContext, aircraft: AircraftId, name: string) {
+    const p = ctx.player;
+    if (!p || (p.aircraft === aircraft && p.name === name)) return;
+    // Remove and re-add, so systems that keep per-entity state rebuild it for the new airframe.
+    ctx.events.emit('entityRemoved', p);
+    if (p.aircraft !== aircraft) {
+      const object = createAircraftObject(aircraft);
+      object.position.copy(p.object.position);
+      object.quaternion.copy(p.object.quaternion);
+      ctx.scene.remove(p.object);
+      ctx.scene.add(object);
+      p.object = object;
+      p.aircraft = this.aircraft = aircraft;
+      p.hp = AIRCRAFT[aircraft].hp;
+    }
+    p.name = this.name = name;
+    ctx.events.emit('entityAdded', p);
   }
 
   private spawn() {
