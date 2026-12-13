@@ -25,6 +25,8 @@ vec3 dustRadiance(vec3 p, vec3 viewDir) {
 function streakMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: { ...atmosphereUniforms, uCamVel: { value: new THREE.Vector3() }, uWind: { value: WIND }, uGround: { value: 0 }, uAmount: { value: 1 } },
+    // The quad is built facing along the view ray, in either winding.
+    side: THREE.DoubleSide,
     transparent: true,
     depthWrite: false,
     vertexShader: /* glsl */ `
