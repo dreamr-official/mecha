@@ -69,8 +69,9 @@ float terrainShadow(vec2 xz, float above) {
 // Optical depth of an exponential layer (density exp(-y/h)) along a ray of length d.
 float layerDepth(float y0, float dy, float d, float h) {
   float k = dy / h;
-  float f = abs(k) < 1e-3 ? 1.0 - 0.5 * k : (1.0 - exp(-k)) / k;
-  return d * exp(-max(y0, -200.0) / h) * f;
+  float a = max(y0, -200.0) / h;
+  // Written as a difference of two bounded exponentials: exp(-k) alone overflows on a long descent.
+  return d * (abs(k) < 1e-3 ? exp(-a) * (1.0 - 0.5 * k) : (exp(-a) - exp(-max(a + k, -8.0))) / k);
 }
 
 // Fog colour for a view direction: the sky at the horizon in that direction, so distance melts
@@ -96,7 +97,43 @@ vec3 applyHaze(vec3 color, vec3 cam, vec3 dir, float dist, float lit) {
   vec4 t = hazeTransmittance(cam, dir, dist);
   return color * t.rgb + hazeColor(dir) * (1.0 - t.rgb) * lit;
 }
+
+// Opaque world surfaces end with this. The haze is normally a screen pass; without one it is applied here.
+vec3 surfaceOutput(vec3 color, vec3 P) {
+  #ifdef FORWARD_HAZE
+  vec3 d = P - cameraPosition;
+  float dist = length(d);
+  color = applyHaze(color, cameraPosition, d / dist, dist, 1.0);
+  #endif
+  return color;
+}
 `;
+
+/** Ends a world fragment shader: tone maps and encodes when drawing straight to the canvas, no-ops into a render target. */
+export const OUTPUT_GLSL = /* glsl */ `
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+`;
+
+const forwardMaterials = new Set<THREE.ShaderMaterial>();
+let forwardHaze = false;
+
+/** Registers an opaque world material whose shader ends in surfaceOutput(). */
+export function registerSurfaceMaterial(m: THREE.ShaderMaterial): void {
+  forwardMaterials.add(m);
+  if (forwardHaze) m.defines.FORWARD_HAZE = 1;
+}
+
+/** Moves the haze between the screen pass (off) and the surface shaders (on). */
+export function setForwardHaze(on: boolean): void {
+  if (on === forwardHaze) return;
+  forwardHaze = on;
+  for (const m of forwardMaterials) {
+    if (on) m.defines.FORWARD_HAZE = 1;
+    else delete m.defines.FORWARD_HAZE;
+    m.needsUpdate = true;
+  }
+}
 
 /** Uniform entries every material using ATMOSPHERE_GLSL must spread into its uniforms. */
 export const atmosphereUniforms = atmosphere as unknown as Record<string, THREE.IUniform>;

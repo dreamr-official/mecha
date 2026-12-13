@@ -4,7 +4,7 @@ import {
   ToneMappingEffect, ToneMappingMode,
 } from 'postprocessing';
 import type { GameContext, System } from '../core/types';
-import { ATMOSPHERE_GLSL, atmosphere } from '../world/atmosphere';
+import { ATMOSPHERE_GLSL, atmosphere, setForwardHaze } from '../world/atmosphere';
 import { quality, type QualitySettings } from './quality';
 
 /** Aerial perspective: height fog tinted by the sky in the view direction, with terrain-shadowed light shafts. */
@@ -85,6 +85,173 @@ class HazeEffect extends Effect {
   }
 }
 
+/**
+ * Ray-marched cumulus in a slab well above the mesas, lit by the sun with a short shadow march.
+ * Top tier only: the cost is STEPS density samples per pixel that looks at the slab.
+ */
+class CloudEffect extends Effect {
+  constructor(steps: number) {
+    const uniforms = new Map<string, THREE.Uniform>(Object.entries(atmosphere).map(([k, v]) => [k, v as unknown as THREE.Uniform]));
+    uniforms.set('uInvProjection', new THREE.Uniform(new THREE.Matrix4()));
+    uniforms.set('uCameraWorld', new THREE.Uniform(new THREE.Matrix4()));
+    uniforms.set('uCameraPos', new THREE.Uniform(new THREE.Vector3()));
+    uniforms.set('uExposure', new THREE.Uniform(1));
+    uniforms.set('uWorld', new THREE.Uniform(1));
+    super('CloudEffect', /* glsl */ `
+      ${ATMOSPHERE_GLSL}
+      uniform mat4 uInvProjection;
+      uniform mat4 uCameraWorld;
+      uniform vec3 uCameraPos;
+      uniform float uExposure;
+      uniform float uWorld;
+      const float BASE = 3300.0;
+      const float TOP = 4700.0;
+      const vec2 WIND = vec2(9.0, 5.0);
+
+      // Value noise in 3D from the tiling 2D texture: two slices, offset per integer height.
+      float noise3(vec3 p) {
+        float i = floor(p.y);
+        float f = p.y - i;
+        f = f * f * (3.0 - 2.0 * f);
+        vec2 a = textureLod(uNoiseTex, (p.xz + i * vec2(37.0, 17.0)) / 256.0, 0.0).rg;
+        vec2 b = textureLod(uNoiseTex, (p.xz + (i + 1.0) * vec2(37.0, 17.0)) / 256.0, 0.0).rg;
+        return mix(a.x, b.x, f);
+      }
+      float density(vec3 p, bool cheap) {
+        float h = (p.y - BASE) / (TOP - BASE);
+        if (h < 0.0 || h > 1.0) return 0.0;
+        vec2 q = p.xz + WIND * uTime;
+        // Fields of cumulus with clear lanes between them.
+        // One noise texel spans 7 km and 2.6 km here.
+        vec2 c0 = q / (256.0 * 7000.0);
+        vec2 c1 = q / (256.0 * 2600.0) + 0.31;
+        float cover = textureLod(uNoiseTex, c0, 0.0).b * 0.6 + textureLod(uNoiseTex, c1, 0.0).g * 0.4;
+        float shape = noise3(vec3(q.x, p.y * 1.6, q.y) / 950.0);
+        // Flat bases, domed tops.
+        float profile = smoothstep(0.0, 0.08, h) * (1.0 - smoothstep(0.25, 1.0, h));
+        float d = shape * 0.75 + cover * 0.9 - 1.02 + 0.32 * profile - 0.3 * h;
+        if (d <= -0.12) return 0.0;
+        if (!cheap) d -= 0.16 * (1.0 - noise3(vec3(q.x, p.y, q.y) / 210.0)) + 0.07 * (1.0 - noise3(vec3(q.x, p.y, q.y) / 67.0));
+        return clamp(d, 0.0, 1.0) * 0.008;
+      }
+
+      void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
+        vec3 color = inputColor.rgb;
+        if (uWorld > 0.5) {
+          vec4 v = uInvProjection * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
+          vec3 dv = v.xyz / v.w;
+          vec3 dir = normalize(mat3(uCameraWorld) * dv);
+          float sceneDist = depth < 0.9999999 ? length(dv * (getViewZ(depth) / dv.z)) : 1.0e9;
+          // Where the ray is inside the slab.
+          float tb = (BASE - uCameraPos.y) / dir.y;
+          float tt = (TOP - uCameraPos.y) / dir.y;
+          float t0 = max(min(tb, tt), 0.0);
+          float t1 = min(min(max(tb, tt), sceneDist), 70000.0);
+          if (abs(dir.y) > 1e-4 && t1 > t0) {
+            float jitter = fract(52.9829189 * fract(dot(uv * resolution, vec2(0.06711056, 0.00583715))));
+            float stepLen = (t1 - t0) / float(CLOUD_STEPS);
+            float trans = 1.0;
+            vec3 light = vec3(0.0);
+            float tHit = 0.0;
+            float wHit = 0.0;
+            float mu = dot(dir, uSunDir);
+            // Forward peak plus a broad lobe, so cloud edges towards the sun glow.
+            float phase = 0.17 + 0.45 * pow(max(mu, 0.0), 8.0);
+            for (int i = 0; i < CLOUD_STEPS; i++) {
+              float t = t0 + (float(i) + jitter) * stepLen;
+              vec3 p = uCameraPos + dir * t;
+              float d = density(p, false);
+              if (d > 0.0) {
+                // Optical depth towards the sun.
+                float od = 0.0;
+                for (int j = 1; j <= 4; j++) od += density(p + uSunDir * (float(j) * float(j) * 45.0), true) * float(2 * j - 1) * 45.0;
+                float h = (p.y - BASE) / (TOP - BASE);
+                // The second term stands in for light scattered many times, which keeps thick cloud white.
+                vec3 sun = uSunColor * (exp(-od) + 0.55 * exp(-0.12 * od)) * phase;
+                vec3 amb = mix(uGroundBounce * 0.45, uSkyAmbient, h) / PI;
+                float a = 1.0 - exp(-d * stepLen);
+                light += trans * a * (sun + amb);
+                tHit += t * trans * a;
+                wHit += trans * a;
+                trans *= 1.0 - a;
+                if (trans < 0.02) break;
+              }
+            }
+            if (wHit > 0.0) {
+              // The haze between the camera and the cloud; exposure was applied to the scene already.
+              float tc = tHit / wHit;
+              vec3 c = applyHaze(light / wHit, uCameraPos, dir, tc, 1.0) * uExposure;
+              color = mix(color, c, 1.0 - trans);
+            }
+          }
+        }
+        outputColor = vec4(color, inputColor.a);
+      }
+    `, { attributes: EffectAttribute.DEPTH, uniforms, defines: new Map([['CLOUD_STEPS', String(steps)]]) });
+  }
+
+  setCamera(camera: THREE.PerspectiveCamera): void {
+    (this.uniforms.get('uInvProjection')!.value as THREE.Matrix4).copy(camera.projectionMatrixInverse);
+    (this.uniforms.get('uCameraWorld')!.value as THREE.Matrix4).copy(camera.matrixWorld);
+    (this.uniforms.get('uCameraPos')!.value as THREE.Vector3).setFromMatrixPosition(camera.matrixWorld);
+  }
+}
+
+/** Camera motion blur: each pixel is smeared along the path its world point took since the last frame. */
+class MotionBlurEffect extends Effect {
+  private previous = new THREE.Matrix4();
+  private current = new THREE.Matrix4();
+  private lastPos = new THREE.Vector3();
+  private pos = new THREE.Vector3();
+
+  constructor() {
+    super('MotionBlurEffect', /* glsl */ `
+      uniform mat4 uInvViewProjection;
+      uniform mat4 uPrevViewProjection;
+      uniform float uStrength;
+      void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
+        // Left homogeneous: the sky sits at infinity, where dividing by w would overflow.
+        vec4 prev = uPrevViewProjection * (uInvViewProjection * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0));
+        prev *= sign(prev.w);
+        if (uStrength <= 0.0 || abs(prev.w) < 1e-12) { outputColor = inputColor; return; }
+        vec2 vel = (uv - (prev.xy / prev.w * 0.5 + 0.5)) * uStrength;
+        // The aircraft in front of a chase camera moves with it: leave everything close alone.
+        vel *= smoothstep(60.0, 220.0, -getViewZ(depth));
+        float len = length(vel);
+        if (!(len >= 0.0008)) { outputColor = inputColor; return; }
+        vel *= min(1.0, 0.028 / len);
+        float jitter = fract(52.9829189 * fract(dot(uv * resolution, vec2(0.06711056, 0.00583715)))) - 0.5;
+        vec3 sum = inputColor.rgb;
+        for (int i = 1; i < 8; i++) {
+          vec2 o = vel * ((float(i) + jitter) / 8.0 - 0.5);
+          sum += texture2D(inputBuffer, uv + o).rgb;
+        }
+        outputColor = vec4(sum / 8.0, inputColor.a);
+      }
+    `, {
+      attributes: EffectAttribute.CONVOLUTION | EffectAttribute.DEPTH,
+      uniforms: new Map<string, THREE.Uniform>([
+        ['uInvViewProjection', new THREE.Uniform(new THREE.Matrix4())],
+        ['uPrevViewProjection', new THREE.Uniform(new THREE.Matrix4())],
+        ['uStrength', new THREE.Uniform(0)],
+      ]),
+    });
+  }
+
+  /** `dt` scales the smear to a 1/120 s shutter whatever the frame rate. */
+  setCamera(camera: THREE.PerspectiveCamera, dt: number): void {
+    this.pos.setFromMatrixPosition(camera.matrixWorld);
+    // A cut (respawn, menu) must not smear across the whole frame.
+    const cut = this.pos.distanceTo(this.lastPos) > 400 || dt <= 0;
+    (this.uniforms.get('uPrevViewProjection')!.value as THREE.Matrix4).copy(this.previous);
+    this.current.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    (this.uniforms.get('uInvViewProjection')!.value as THREE.Matrix4).copy(this.current).invert();
+    this.uniforms.get('uStrength')!.value = cut ? 0 : Math.min(1, 1 / 120 / dt);
+    this.previous.copy(this.current);
+    this.lastPos.copy(this.pos);
+  }
+}
+
 /** Display-referred finish: grade, vignette, a trace of chromatic fringe and grain. */
 class FinishEffect extends Effect {
   constructor(lens: boolean) {
@@ -135,19 +302,25 @@ export const EXPOSURE = 0.30;
  * Takes over frame rendering through ctx.renderFrame.
  */
 export class PostFX implements System {
-  private composer!: EffectComposer;
+  /** Null on tiers without a post chain. */
+  private composer: EffectComposer | null = null;
   private haze!: HazeEffect;
   private finish!: FinishEffect;
+  private clouds: CloudEffect | null = null;
+  private blur: MotionBlurEffect | null = null;
+  /** Full-screen passes in the chain, for the performance overlay. */
+  passes = 0;
   private ctx!: GameContext;
   private width = 1;
   private height = 1;
   private frameAvg = 1 / 60;
   private cooldown = 2;
+  private lastFrame = performance.now();
+  private starved = 0;
   private worldLayer = new THREE.Layers();
 
   init(ctx: GameContext): void {
     this.ctx = ctx;
-    ctx.renderer.toneMapping = THREE.NoToneMapping;
     ctx.renderer.info.autoReset = false;
     this.build(quality.settings);
     quality.onChange((s) => this.build(s));
@@ -166,6 +339,16 @@ export class PostFX implements System {
   private build(s: QualitySettings): void {
     const { renderer, scene, camera } = this.ctx;
     this.composer?.dispose();
+    this.composer = null;
+    this.clouds = null;
+    this.blur = null;
+    setForwardHaze(!s.post);
+    quality.scale = 1;
+    if (!s.post) {
+      this.passes = 0;
+      this.applySize();
+      return;
+    }
     const maxSamples = renderer.capabilities.maxSamples;
     // Without renderable half-float targets the chain runs in 8 bits rather than not at all.
     const hdr = renderer.extensions.has('EXT_color_buffer_half_float') || renderer.extensions.has('EXT_color_buffer_float');
@@ -174,6 +357,13 @@ export class PostFX implements System {
     this.haze = new HazeEffect(s.lightShafts);
     (this.haze.uniforms.get('uExposure') as THREE.Uniform).value = EXPOSURE;
     this.composer.addPass(new EffectPass(camera, this.haze));
+    this.clouds = s.clouds === 2 ? new CloudEffect(s.tier === 'ultra' ? 40 : 24) : null;
+    if (this.clouds) {
+      (this.clouds.uniforms.get('uExposure') as THREE.Uniform).value = EXPOSURE;
+      this.composer.addPass(new EffectPass(camera, this.clouds));
+    }
+    this.blur = s.motionBlur ? new MotionBlurEffect() : null;
+    if (this.blur) this.composer.addPass(new EffectPass(camera, this.blur));
     this.finish = new FinishEffect(s.lens);
     const effects: Effect[] = [];
     if (s.bloom) effects.push(new BloomEffect({ mipmapBlur: true, luminanceThreshold: 1.0, luminanceSmoothing: 0.25, intensity: 0.4, radius: 0.72, levels: 7 }));
@@ -181,7 +371,7 @@ export class PostFX implements System {
     if (s.msaa === 0) effects.push(new SMAAEffect({ preset: s.tier === 'low' ? SMAAPreset.LOW : SMAAPreset.MEDIUM }));
     this.composer.addPass(new EffectPass(camera, ...effects));
     this.composer.addPass(new EffectPass(camera, this.finish));
-    quality.scale = 1;
+    this.passes = this.composer.passes.length;
     this.applySize();
   }
 
@@ -192,37 +382,62 @@ export class PostFX implements System {
     this.composer?.setSize(this.width, this.height);
   }
 
-  /** Step the render scale to hold 60 FPS: drop quickly, recover slowly. */
-  private adapt(dt: number): void {
-    this.frameAvg += (dt - this.frameAvg) * 0.05;
+  /** Step the render scale to hold 60 FPS: drop in proportion to the overrun, recover slowly. */
+  private adapt(world: boolean): void {
+    // Wall-clock frame time: the simulation's dt is clamped, which would hide how far over budget a frame is.
+    const now = performance.now();
+    const dt = Math.min((now - this.lastFrame) / 1000, 1);
+    this.lastFrame = now;
+    this.frameAvg += (dt - this.frameAvg) * (dt > this.frameAvg ? 0.25 : 0.05);
     this.cooldown -= dt;
     if (!quality.dynamicResolution || this.cooldown > 0) return;
+    this.cooldown = 0.5;
     const s = quality.settings;
     const ms = this.frameAvg * 1000;
     let scale = quality.scale;
-    if (ms > 19.5) scale = Math.max(s.minScale, scale - (ms > 26 ? 0.15 : 0.08));
+    // Fill cost goes with the square of the scale, so aim straight for the budget instead of stepping.
+    if (ms > 19.5) scale = Math.max(s.minScale, scale * Math.max(0.6, Math.sqrt(17 / ms)));
     else if (ms < 15.2) scale = Math.min(1, scale + 0.05);
+    // Resolution alone cannot rescue this machine: after three seconds under 20 FPS at the floor, drop a tier.
+    this.starved = ms > 50 && quality.scale <= s.minScale && world ? this.starved + 1 : 0;
+    if (this.starved >= 6 && quality.degrade()) {
+      this.starved = 0;
+      return;
+    }
     if (scale !== quality.scale) {
       quality.scale = scale;
       this.applySize();
-      this.cooldown = scale < 1 && ms > 19.5 ? 0.75 : 2.5;
+      // Start the average again at the new size, or the old frames trigger a second drop.
+      this.frameAvg = 1 / 60;
+      this.cooldown = ms > 19.5 ? 0.5 : 2.5;
     }
   }
 
   private render(dt: number): void {
-    const { renderer, camera, time } = this.ctx;
-    this.adapt(dt);
+    const { renderer, scene, camera, time } = this.ctx;
+    // Menus draw their own set on another layer, lit for a plain exposure of 1 and without outdoor haze.
+    const world = camera.layers.test(this.worldLayer);
+    this.adapt(world);
+    atmosphere.uTime.value = time;
+    renderer.info.reset();
+    if (!world || !this.composer) {
+      // One draw of the scene straight to the canvas: materials tone map and encode themselves.
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = world ? EXPOSURE : 1;
+      renderer.render(scene, camera);
+      this.blur?.setCamera(camera, 0);
+      return;
+    }
+    renderer.toneMapping = THREE.NoToneMapping;
     camera.updateMatrixWorld();
     this.haze.setCamera(camera);
-    // Menus draw their own set on another layer, lit for a plain exposure of 1 and without outdoor haze.
-    (this.haze.uniforms.get('uWorld') as THREE.Uniform).value = camera.layers.test(this.worldLayer) ? 1 : 0;
-    atmosphere.uTime.value = time;
+    this.clouds?.setCamera(camera);
+    this.blur?.setCamera(camera, dt);
     (this.finish.uniforms.get('uTimeSeed') as THREE.Uniform).value = (time * 60) % 1000;
-    renderer.info.reset();
     this.composer.render(dt);
   }
 
   dispose(): void {
-    this.composer.dispose();
+    this.composer?.dispose();
   }
 }

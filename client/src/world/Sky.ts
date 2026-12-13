@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { SUN_DIR } from '@mach/shared';
-import { ATMOSPHERE_GLSL, atmosphere, atmosphereUniforms } from './atmosphere';
+import { ATMOSPHERE_GLSL, OUTPUT_GLSL, atmosphere, atmosphereUniforms } from './atmosphere';
 
 // Single-scattering Rayleigh + Mie + ozone atmosphere (coefficients after Bruneton / Hillaire),
 // integrated once into a texture because DUST's sun never moves.
@@ -280,6 +280,7 @@ export class Sky {
           }
           #endif
           gl_FragColor = vec4(col + sun, 1.0);
+          ${OUTPUT_GLSL}
         }`,
     });
     const tri = new THREE.BufferGeometry();
@@ -291,6 +292,13 @@ export class Sky {
       this.domeMaterial.uniforms.uInvProjection.value.copy((camera as THREE.PerspectiveCamera).projectionMatrixInverse);
       this.domeMaterial.uniforms.uCameraWorld.value.copy(camera.matrixWorld);
     };
+  }
+
+  setClouds(on: boolean): void {
+    const v = on ? 1 : 0;
+    if (this.domeMaterial.defines.CLOUDS === v) return;
+    this.domeMaterial.defines.CLOUDS = v;
+    this.domeMaterial.needsUpdate = true;
   }
 
   dispose(): void {
