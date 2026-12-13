@@ -101,7 +101,7 @@ export class DistantMarkers {
       b.copy(ahead).project(cam);
       const heading = Math.atan2((b.x - a.x) * cam.aspect, b.y - a.y);
       this.position.setXYZ(n, pos.x, pos.y, pos.z);
-      this.info.setXYZ(n, -heading, opacity, viewOf(e.object)?.hostile ? 1 : 0);
+      this.info.setXYZ(n, heading, opacity, viewOf(e.object)?.hostile ? 1 : 0);
       n++;
     }
     this.points.geometry.setDrawRange(0, n);
