@@ -443,6 +443,7 @@ export class AudioSystem implements System {
     else if (c?.lockedBy) kind = 'locked';
     else if (stalling) kind = 'stall';
     else if (lock > 0.02 && lock < 1) kind = 'acquire';
+    if (p.hp <= 0) kind = ''; // a wreck has nothing left to warn
     if (kind !== this.warn.kind) {
       this.warn.kind = kind;
       this.warn.next = now;

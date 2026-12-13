@@ -257,7 +257,31 @@ class Painter:
         # Height: grooves and rivet dimples cut into a flat skin, plus a faint oil-canning between frames.
         low = rng.random((n // 64 + 2, n // 64 + 2)).astype(np.float32)
         low = np.asarray(Image.fromarray((low * 255).astype(np.uint8)).resize((n, n), Image.BICUBIC), dtype=np.float32) / 255.0
-        height = -1.0 * lines - 1.8 * gaps - 0.35 * rivets + 0.25 * (low - 0.5)
+        # Panels: every region enclosed by grooves gets its own value, found by spreading random
+        # seeds until each region agrees on its largest one.
+        q = 4
+        wall = (lines + gaps).clip(0, 1).reshape(n // q, q, n // q, q).max((1, 3)) > 0.25
+        seed_v = rng.random((n // q, n // q)).astype(np.float32)
+        seed_v[wall] = 0
+        for _ in range(n // q):
+            grown = seed_v.copy()
+            grown[1:, :] = np.maximum(grown[1:, :], seed_v[:-1, :])
+            grown[:-1, :] = np.maximum(grown[:-1, :], seed_v[1:, :])
+            grown[:, 1:] = np.maximum(grown[:, 1:], seed_v[:, :-1])
+            grown[:, :-1] = np.maximum(grown[:, :-1], seed_v[:, 1:])
+            grown[wall] = 0
+            if np.array_equal(grown, seed_v):
+                break
+            seed_v = grown
+        ident = np.asarray(Image.fromarray(seed_v).resize((n, n), Image.NEAREST), dtype=np.float32)
+        panel = np.modf(ident * 977.13)[0]          # tone, 0..1 per panel
+        panel2 = np.modf(ident * 3331.7)[0]         # an independent value for finish
+        soft = lambda a, r: np.asarray(Image.fromarray((a * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(r * SS)), dtype=np.float32) / 255.0
+        panel, panel2 = soft(panel, 0.5), soft(panel2, 0.5)
+        fine = rng.random((n // 2, n // 2)).astype(np.float32)
+        fine = np.asarray(Image.fromarray((fine * 255).astype(np.uint8)).resize((n, n), Image.BICUBIC), dtype=np.float32) / 255.0
+        # Skin panels sit at slightly different heights, so their edges catch the light.
+        height = -0.8 * lines - 1.8 * gaps - 0.5 * rivets + 0.22 * (low - 0.5) + 0.3 * (panel - 0.5) + 0.05 * (fine - 0.5)
         hb = np.asarray(Image.fromarray(((height + 3) / 4 * 255).clip(0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(0.6 * SS)), dtype=np.float32) / 255 * 4 - 3
         gy, gx = np.gradient(hb)
         k = 2.6 * SS
@@ -275,13 +299,19 @@ class Painter:
         for i in range(1, 46 * SS):
             streak[i:, :] += acc[:-i, :] * (1 - i / (46 * SS)) ** 2
         streak = (streak / (10 * SS)).clip(0, 1)
-        fine = rng.random((n // 4, n // 4)).astype(np.float32)
-        fine = np.asarray(Image.fromarray((fine * 255).astype(np.uint8)).resize((n, n), Image.BICUBIC), dtype=np.float32) / 255.0
-        panel_tone = 0.06 * (low - 0.5) * 2
+        panel_tone = 0.05 * (low - 0.5) * 2 + 0.16 * (panel - 0.5)
         edge = A(blur(self.edge, 0.6))
-        dirt = (0.93 + panel_tone - 0.3 * streak - 0.5 * lines - 0.7 * gaps - 0.1 * rivets + 0.035 * (fine - 0.5)) * (1 - 0.42 * edge)
-        rough = 0.62 + 0.12 * (low - 0.5) + 0.25 * streak + 0.3 * lines + 0.1 * (fine - 0.5) - 0.12 * edge
-        accent = A(blur(self.accent, 0.5)) * (1 - A(blur(self.body, 0.8))) * (1 - 0.5 * lines) * (0.9 + 0.1 * fine)
+        body = A(blur(self.body, 0.8))
+        # Soot fans out behind the engines over the aft third of the airframe.
+        vv = np.linspace(0, 1, n, dtype=np.float32)[:, None]
+        soot = np.clip((vv - 0.72) / 0.2, 0, 1) * body * (0.5 + 0.5 * low)
+        dirt = (0.94 + panel_tone - 0.22 * streak - 0.3 * lines - 0.6 * gaps - 0.12 * rivets + 0.03 * (fine - 0.5)) * (1 - 0.42 * edge) * (1 - 0.35 * soot)
+        # Finish: most panels satin, some freshly replaced and glossy, a few worn matt; polished leading edges.
+        finish = np.where(panel2 > 0.82, -0.22, np.where(panel2 < 0.15, 0.16, 0.0)).astype(np.float32)
+        rough = 0.5 + 0.2 * (panel - 0.5) + finish + 0.1 * (low - 0.5) + 0.22 * streak + 0.3 * lines + 0.08 * (fine - 0.5) - 0.22 * edge + 0.3 * soot
+        # Bone paint on the lifting surfaces varies panel to panel; the graphite fuselage carries a few lighter access panels.
+        accent = A(blur(self.accent, 0.5)) * (1 - body) * (1 - 0.4 * lines) * (0.72 + 0.28 * panel) * (0.92 + 0.08 * fine)
+        accent = np.maximum(accent, body * A(self.shape) * np.where(panel2 > 0.7, 0.1 + 0.25 * panel, 0.04 * panel) * (1 - lines))
         glow = A(blur(self.glow, 0.5))
         m = np.stack([dirt.clip(0, 1), rough.clip(0.05, 1), accent.clip(0, 1), glow.clip(0, 1)], -1)
         # Channels are resized one by one: Pillow premultiplies RGBA by alpha when resampling.
@@ -378,15 +408,22 @@ class Airframe:
                 for f in spars:
                     if not ctrl or f < ctrl[2]:
                         seg = [st_point(a, f), st_point(b, f)]
-                        self.paint.line(seg, mode, 'lines', 1.5, mirror)
+                        self.paint.line(seg, mode, 'lines', 1.3, mirror)
                         self.paint.dots([st_point(a, f + 0.012), st_point(b, f + 0.012)], mode, mirror=mirror)
                 if i > 0:
                     self.paint.line([st_point(a, 0.02), st_point(a, 0.98)], mode, 'lines', 1.5, mirror)
                 # Ribs between stations.
                 length = (Vector(b['le']) - Vector(a['le'])).length
-                for r in range(1, int(length / 1.3) + 1):
-                    s = st_lerp(a, b, r / (int(length / 1.3) + 1))
-                    self.paint.line([st_point(s, 0.05), st_point(s, c1 - 0.02)], mode, 'lines', 1.1, mirror)
+                # Ribs between stations: staggered and broken at the spars, so the skin reads as panels, not a grid.
+                bays = [0.02] + [f for f in spars if not ctrl or f < ctrl[2]] + [c1 - 0.01]
+                count = int(length / 1.9) + 1
+                for r in range(1, count):
+                    for k, (f0, f1) in enumerate(zip(bays, bays[1:])):
+                        u = (r + (0.5 if k % 2 else 0.0)) / count
+                        if u >= 0.97:
+                            continue
+                        s = st_lerp(a, b, u)
+                        self.paint.line([st_point(s, f0), st_point(s, f1)], mode, 'lines', 1.0, mirror)
                 if bone:
                     self.paint.poly([st_point(a, edge), st_point(b, edge), st_point(b, 1), st_point(a, 1)], mode, 'accent', mirror)
                 if edge:
@@ -400,6 +437,13 @@ class Airframe:
         z0 = z - length
         outer = [ring(z0 + length * t, r * (1.08 - 0.2 * t * t), r * (1.08 - 0.2 * t * t), -r * (1.08 - 0.2 * t * t), x0=x, y0=y, n=n) for t in (0, 0.35, 0.7, 1.0)]
         inner = [ring(z0 + length * t, r * (0.99 - 0.17 * t * t), r * (0.99 - 0.17 * t * t), -r * (0.99 - 0.17 * t * t), x0=x, y0=y, n=n) for t in (1.0, 0.6, 0.2)]
+        # Serrated petal lip: alternate exit vertices sit further aft.
+        for rg in (outer[-1], inner[0]):
+            for k in range(0, n, 2):
+                rg[k] = (rg[k][0], rg[k][1], rg[k][2] + 0.14 * r)
+        # A collar where the nozzle meets the airframe gives the engine a readable ring from behind.
+        collar = [ring(z0 + length * t, r * s, r * s, -r * s, x0=x, y0=y, n=n) for t, s in ((-0.02, 1.08), (0.0, 1.2), (0.16, 1.2), (0.2, 1.1))]
+        p.loft(collar, cap_start=False, cap_end=False, material='nozzle')
         p.loft(outer + inner, cap_start=True, cap_end=False, material='nozzle')
         p.add(inner[-1], [list(range(n))[::-1]], 'glow')
         self.empty(name.replace('nozzle', 'engine'), (x, y, z), radius=r * 0.82, shape='round')

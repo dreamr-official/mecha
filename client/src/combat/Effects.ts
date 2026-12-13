@@ -362,6 +362,8 @@ export class CombatEffects implements System {
         m.pos = [...real.pos];
         m.vel = [...real.vel];
         m.age = real.age;
+        // The seeker can lose its target without an event (out of its field of view).
+        if (!real.target) m.target = '';
       } else {
         const target = m.target ? ctx.entities.get(m.target) : undefined;
         if (!stepMissile(m, target ? target.flight : null, dt)) m.target = '';

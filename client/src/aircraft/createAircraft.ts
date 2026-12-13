@@ -82,7 +82,7 @@ function parseAirframe(scene: THREE.Object3D): Airframe {
 
 const vaporStyle = style({ life: 1.6, size0: 0.22, size1: 1.5, r: 0.95, g: 0.97, b: 1, alpha: 0.5, drag: 1.2 });
 const cloudStyle = style({ life: 0.3, size0: 1.6, size1: 4.6, r: 1, g: 1, b: 1, alpha: 0.2, drag: 0.5 });
-const coneStyle = style({ life: 0.22, size0: 2.5, size1: 6.5, r: 1, g: 1, b: 1, alpha: 0.16, drag: 0.3 });
+const coneStyle = style({ life: 0.2, size0: 1.6, size1: 4, r: 1, g: 1, b: 1, alpha: 0.16, drag: 0.3 });
 const smokeStyle = style({ life: 3.2, size0: 1.2, size1: 9, r: 0.09, g: 0.085, b: 0.08, alpha: 0.75, drag: 1.4, lift: 2.5 });
 const greySmokeStyle = style({ life: 2.2, size0: 0.9, size1: 6, r: 0.42, g: 0.41, b: 0.4, alpha: 0.4, drag: 1.4, lift: 2 });
 const fireStyle = style({ life: 0.4, size0: 1.3, size1: 2.6, r: 1, g: 0.45, b: 0.12, alpha: 0.9, drag: 2, glow: 1 });
@@ -116,6 +116,8 @@ export class AircraftView {
   private fresh = true;
   private carry = 0;
   private smokeCarry = 0;
+  /** Seconds spent inside the transonic band. */
+  private coneDwell = 0;
 
   constructor(readonly id: AircraftId) {
     const h = hullMaterial(id);
@@ -161,7 +163,7 @@ export class AircraftView {
     this.body.add(this.lights);
     this.setHostile(this.hostile);
     this.lastTips = f.tips.map(() => new THREE.Vector3());
-    this.stats = { triangles: f.triangles, drawCalls: f.parts.length + f.surfaces.length + f.engines.length + 1 + (this.shimmer ? 1 : 0) };
+    this.stats = { triangles: f.triangles, drawCalls: f.parts.length + f.surfaces.length + f.engines.length * 2 + 1 + (this.shimmer ? 1 : 0) };
   }
 
   /** Friendly aircraft wear cold paint and lights; hostile ones are the only saturated warm thing in the sky. */
@@ -215,7 +217,8 @@ export class AircraftView {
     const boost = flight.boost;
     this.exhaust?.update(time, thrust, boost);
     this.shimmer?.update(time, thrust, boost);
-    this.nozzle.emissiveIntensity = 0.04 + thrust * 0.14 + boost * 0.7;
+    // Cold titanium at cruise; the petals only glow, warm, once reheat is lit.
+    this.nozzle.emissiveIntensity = thrust * 0.02 + boost * 0.3;
     this.hull.uDamage.value += (this.damage - this.hull.uDamage.value) * (1 - Math.exp(-6 * dt));
     this.hull.uTime.value = time;
     if (this.lights) (this.lights.material as THREE.PointsMaterial).opacity = this.hostile ? 1 : 0.55 + 0.45 * Math.sign(Math.sin(time * 5.2) + 0.9);
@@ -277,12 +280,16 @@ export class AircraftView {
         particles.spawn(w.x, w.y, w.z, vx * 0.85, vy * 0.85, vz * 0.85, cloudStyle);
       }
     }
-    const transonic = 1 - Math.min(1, Math.abs(flight.mach - 1) / 0.045);
+    // The cone is a passing event: it flashes while crossing Mach 1 and dies away if the aircraft
+    // sits in the band, so an airframe that cruises near Mach 1 does not fly inside a white cloud.
+    const band = 1 - Math.min(1, Math.abs(flight.mach - 1) / 0.03);
+    this.coneDwell = band > 0 ? this.coneDwell + dt : 0;
+    const transonic = band * Math.max(0, 1 - this.coneDwell / 1.2);
     if (n > 0 && transonic > 0 && flight.pos[1] < 6000) {
-      coneStyle.alpha = 0.2 * transonic;
+      coneStyle.alpha = 0.12 * transonic;
       for (let j = 0; j < 3; j++) {
         const a = Math.random() * Math.PI * 2;
-        w.set(Math.cos(a) * 2.6, Math.sin(a) * 1.6, 2.5).applyMatrix4(m);
+        w.set(Math.cos(a) * 3.2, Math.sin(a) * 2, 3.5).applyMatrix4(m);
         particles.spawn(w.x, w.y, w.z, vx * 0.92, vy * 0.92, vz * 0.92, coneStyle);
       }
     }

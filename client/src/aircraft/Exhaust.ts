@@ -40,6 +40,26 @@ function plumeGeometry(): THREE.BufferGeometry {
 }
 
 let plumeGeo: THREE.BufferGeometry | null = null;
+const warm = new THREE.Color(0xffd9b0);
+let halo: THREE.Texture | null = null;
+
+function haloTexture(): THREE.Texture {
+  if (halo) return halo;
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.1, 'rgba(255,255,255,0.8)');
+  grad.addColorStop(0.22, 'rgba(255,255,255,0.22)');
+  grad.addColorStop(0.5, 'rgba(255,255,255,0.06)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
+  halo = new THREE.CanvasTexture(c);
+  halo.colorSpace = THREE.SRGBColorSpace;
+  return halo;
+}
 
 const plumeVertex = /* glsl */ `
 attribute float aLayer;
@@ -53,11 +73,12 @@ varying float vRim;
 void main() {
   float t = uv.y;
   // Layer sizes relative to the nozzle, and how far each reaches.
-  float radius = aLayer < 0.5 ? 0.5 : aLayer < 1.5 ? 0.86 : 1.12;
+  float radius = aLayer < 0.5 ? 0.42 : aLayer < 1.5 ? 0.8 : 1.05;
   float reach = aLayer < 0.5 ? mix(1.6, 3.2, uThrust) + 9.0 * uBoost
               : aLayer < 1.5 ? mix(2.6, 6.0, uThrust) + 13.0 * uBoost
               : 4.0 + 18.0 * uBoost;
-  float taper = aLayer < 1.5 ? mix(1.0, 0.12, pow(t, 0.8)) : mix(1.0, 0.3, t) * (1.0 + 0.22 * sin(t * 3.14159));
+  // The jet necks down just behind the lip, then spreads and fades.
+  float taper = aLayer < 1.5 ? mix(1.0, 0.12, pow(t, 0.8)) * (1.0 - 0.18 * sin(min(t * 6.0, 1.0) * 3.14159)) : mix(1.0, 0.3, t) * (1.0 + 0.22 * sin(t * 3.14159));
   // Shock diamonds pinch the jet in afterburner.
   float pinch = 1.0 - 0.07 * uBoost * (0.5 + 0.5 * cos(t * 38.0)) * (1.0 - t);
   float wobble = 1.0 + 0.015 * sin(uTime * 47.0 + t * 21.0 + aLayer * 2.0);
@@ -86,12 +107,13 @@ void main() {
   vec3 col;
   float a;
   if (vLayer < 0.5) {
-    float diamonds = 1.0 + 1.2 * uBoost * pow(0.5 + 0.5 * cos(vT * 38.0), 5.0) * (1.0 - vT);
-    col = mix(uSheath, uCore, 0.75) * (0.9 + 0.5 * uBoost) * diamonds;
-    a = pow(1.0 - vT, 2.2) * pow(vRim, 1.2) * power;
+    float diamonds = 1.0 + (0.35 * uThrust + 1.6 * uBoost) * pow(0.5 + 0.5 * cos(vT * 38.0), 5.0) * (1.0 - vT);
+    col = mix(uSheath, uCore, 0.8) * (1.0 + 0.9 * uBoost) * diamonds;
+    a = pow(1.0 - vT, 2.2) * pow(vRim, 2.0) * power;
   } else if (vLayer < 1.5) {
-    col = uSheath * (0.75 + 0.45 * uBoost);
-    a = pow(1.0 - vT, 1.5) * pow(vRim, 1.8) * power * 0.7;
+    // Looking up the jet the sheath is thin; it thickens to a soft edge seen side-on.
+    col = uSheath * (0.6 + 0.5 * uBoost);
+    a = pow(1.0 - vT, 1.5) * pow(vRim, 2.6) * power * 0.55 * smoothstep(0.0, 0.05, vT);
   } else {
     col = uReheat * 0.8;
     a = pow(1.0 - vT, 1.3) * pow(vRim, 2.2) * uBoost * 0.3 * smoothstep(0.0, 0.1, vT);
@@ -105,6 +127,7 @@ void main() {
 export class Exhaust {
   readonly group = new THREE.Group();
   private mats: THREE.ShaderMaterial[] = [];
+  private halos: { sprite: THREE.Sprite; size: number }[] = [];
 
   constructor(engines: EngineMount[]) {
     plumeGeo ??= plumeGeometry();
@@ -126,6 +149,14 @@ export class Exhaust {
       mesh.renderOrder = 10;
       this.mats.push(mat);
       this.group.add(mesh);
+      // Soft bloom around each jet: there is no post-process bloom in flight, so the engines carry their own.
+      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: haloTexture(), color: PALETTE.exhaustSheath, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.3,
+      }));
+      sprite.position.copy(e.pos).add(new THREE.Vector3(0, 0, 0.4 * e.height));
+      sprite.renderOrder = 11;
+      this.halos.push({ sprite, size: Math.max(e.width, e.height) });
+      this.group.add(sprite);
     }
   }
 
@@ -135,10 +166,19 @@ export class Exhaust {
       m.uniforms.uThrust!.value = thrust;
       m.uniforms.uBoost!.value = boost;
     }
+    const flicker = 1 + 0.05 * Math.sin(time * 53) * boost;
+    for (const h of this.halos) {
+      const mat = h.sprite.material;
+      h.sprite.scale.setScalar(h.size * (2.4 + 1.4 * thrust + 3 * boost) * flicker);
+      mat.opacity = 0.16 + 0.3 * thrust + 0.3 * boost;
+      // Reheat warms the core of the glow.
+      mat.color.set(PALETTE.exhaustSheath).lerp(warm, boost * 0.35);
+    }
   }
 
   dispose(): void {
     for (const m of this.mats) m.dispose();
+    for (const h of this.halos) h.sprite.material.dispose();
   }
 }
 

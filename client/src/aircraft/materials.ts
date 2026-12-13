@@ -110,8 +110,8 @@ export function hullMaterial(id: AircraftId): { material: THREE.MeshStandardMate
   const material = track(new THREE.MeshStandardMaterial({
     map: texture(`/assets/aircraft/${id}_m.webp`),
     normalMap: texture(`/assets/aircraft/${id}_n.webp`),
-    normalScale: new THREE.Vector2(0.9, 0.9),
-    metalness: 0.75, roughness: 1, envMapIntensity: 1.1,
+    normalScale: new THREE.Vector2(1.25, 1.25),
+    metalness: 1, roughness: 1, envMapIntensity: 1.25,
   }));
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -147,14 +147,21 @@ export function hullMaterial(id: AircraftId): { material: THREE.MeshStandardMate
         machBase = mix(machBase, vec3(0.012, 0.011, 0.01), machScorch * 0.93);
         diffuseColor.rgb = machBase;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(roughness * mix(machM.g, 0.95, machScorch), 0.04, 1.0);')
-      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metalness * (1.0 - 0.45 * machBone) * (1.0 - 0.8 * machScorch);')
+      .replace('#include <metalnessmap_fragment>', /* glsl */ `
+        // Graphite is a coated composite, not bare metal: a metallic dark base would reflect nothing and read as a
+        // black hole from behind. Paint is dielectric; glossy panels and polished edges lean metallic.
+        float machGloss = 1.0 - smoothstep(0.3, 0.62, machM.g);
+        float metalnessFactor = metalness * mix(0.22, 0.62, machGloss) * (1.0 - 0.35 * machBone) * (1.0 - 0.8 * machScorch);`)
       .replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
+        // Sky sheen at grazing angles separates the dark hull from the terrain behind it.
+        float machRim = pow(1.0 - saturate(dot(normalize(vNormal), normalize(vViewPosition))), 4.0);
+        totalEmissiveRadiance += vec3(0.42, 0.5, 0.62) * machRim * 0.1 * (1.0 - machScorch);
         // Identity band glows faintly so it reads at dusk; scorch edges smoulder.
         totalEmissiveRadiance += uStripe * machM.a * 0.22;
         float machFlicker = 0.6 + 0.4 * machNoise(vObjPos * 3.0 + uTime * 2.5);
         totalEmissiveRadiance += vec3(1.0, 0.32, 0.06) * machEdge * machFlicker * 1.6 * smoothstep(0.15, 0.6, uDamage);`);
   };
-  material.customProgramCacheKey = () => 'mach-hull';
+  material.customProgramCacheKey = () => 'mach-hull-2';
   return { material, uniforms };
 }
 
@@ -164,11 +171,11 @@ let glow: THREE.MeshStandardMaterial | null = null;
 
 export function sharedMaterial(name: string): THREE.MeshStandardMaterial {
   if (name === 'glass') return (glass ??= track(new THREE.MeshStandardMaterial({ color: PALETTE.canopy, metalness: 1, roughness: 0.06, envMapIntensity: 1.6 })));
-  if (name === 'glow') return (glow ??= new THREE.MeshStandardMaterial({ color: 0x111111, emissive: PALETTE.exhaustSheath, emissiveIntensity: 0.7 }));
+  if (name === 'glow') return (glow ??= new THREE.MeshStandardMaterial({ color: 0x050505, emissive: PALETTE.exhaustSheath, emissiveIntensity: 0.1, roughness: 0.9 }));
   return (dark ??= new THREE.MeshStandardMaterial({ color: 0x060606, metalness: 0.3, roughness: 0.8 }));
 }
 
 /** Engine nozzle: titanium that heats from cold blue-white to reheat orange. One per aircraft. */
 export function nozzleMaterial(): THREE.MeshStandardMaterial {
-  return track(new THREE.MeshStandardMaterial({ color: PALETTE.titanium, metalness: 0.9, roughness: 0.42, emissive: PALETTE.exhaustSheath, emissiveIntensity: 0, side: THREE.DoubleSide }));
+  return track(new THREE.MeshStandardMaterial({ color: PALETTE.titanium, metalness: 0.95, roughness: 0.34, emissive: PALETTE.reheat, emissiveIntensity: 0, side: THREE.DoubleSide }));
 }
