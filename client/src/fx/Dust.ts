@@ -46,17 +46,18 @@ function streakMaterial(): THREE.ShaderMaterial {
         vec3 rel = gust - uCamVel;
         float speed = length(rel);
         vec3 along = rel / max(speed, 1e-3);
-        float len = clamp(speed / 48.0, 0.25, 16.0);
+        float len = clamp(speed / 30.0, 0.25, 22.0);
         vec3 toCam = cameraPosition - centre;
         float dist = length(toCam);
         vec3 side = normalize(cross(along, toCam));
-        float width = max(0.03, dist * 0.0011);
+        // Never thinner than about two pixels, or the streak dissolves into aliasing.
+        float width = max(0.04, dist * 0.0028);
         vec3 p = centre + along * position.x * len + side * position.y * width;
         float above = centre.y - uGround;
         float a = uAmount * (1.0 - smoothstep(25.0, 190.0, above)) * step(0.0, above);
         a *= smoothstep(2.0, 9.0, dist) * (1.0 - smoothstep(0.35 * B, 0.5 * B, dist));
         // A streak spreads the same grain over its length.
-        a *= 0.55 / (1.0 + 0.12 * len);
+        a *= 0.8 / (1.0 + 0.08 * len);
         vColor = vec4(dustRadiance(centre, -toCam / dist), a);
         vAcross = position.y;
         gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
