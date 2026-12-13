@@ -279,9 +279,9 @@ function hall(x: number, z: number, yaw: number, length: number): void {
   floor += 6;
   const span = W + 2 * T + 6;
   // Shell: floor slab, two walls, roof.
-  part('hall', StructMaterial.Concrete, x, z, yaw, 0, floor - ROOT, 0, length, ROOT - 3, span);
-  for (const side of [-1, 1]) part('hall', StructMaterial.Concrete, x, z, yaw, 0, floor - ROOT, side * (W / 2 + 3 + T / 2), length, H + ROOT + 3, T);
-  part('hall', StructMaterial.Concrete, x, z, yaw, 0, floor + H + 3, 0, length + 40, 50, span + 30);
+  part('hall', StructMaterial.Ivory, x, z, yaw, 0, floor - ROOT, 0, length, ROOT - 3, span);
+  for (const side of [-1, 1]) part('hall', StructMaterial.Ivory, x, z, yaw, 0, floor - ROOT, side * (W / 2 + 3 + T / 2), length, H + ROOT + 3, T);
+  part('hall', StructMaterial.Ivory, x, z, yaw, 0, floor + H + 3, 0, length + 40, 50, span + 30);
   // Lining: the faces seen from inside.
   part('hall', StructMaterial.Lining, x, z, yaw, 0, floor - 3, 0, length, 3, W);
   part('hall', StructMaterial.Lining, x, z, yaw, 0, floor + H, 0, length, 3, W);
@@ -292,7 +292,7 @@ function hall(x: number, z: number, yaw: number, length: number): void {
   }
   for (const end of [-1, 1]) {
     for (const side of [-1, 1]) {
-      part('hall', StructMaterial.Concrete, x, z, yaw, end * (length / 2 + 10), floor - ROOT, side * (W / 2 + 3 + T / 2 + 20), 90, H + ROOT + (end * side > 0 ? 190 : 110), T + 60, 0.62);
+      part('hall', StructMaterial.Ivory, x, z, yaw, end * (length / 2 + 10), floor - ROOT, side * (W / 2 + 3 + T / 2 + 20), 90, H + ROOT + (end * side > 0 ? 190 : 110), T + 60, 0.62);
     }
   }
   // The roof has settled unevenly: slabs of different heights ride on it.
@@ -513,7 +513,25 @@ function build(): void {
   [-5200, -11000, -14800, -17600, -21000].forEach((z, i) => remnant(trenchX(z), z, trenchYaw(z), 70 + 25 * (i % 3), 311 + i));
   [2500, 11500].forEach((x, i) => remnant(x, cutZ(x), cutYaw(x) + Math.PI / 2, 60 + 30 * i, 331 + i));
   // The hall points at the refinery from the south-west edge of the playa.
-  hall(playa.x - 3270, playa.z + 1980, 0.54, 1500);
+  const hx = playa.x - 3270;
+  const hz = playa.z + 1980;
+  hall(hx, hz, 0.54, 1500);
+  // The hall is the plant's old intake: a service road leaves its mouth for the works, a pipeline beside it.
+  const ux = Math.cos(0.54);
+  const uz = -Math.sin(0.54);
+  const from = 750 + 60;
+  const to = Math.hypot(hx - playa.x, hz - playa.z) - 1500;
+  const mx = hx + ux * (from + to) / 2;
+  const mz = hz + uz * (from + to) / 2;
+  const g = ground(mx, mz);
+  part('refinery', StructMaterial.Soot, mx, mz, 0.54, 0, g - 3, 0, to - from, 4, 40);
+  // The pipes come off the hall's flank at mid-length, clear of the line a pilot flies out on.
+  const pl = to + 300;
+  const px = hx + ux * pl / 2;
+  const pz = hz + uz * pl / 2;
+  for (const side of [-13, 13]) part('refinery', StructMaterial.Rust, px, pz, 0.54, 0, g + 18, 150 + side, pl, 14, 14);
+  // They lie on a continuous concrete bed here, not trestles: this line was laid first.
+  part('refinery', StructMaterial.Concrete, px, pz, 0.54, 0, g - 3, 150, pl, 22, 48);
 }
 build();
 

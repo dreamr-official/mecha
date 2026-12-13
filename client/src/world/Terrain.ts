@@ -303,6 +303,15 @@ void project(float layer, vec2 uv, vec2 dx, vec2 dy, vec3 tu, vec3 tv, float nea
     ao = mix(1.0, arm.r, nearW);
     #endif
   }
+  // Close range: the cliff scan again at 7 m, so a wall beside the wing has grain instead of a blur.
+  float closeW = l == 1 ? 1.0 - smoothstep(50.0, 160.0, gDist) : 0.0;
+  if (closeW > 0.0) {
+    vec3 ca = paleRock(textureGrad(uAlbedo, vec3(uv / 7.0, layer), dx / 7.0, dy / 7.0).rgb / uMean[l]);
+    vec2 cn = textureGrad(uNormal, vec3(uv / 7.0, layer), dx / 7.0, dy / 7.0).xy * 2.0 - 1.0;
+    TAP(2)
+    a *= mix(vec3(1.0), ca * 1.05, 0.8 * closeW);
+    n += cn * 0.9 * closeW;
+  }
   #endif
   gAlbedo += w * tint * a;
   gBump += w * (tu * n.x + tv * n.y);
@@ -391,15 +400,15 @@ void main() {
       project(0.0, P.xz, gDx.xz, gDy.xz, X, Z, 26.0, 310.0, b.sandCol, wSand);
       // Wind ripples: ridges square to the wind, bending with the slope they climb, fading before they alias.
       const vec2 WIND = vec2(0.9205, 0.3907);
-      float ph = (dot(P.xz, WIND) + 0.9 * P.y + 5.0 * noise.y) / 2.6;
-      float fw = length(vec2(dot(gDx.xz, WIND) + 0.9 * gDx.y, dot(gDy.xz, WIND) + 0.9 * gDy.y)) / 2.6;
+      float ph = (dot(P.xz, WIND) + 0.9 * P.y + 1.2 * noise.y) / 1.3;
+      float fw = length(vec2(dot(gDx.xz, WIND) + 0.9 * gDx.y, dot(gDy.xz, WIND) + 0.9 * gDy.y)) / 1.3;
       float amp = (1.0 - smoothstep(0.12, 0.4, fw)) * (0.5 + 0.5 * noise.z);
       // Asymmetric: long stoss, short lee.
       float r = cos(6.2832 * ph + 0.8 * sin(6.2832 * ph));
-      gBump += vec3(WIND.x, 0.0, WIND.y) * r * 0.55 * amp * wSand;
+      gBump += vec3(WIND.x, 0.0, WIND.y) * r * 0.2 * amp * wSand;
       // Big ripples at 40 m hold the pattern from the air.
       float ph2 = (dot(P.xz, WIND) + 0.9 * P.y) / 38.0 + 2.0 * noise.y;
-      gBump += vec3(WIND.x, 0.0, WIND.y) * cos(6.2832 * ph2) * 0.16 * wSand * (1.0 - smoothstep(0.1, 0.4, fw * 2.6 / 38.0));
+      gBump += vec3(WIND.x, 0.0, WIND.y) * cos(6.2832 * ph2) * 0.06 * wSand * (1.0 - smoothstep(0.1, 0.4, fw * 1.3 / 38.0));
     }
     if (wGravel > 0.0) project(3.0, P.xz, gDx.xz, gDy.xz, X, Z, 19.0, 230.0, b.gravelCol, wGravel);
     if (wSlab > 0.0) project(2.0, P.xz, gDx.xz, gDy.xz, X, Z, 34.0, 390.0, b.slabCol, wSlab);
@@ -420,7 +429,7 @@ void main() {
     albedo += gAlbedo / total * nearW;
     rough = mix(rough, mix(gRough / total, 0.55, wPlaya / total * 0.8), nearW);
     ao *= mix(1.0, gAo / total, nearW);
-    float bump = mix(0.85, 0.5, wSand / total) / (1.0 + gDist / 9000.0) * gBumpW;
+    float bump = mix(0.85, 0.26, wSand / total) / (1.0 + gDist / 9000.0) * gBumpW;
     n = normalize(N + (gBump / total) * bump);
   }
 

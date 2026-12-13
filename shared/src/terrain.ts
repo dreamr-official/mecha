@@ -380,35 +380,9 @@ export function sampleTerrain(x: number, z: number, out: TerrainSample = scratch
           const cap = scarp((d - inset + 1.2 * buttress + 90) / 130);
           ho = 0.72 * ho + 0.28 * hm * cap;
         }
+        // Off the body, a nose either stands as a rock stack or is not there: no low sand-covered humps.
+        if (d < -60) ho *= smoothstep(0.1 * hm, 0.3 * hm, ho);
         hv = smax(hv, ho, 12);
-        // Pinnacles detached from the wall, standing in the talus apron.
-        if (d > -330 && d < 40) {
-          const PC = 230;
-          const qx = Math.floor(x / PC);
-          const qz = Math.floor(z / PC);
-          for (let b = 0; b <= 1; b++) {
-            for (let a = 0; a <= 1; a++) {
-              const jx = qx + a - (x / PC - qx < 0.5 ? 1 : 0);
-              const jz = qz + b - (z / PC - qz < 0.5 ? 1 : 0);
-              const hs = hash01(jx, jz, 171);
-              if (hs > 0.3) continue;
-              const sx = (jx + 0.3 + 0.4 * hash01(jx, jz, 172)) * PC;
-              const sz = (jz + 0.3 + 0.4 * hash01(jx, jz, 173)) * PC;
-              // The spire's own distance from the wall decides whether it exists and how tall it stands.
-              const sex = sx - px;
-              const sez = sz - pz;
-              const sax = (sex * ca + sez * sa) / stretch;
-              const saz = -sex * sa + sez * ca;
-              const sd = r - Math.sqrt(sax * sax + saz * saz) + r * edge;
-              if (sd > -60 || sd < -260) continue;
-              const sr = 50 + 40 * hash01(jx, jz, 174) + 0.2 * buttress;
-              const dist = Math.hypot(x - sx, z - sz);
-              if (dist > sr + 45) continue;
-              const sh = hm * (0.35 + 0.5 * hash01(jx, jz, 175)) * (1 + sd / 420);
-              hv = smax(hv, sh * scarp((sr - dist) / 70 + 0.6), 8);
-            }
-          }
-        }
       }
     }
   }

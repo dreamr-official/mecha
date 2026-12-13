@@ -5,7 +5,7 @@ import { cutZ, heightAt, trenchX } from '@mach/shared';
 import { ATMOSPHERE_GLSL, OUTPUT_GLSL, atmosphereUniforms, registerSurfaceMaterial } from './atmosphere';
 
 /**
- * Fallen blocks: one photoscanned boulder cluster instanced over talus slopes and canyon floors.
+ * Fallen blocks: one photoscanned boulder cluster instanced in rockfall piles at canyon wall feet and on talus.
  * Dressing only: nothing here collides, so every block is under 6 m, less than the terrain clearance a pilot must keep anyway.
  */
 
@@ -17,7 +17,9 @@ const VERT = /* glsl */ `
 varying vec3 vWorld;
 varying vec3 vNormal;
 varying vec2 vUv;
+varying float vLift;
 void main() {
+  vLift = position.y;
   vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0);
   vWorld = w.xyz;
   vNormal = normalize(mat3(modelMatrix * instanceMatrix) * normal);
@@ -32,17 +34,23 @@ uniform sampler2D uMap;
 varying vec3 vWorld;
 varying vec3 vNormal;
 varying vec2 vUv;
+varying float vLift;
+uniform float uBase;
 void main() {
   vec3 n = normalize(vNormal);
   vec3 tex = texture2D(uMap, vUv).rgb;
   // The scan gives relief; the colour is the pale sandstone it fell from.
   float l = dot(tex, vec3(0.3333));
-  vec3 albedo = mix(vec3(0.6, 0.48, 0.37), vec3(0.7, 0.6, 0.47), smoothstep(0.1, 0.5, l)) * (0.45 + 1.6 * l);
+  vec3 albedo = mix(vec3(0.62, 0.52, 0.41), vec3(0.72, 0.63, 0.5), smoothstep(0.1, 0.5, l)) * (0.7 + 1.0 * l);
+  // Blown sand lies on everything that faces up.
+  albedo = mix(albedo, vec3(0.76, 0.68, 0.55), smoothstep(0.55, 0.9, n.y) * 0.85);
+  // Contact: the heap darkens where it meets the ground and between its blocks.
+  float contact = mix(0.45, 1.0, smoothstep(0.0, 0.4, vLift * uBase));
   float shadow = terrainShadow(vWorld.xz, 4.0);
   shadow = mix(shadow, 1.0, step(INNER_HALF, max(abs(vWorld.x), abs(vWorld.z))));
   float nl = max(dot(n, uSunDir), 0.0);
   float up = 0.5 + 0.5 * n.y;
-  vec3 ambient = mix(uGroundBounce, uSkyAmbient, up) * (0.7 + 0.5 * up);
+  vec3 ambient = mix(uGroundBounce, uSkyAmbient, up) * (0.7 + 0.5 * up) * contact;
   ambient += (uSkyAmbient * 0.65 + uSunColor * vec3(0.5, 0.42, 0.33) * 0.085) * (1.0 - shadow) * 1.3;
   vec3 color = albedo / PI * (uSunColor * nl * shadow + ambient);
   gl_FragColor = vec4(surfaceOutput(color, vWorld), 1.0);
@@ -64,23 +72,31 @@ function placements(density: number): Spot[] {
   const add = (x: number, z: number, size: number): void => {
     // Nothing rests on a face steeper than talus.
     if (Math.hypot(heightAt(x + 16, z) - heightAt(x - 16, z), heightAt(x, z + 16) - heightAt(x, z - 16)) / 32 > 0.6) return;
-    spots.push({ x, y: heightAt(x, z) - size * 0.22, z, size, yaw: r() * 6.283, tilt: (r() - 0.5) * 0.5 });
+    spots.push({ x, y: heightAt(x, z) - size * 0.3, z, size, yaw: r() * 6.283, tilt: (r() - 0.5) * 0.5 });
   };
-  const floor = (n: number, at: (t: number) => [number, number], nx: (t: number) => [number, number]): void => {
-    for (let i = 0; i < n; i++) {
-      const t = r();
-      const [cx, cz] = at(t);
-      const [ox, oz] = nx(t);
-      // Most blocks lie against the wall feet; a few have rolled to the middle.
-      const side = r() < 0.5 ? -1 : 1;
-      const off = side * (r() < 0.75 ? 55 + 90 * r() : 60 * r());
-      const size = 2.5 + 3.5 * Math.pow(r(), 2);
-      add(cx + ox * off, cz + oz * off, size);
+  // Rockfall piles: each a tight heap against a wall foot, biggest blocks in the middle.
+  const pile = (x: number, z: number, n: number, spread: number): void => {
+    for (let k = 0; k < n; k++) {
+      const d = spread * Math.pow(r(), 1.5);
+      const a = r() * 6.283;
+      add(x + Math.cos(a) * d, z + Math.sin(a) * d, 2.4 + 3.5 * (1 - d / spread) * (0.5 + 0.5 * r()));
     }
   };
-  floor(Math.round(3200 * density), (t) => { const z = -27000 + 26000 * t; return [trenchX(z), z]; }, () => [1, 0]);
-  floor(Math.round(2400 * density), (t) => { const x = -14000 + 34000 * t; return [x, cutZ(x)]; }, () => [0, 1]);
-  const want = spots.length + Math.round(7000 * density);
+  const feet = (n: number, at: (t: number) => [number, number], ox: number, oz: number): void => {
+    for (let i = 0; i < n; i++) {
+      const [cx, cz] = at(r());
+      const side = r() < 0.5 ? -1 : 1;
+      const base = heightAt(cx, cz);
+      // Walk out from the wash until the ground starts to climb: that is the wall foot.
+      let off = 30;
+      while (off < 260 && heightAt(cx + side * ox * off, cz + side * oz * off) - base < 14) off += 10;
+      if (off >= 260) continue;
+      pile(cx + side * ox * (off - 8), cz + side * oz * (off - 8), 6 + Math.floor(r() * 9), 26);
+    }
+  };
+  feet(Math.round(170 * density), (t) => { const z = -27000 + 26000 * t; return [trenchX(z), z]; }, 1, 0);
+  feet(Math.round(130 * density), (t) => { const x = -14000 + 34000 * t; return [x, cutZ(x)]; }, 0, 1);
+  const want = spots.length + Math.round(2600 * density);
   for (let tries = 0; tries < 400000 && spots.length < want; tries++) {
     const x = (r() - 0.5) * 56000;
     const z = (r() - 0.5) * 56000;
@@ -88,8 +104,7 @@ function placements(density: number): Spot[] {
     const g = Math.hypot(heightAt(x + 24, z) - heightAt(x - 24, z), heightAt(x, z + 24) - heightAt(x, z - 24)) / 48;
     // Talus: steeper than sand lies, gentler than a cliff.
     if (g < 0.3 || g > 0.6 || h > 520) continue;
-    const n = 2 + Math.floor(r() * 6);
-    for (let k = 0; k < n; k++) add(x + (r() - 0.5) * 120, z + (r() - 0.5) * 120, 2 + 4 * Math.pow(r(), 2));
+    pile(x, z, 8 + Math.floor(r() * 8), 30);
   }
   return spots;
 }
@@ -128,7 +143,7 @@ export class Boulders {
       this.geometry = g;
       const map = (mesh.material as THREE.MeshStandardMaterial).map;
       this.material = new THREE.ShaderMaterial({
-        uniforms: { ...atmosphereUniforms, uMap: { value: map } },
+        uniforms: { ...atmosphereUniforms, uMap: { value: map }, uBase: { value: this.base } },
         vertexShader: VERT,
         fragmentShader: FRAG,
         defines: {},
