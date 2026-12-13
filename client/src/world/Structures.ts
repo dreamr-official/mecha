@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { GRID_SIZE, GRID_SPACING, STRUCTURES, STRUCTURE_SITES, SUN_DIR, structureAt, type StructPrim } from '@mach/shared';
-import { ATMOSPHERE_GLSL, atmosphereUniforms } from './atmosphere';
+import { GRID_SIZE, GRID_SPACING, STRUCTURES, STRUCTURE_SITES, SUN_DIR, StructMaterial, structureAt, type StructPrim } from '@mach/shared';
+import { ATMOSPHERE_GLSL, OUTPUT_GLSL, atmosphereUniforms, registerSurfaceMaterial } from './atmosphere';
 import { loadTextureArrays, type TextureArrays } from './Terrain';
 
 export const STRUCTURE_LAYERS = ['concrete_wall_008', 'metal_plate_02', 'rusty_metal_04'] as const;
@@ -141,7 +141,7 @@ void main() {
   else if (mat == 1) { base = vec3(0.33, 0.265, 0.175); rough = 0.9; }
   else if (mat == 2) { base = vec3(0.16, 0.145, 0.125); rough = 0.55; layer = 1.0; }
   else if (mat == 3) { base = vec3(0.255, 0.07, 0.025); rough = 0.85; layer = 2.0; }
-  else if (mat == 4) { base = vec3(0.028, 0.023, 0.021); rough = 0.3; panelDepth = 0.0; }
+  else if (mat == 4) { base = vec3(0.075, 0.064, 0.056); rough = 0.42; panelDepth = 0.35; }
   else { base = vec3(0.02, 0.0155, 0.013); rough = 0.9; layer = 1.0; }
 
   // Texture at two scales so it holds from 30 m to 3 km.
@@ -152,7 +152,7 @@ void main() {
   vec3 tex = mix(vec3(1.0), texA, nearW) * mix(vec3(1.0), texB, 0.75);
   vec3 arm = texture(uArm, vec3(uv / t0, layer)).rgb;
   vec2 nt = (texture(uNormal, vec3(uv / t0, layer)).xy * 2.0 - 1.0) * nearW;
-  if (mat == 4) { tex = mix(vec3(1.0), tex, 0.35); nt *= 0.25; }
+  if (mat == 4) { tex = mix(vec3(1.0), tex, 0.6); nt *= 0.5; }
 
   // Panels on the 30 m module, each a slightly different age, with 7.5 m sub-seams.
   vec2 pid = floor(uv / 30.0);
@@ -219,13 +219,126 @@ void main() {
   color += uSunColor * shadow * max(nl, 0.0) * fres * a2 / (PI * d * d) * 0.25;
   vec3 R = reflect(-V, n);
   float fr = f0 + (1.0 - f0) * pow(1.0 - max(dot(n, V), 0.0), 5.0);
-  color += skyRadiance(normalize(vec3(R.x, abs(R.y) + 0.02, R.z))) * fr * (1.0 - rough) * (1.0 - rough) * ao * (mat == 4 ? 1.6 : 0.6);
+  color += skyRadiance(normalize(vec3(R.x, abs(R.y) + 0.02, R.z))) * fr * (1.0 - rough) * (1.0 - rough) * ao * (mat == 4 ? 0.9 : 0.6);
 
-  gl_FragColor = vec4(color, 1.0);
+  gl_FragColor = vec4(surfaceOutput(color, vWorld), 1.0);
+  ${OUTPUT_GLSL}
 }
 `;
 
-function instanced(geometry: THREE.BufferGeometry, list: StructPrim[], indexOf: Map<StructPrim, number>): THREE.InstancedBufferGeometry {
+/** A drawn primitive: a collision primitive or a piece of dressing, with its shading seed. */
+interface Drawn { p: StructPrim; seed: number }
+
+const DRESS_REACH = 2.5; // dressing stays inside the 3 m radius aircraft are tested with
+
+/**
+ * Architectural dressing, drawn but not collided with: plinths, cornices, pilasters on the 30 m
+ * module, roof plant and masts, ledges on the basalt, flanges and galleries on tanks and stacks.
+ * It never reaches further out of a collision primitive than DRESS_REACH, apart from roof plant,
+ * which sits on top of it. `density` thins it for the lower quality tiers.
+ */
+function dress(density: number): Drawn[] {
+  const out: Drawn[] = [];
+  if (density <= 0) return out;
+  STRUCTURES.forEach((p, k) => {
+    let state = (k + 1) * 2654435761 >>> 0;
+    const rand = () => {
+      state = (state ^ (state << 13)) >>> 0; state = (state ^ (state >>> 17)) >>> 0; state = (state ^ (state << 5)) >>> 0;
+      return state / 4294967296;
+    };
+    const c = Math.cos(p.yaw);
+    const s = Math.sin(p.yaw);
+    const add = (kind: 'box' | 'cyl', material: StructMaterial, lx: number, y: number, lz: number, hx: number, hy: number, hz: number, taper = 1) => {
+      const keep = rand() <= density;
+      const seed = rand();
+      if (!keep) return;
+      out.push({ p: { kind, x: p.x + c * lx + s * lz, y, z: p.z - s * lx + c * lz, hx, hy, hz, yaw: p.yaw, taper, material, family: p.family }, seed });
+    };
+    const height = p.hy * 2;
+    const base = p.y - p.hy;
+    const top = p.y + p.hy;
+    /** Half extents of the primitive at a height above its base. */
+    const at = (h: number) => 1 + (p.taper - 1) * (h / height);
+
+    if (p.kind === 'cyl') {
+      if (p.hx < 6 || height < 40) return;
+      const skin = p.material === StructMaterial.Soot || p.material === StructMaterial.Steel ? StructMaterial.Steel : p.material;
+      // Flanges up the shell, a rim, and a gallery near the top of tall stacks.
+      const rings = Math.min(5, Math.floor(height / 60));
+      for (let i = 1; i <= rings; i++) {
+        const h = (i / (rings + 1)) * height;
+        add('cyl', skin, 0, base + h, 0, p.hx * at(h) + 1.2, 0.9, p.hx * at(h) + 1.2);
+      }
+      add('cyl', skin, 0, top - 1.5, 0, p.hx * p.taper + 1.6, 1.5, p.hx * p.taper + 1.6);
+      if (height > 150) add('cyl', StructMaterial.Steel, 0, top - 24, 0, p.hx * at(height - 24) + DRESS_REACH, 0.6, p.hx * at(height - 24) + DRESS_REACH);
+      return;
+    }
+
+    const lx = p.hx * 2;
+    const lz = p.hz * 2;
+    if (p.material === StructMaterial.Basalt) {
+      // Ledges every 90 m: the ancient structures read as courses of stone, not one extrusion.
+      for (let h = 90; h < height - 30; h += 90) {
+        add('box', StructMaterial.Basalt, 0, base + h, 0, p.hx * at(h) + DRESS_REACH, 2.2, p.hz * at(h) + DRESS_REACH, at(h + 2.2) / at(h - 2.2));
+      }
+      return;
+    }
+    if (p.material !== StructMaterial.Ivory && p.material !== StructMaterial.Concrete) return;
+    if (height < 40 || Math.min(lx, lz) < 40) {
+      // Decks and beams: a kerb along each long edge.
+      if (height >= 12 && Math.max(lx, lz) >= 120 && Math.min(lx, lz) >= 24 && p.taper === 1) {
+        const alongX = lx >= lz;
+        for (const side of [-1, 1]) {
+          if (alongX) add('box', StructMaterial.Concrete, 0, top + 1.2, side * (p.hz - 1), p.hx, 1.2, 1);
+          else add('box', StructMaterial.Concrete, side * (p.hx - 1), top + 1.2, 0, 1, 1.2, p.hz);
+        }
+      }
+      return;
+    }
+    // Plinth and cornice.
+    add('box', StructMaterial.Concrete, 0, base + 5, 0, p.hx + DRESS_REACH, 5, p.hz + DRESS_REACH, at(10));
+    add('box', p.material, 0, top - 2, 0, p.hx * p.taper + DRESS_REACH, 2, p.hz * p.taper + DRESS_REACH);
+    if (height > 150) add('box', p.material, 0, top - 32, 0, p.hx * at(height - 32) + 1.5, 1, p.hz * at(height - 32) + 1.5);
+    // Pilasters on the module, on straight walls only.
+    if (p.taper === 1 && height >= 60) {
+      for (const [len, alongX] of [[lx, true], [lz, false]] as const) {
+        const step = len > 900 ? 60 : 30;
+        const n = Math.floor(len / step);
+        if (n < 2) continue;
+        for (let i = 1; i < n; i++) {
+          const o = -len / 2 + (len - (n - 0) * step) / 2 + i * step;
+          for (const side of [-1, 1]) {
+            if (alongX) add('box', p.material, o, p.y - 3, side * (p.hz + 1.2), 2.2, p.hy - 5, 1.2);
+            else add('box', p.material, side * (p.hx + 1.2), p.y - 3, o, 1.2, p.hy - 5, 2.2);
+          }
+        }
+      }
+    }
+    // Roof plant: housings, ducts, tanks and the odd mast.
+    const rx = p.hx * p.taper - 8;
+    const rz = p.hz * p.taper - 8;
+    if (rx > 20 && rz > 20) {
+      const n = Math.min(12, Math.round((rx * rz) / 2500) + 2);
+      for (let i = 0; i < n; i++) {
+        const w = 6 + rand() * Math.min(22, rx * 0.4);
+        const d = 6 + rand() * Math.min(22, rz * 0.4);
+        const h = 3 + rand() * rand() * 16;
+        const ox = (rand() * 2 - 1) * (rx - w);
+        const oz = (rand() * 2 - 1) * (rz - d);
+        const r = rand();
+        if (r < 0.2) add('cyl', StructMaterial.Rust, ox, top + h, oz, Math.min(w, d) * 0.6, h, Math.min(w, d) * 0.6);
+        else add('box', r < 0.6 ? StructMaterial.Steel : StructMaterial.Concrete, ox, top + h, oz, w, h, d);
+      }
+      if (rand() < 0.5) {
+        const h = 25 + rand() * 45;
+        add('cyl', StructMaterial.Steel, (rand() * 2 - 1) * rx, top + h, (rand() * 2 - 1) * rz, 0.9, h, 0.9, 0.4);
+      }
+    }
+  });
+  return out;
+}
+
+function instanced(geometry: THREE.BufferGeometry, list: Drawn[]): THREE.InstancedBufferGeometry {
   const geo = new THREE.InstancedBufferGeometry();
   geo.setAttribute('position', geometry.getAttribute('position'));
   geo.setAttribute('normal', geometry.getAttribute('normal'));
@@ -233,11 +346,10 @@ function instanced(geometry: THREE.BufferGeometry, list: StructPrim[], indexOf: 
   const centre = new Float32Array(list.length * 4);
   const size = new Float32Array(list.length * 4);
   const material = new Float32Array(list.length * 2);
-  list.forEach((p, i) => {
+  list.forEach(({ p, seed }, i) => {
     centre.set([p.x, p.y, p.z, p.yaw], i * 4);
     size.set([p.hx, p.hy, p.hz, p.taper], i * 4);
-    const k = indexOf.get(p)!;
-    material.set([p.material, (Math.sin(k * 12.9898) * 43758.5453) % 1], i * 2);
+    material.set([p.material, seed], i * 2);
   });
   geo.setAttribute('aCentre', new THREE.InstancedBufferAttribute(centre, 4));
   geo.setAttribute('aSize', new THREE.InstancedBufferAttribute(size, 4));
@@ -246,15 +358,19 @@ function instanced(geometry: THREE.BufferGeometry, list: StructPrim[], indexOf: 
   return geo;
 }
 
-/** Draws every shared collision primitive: two instanced draw calls for the whole world. */
+/** Draws every shared collision primitive and its dressing: two instanced draw calls for the whole world. */
 export class Structures {
   readonly group = new THREE.Group();
   private materials: THREE.ShaderMaterial[] = [];
 
-  constructor(tex: TextureArrays, groundTex: THREE.Texture) {
-    const indexOf = new Map(STRUCTURES.map((p, i) => [p, i]));
+  /** Primitives drawn, including dressing. */
+  count = 0;
+  private meshes: THREE.Mesh[] = [];
+
+  constructor(tex: TextureArrays, groundTex: THREE.Texture, private density: number) {
+    const all = this.list();
     const make = (cylinder: boolean) => {
-      const list = STRUCTURES.filter((p) => (p.kind === 'cyl') === cylinder);
+      const list = all.filter(({ p }) => (p.kind === 'cyl') === cylinder);
       const base = cylinder ? new THREE.CylinderGeometry(1, 1, 2, 40, 1) : new THREE.BoxGeometry(2, 2, 2);
       const material = new THREE.ShaderMaterial({
         uniforms: {
@@ -271,14 +387,34 @@ float shadowCeilingGround(vec2 xz) {
 }
 void main() {`),
       });
+      registerSurfaceMaterial(material);
       this.materials.push(material);
-      const mesh = new THREE.Mesh(instanced(base, list, indexOf), material);
+      const mesh = new THREE.Mesh(instanced(base, list), material);
+      mesh.userData.base = base;
+      this.meshes.push(mesh);
       mesh.frustumCulled = false;
       mesh.matrixAutoUpdate = false;
       this.group.add(mesh);
     };
     make(false);
     make(true);
+  }
+
+  private list(): Drawn[] {
+    const all = STRUCTURES.map((p, k) => ({ p, seed: (Math.sin(k * 12.9898) * 43758.5453) % 1 })).concat(dress(this.density));
+    this.count = all.length;
+    return all;
+  }
+
+  /** Fraction of the dressing to draw (quality tier). */
+  setDensity(density: number): void {
+    if (density === this.density) return;
+    this.density = density;
+    const all = this.list();
+    this.meshes.forEach((mesh, i) => {
+      mesh.geometry.dispose();
+      mesh.geometry = instanced(mesh.userData.base, all.filter(({ p }) => (p.kind === 'cyl') === (i === 1)));
+    });
   }
 
   dispose(): void {

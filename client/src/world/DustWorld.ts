@@ -4,13 +4,15 @@ import { atmosphere, makeNoiseTexture } from './atmosphere';
 import { Sky } from './Sky';
 import { Structures, castStructureShadows, loadStructureTextures } from './Structures';
 import { Terrain, loadTerrainTextures } from './Terrain';
-import { buildTerrainData } from './terrainData';
+import { buildTerrainData, shadowTexture, type TerrainData } from './terrainData';
 
 /** DUST: terrain, structures, sky and lighting. */
 export class DustWorld implements System {
   private terrain!: Terrain;
   private sky!: Sky;
   private structures!: Structures;
+  private data!: TerrainData;
+  private shadowTex: import('three').Texture | null = null;
 
   async init(ctx: GameContext): Promise<void> {
     const { renderer, scene } = ctx;
@@ -18,34 +20,59 @@ export class DustWorld implements System {
     atmosphere.uNoiseTex.value = makeNoiseTexture();
 
     const progress = (fraction: number) => ctx.events.emit('loadProgress', { label: 'Surveying DUST', fraction });
-    const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    const anisotropy = Math.min(q.anisotropy, renderer.capabilities.getMaxAnisotropy());
     const [data, textures, structureTextures] = await Promise.all([
       buildTerrainData(progress, castStructureShadows),
       loadTerrainTextures(anisotropy),
       loadStructureTextures(anisotropy),
     ]);
-    atmosphere.uShadowTex.value = data.shadowTex;
+    this.data = data;
+    // The dust system drapes its sheets over the same heights.
+    scene.userData.terrainHeightTex = data.heightTex;
+    this.setShadowResolution(q.shadowResolution);
     atmosphere.uShaftTex.value = data.shaftTex;
 
-    this.sky = new Sky(renderer, { clouds: q.cirrus });
+    this.sky = new Sky(renderer, { clouds: q.clouds > 0 });
     scene.background = null;
     scene.fog = null;
     scene.environment = this.sky.environment;
     scene.add(this.sky.dome, this.sky.sun);
 
-    this.terrain = new Terrain(data, textures, { lodRange: q.terrainLodRange, detail: q.terrainDetail });
+    this.terrain = new Terrain(data, textures, { lodRange: q.terrainLodRange, detail: q.terrainDetail, simple: q.terrainSimple, drawDistance: q.drawDistance });
     // LOD selection has to run before three.js uploads instance buffers, so hook the scene rather than the mesh.
     const before = scene.onBeforeRender;
     scene.onBeforeRender = (...args) => {
       before.apply(scene, args);
-      this.terrain.update(args[2]);
+      // Menus look at another layer and draw none of the world.
+      if (args[2].layers.test(this.terrain.mesh.layers)) this.terrain.update(args[2]);
     };
     scene.add(this.terrain.mesh);
 
-    this.structures = new Structures(structureTextures, data.heightTex);
+    this.structures = new Structures(structureTextures, data.heightTex, q.scatterDensity);
     scene.add(this.structures.group);
 
-    quality.onChange((s) => this.terrain.setOptions({ lodRange: s.terrainLodRange, detail: s.terrainDetail }));
+    quality.onChange((s) => {
+      this.terrain.setOptions({ lodRange: s.terrainLodRange, detail: s.terrainDetail, simple: s.terrainSimple, drawDistance: s.drawDistance });
+      this.structures.setDensity(s.scatterDensity);
+      this.sky.setClouds(s.clouds > 0);
+      this.setShadowResolution(s.shadowResolution);
+      const a = Math.min(s.anisotropy, renderer.capabilities.getMaxAnisotropy());
+      for (const set of [textures, structureTextures]) {
+        for (const t of [set.albedo, set.normal, set.arm]) {
+          if (t.anisotropy === a) continue;
+          t.anisotropy = a;
+          t.needsUpdate = true;
+        }
+      }
+    });
+  }
+
+  private setShadowResolution(size: number): void {
+    const tex = shadowTexture(this.data, size);
+    if (tex === atmosphere.uShadowTex.value) return;
+    if (this.shadowTex && this.shadowTex !== this.data.shadowTex) this.shadowTex.dispose();
+    this.shadowTex = tex;
+    atmosphere.uShadowTex.value = tex;
   }
 
   dispose(): void {
