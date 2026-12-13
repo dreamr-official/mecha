@@ -21,6 +21,37 @@ export const SAMPLE_PATHS = {
 export type SampleId = keyof typeof SAMPLE_PATHS;
 
 const LOOPS = new Set<SampleId>(['afterburner', 'thrust', 'windStrong', 'windDesert']);
+/** Engine beds must hold a constant level; wind keeps its recorded gusts. */
+const STEADY = new Set<SampleId>(['afterburner', 'thrust']);
+
+/** Evens out slow level drift in a loop so it does not pulse once per repeat. */
+function steady(b: AudioBuffer) {
+  const win = Math.floor(b.sampleRate * 0.25);
+  const count = Math.floor(b.length / win);
+  if (count < 2) return;
+  const rms = new Float32Array(count);
+  let total = 0;
+  for (let w = 0; w < count; w++) {
+    let sum = 0;
+    for (let c = 0; c < b.numberOfChannels; c++) {
+      const d = b.getChannelData(c);
+      for (let i = w * win; i < (w + 1) * win; i++) sum += d[i] * d[i];
+    }
+    rms[w] = Math.sqrt(sum / (win * b.numberOfChannels));
+    total += sum;
+  }
+  const mean = Math.sqrt(total / (count * win * b.numberOfChannels));
+  // Gain per window, limited to 6 dB either way, interpolated between window centres.
+  const gains = rms.map((r) => Math.min(2, Math.max(0.5, mean / Math.max(r, 1e-6))));
+  for (let c = 0; c < b.numberOfChannels; c++) {
+    const d = b.getChannelData(c);
+    for (let i = 0; i < d.length; i++) {
+      const x = Math.min(count - 1, Math.max(0, i / win - 0.5));
+      const w = Math.min(count - 2, Math.floor(x));
+      d[i] *= gains[w] + (gains[w + 1] - gains[w]) * (x - w);
+    }
+  }
+}
 
 /** Crossfades the last 50 ms of a loop into its first 50 ms and drops the tail, so the wrap is continuous. */
 function blendSeam(ac: BaseAudioContext, b: AudioBuffer): AudioBuffer {
@@ -56,6 +87,7 @@ export class SampleBank {
       // A dev server answers unknown paths with index.html; only accept audio.
       if (!res.ok || !(res.headers.get('content-type') ?? '').includes('audio')) return;
       const decoded = await this.ac.decodeAudioData(await res.arrayBuffer());
+      if (STEADY.has(id)) steady(decoded);
       const buffer = LOOPS.has(id) ? blendSeam(this.ac, decoded) : decoded;
       this.buffers.set(id, buffer);
       this.waiting.get(id)?.forEach((fn) => fn(buffer));

@@ -163,14 +163,17 @@ export class AudioSystem implements System {
     this.hangar = gain(ac, 0);
     this.hangar.connect(this.bus.fx);
     chain(this.hangar, gain(ac, 0.8), this.send.fx);
-    for (const [f, l] of [[50, 0.05], [100.4, 0.022], [149.7, 0.008]]) {
+    for (const [f, l] of [[50, 0.02], [100.4, 0.016], [149.7, 0.012], [400, 0.004], [800.6, 0.002]]) {
       const o = ac.createOscillator();
       o.frequency.value = f;
       o.start();
       chain(o, gain(ac, l), this.hangar);
     }
     chain(loop(ac, sh.pink, 0.7), filter(ac, 'lowpass', 420), gain(ac, 0.07), this.hangar);
-    chain(loop(ac, sh.brown, 0.5), filter(ac, 'lowpass', 90), gain(ac, 0.22), this.hangar);
+    chain(loop(ac, sh.brown, 0.5), filter(ac, 'lowpass', 90), gain(ac, 0.07), this.hangar);
+    // Ventilation: the part of the room tone that small speakers can reproduce.
+    chain(loop(ac, sh.pink, 0.9), filter(ac, 'bandpass', 1100, 0.4), gain(ac, 0.2), this.hangar);
+    chain(loop(ac, sh.white, 0.8), filter(ac, 'highpass', 3500), gain(ac, 0.006), this.hangar);
 
     // Open desert: slow gusting wind, heard when low and slow.
     this.desert = gain(ac, 0);
@@ -204,7 +207,7 @@ export class AudioSystem implements System {
     const now = sh.ac.currentTime;
     const a = s.audio;
     glide(this.master.gain, a.master * a.master * 1.1, now, 0.05);
-    const levels = { engine: a.engine * a.engine * 1.15, fx: a.effects * a.effects, music: a.music * a.music * 2.2, ui: a.interface * a.interface * 2.8 };
+    const levels = { engine: a.engine * a.engine * 1.15, fx: a.effects * a.effects, music: a.music * a.music * 3, ui: a.interface * a.interface * 2.8 };
     for (const k of ['engine', 'fx', 'music', 'ui'] as const) {
       glide(this.bus[k].gain, levels[k], now, 0.05);
       glide(this.send[k].gain, levels[k], now, 0.05);
