@@ -1,0 +1,120 @@
+// State and GLSL shared by everything that lights or fogs the world: terrain, structures, sky,
+// dust and the post-processing haze. One set of uniform objects, referenced by every material.
+import * as THREE from 'three';
+import { GRID_SIZE, GRID_SPACING, SUN_DIR } from '@mach/shared';
+
+export const atmosphere = {
+  uSunDir: { value: new THREE.Vector3(...SUN_DIR) },
+  /** Sun irradiance at ground level (after atmospheric extinction), linear. */
+  uSunColor: { value: new THREE.Color(11, 9, 6) },
+  /** Sky irradiance on an upward-facing surface. */
+  uSkyAmbient: { value: new THREE.Color(0.6, 0.9, 1.3) },
+  /** Irradiance reflected up from sunlit ground onto downward-facing surfaces. */
+  uGroundBounce: { value: new THREE.Color(0.9, 0.7, 0.5) },
+  /** Baked sky radiance, see skyUv(). */
+  uSkyTex: { value: null as THREE.Texture | null },
+  uShadowTex: { value: null as THREE.Texture | null },
+  uShaftTex: { value: null as THREE.Texture | null },
+  uNoiseTex: { value: null as THREE.Texture | null },
+  /** x: dust extinction per metre at y = 0, y: dust scale height, z: rayleigh multiplier, w: ground dust layer strength. */
+  uHaze: { value: new THREE.Vector4(4.8e-5, 1200, 1, 1) },
+  uTime: { value: 0 },
+};
+
+export const INNER_HALF = (GRID_SIZE * GRID_SPACING) / 2;
+
+/** Sky lookup, haze and terrain shadow. Needs the uniforms declared by ATMOSPHERE_UNIFORMS_GLSL. */
+export const ATMOSPHERE_GLSL = /* glsl */ `
+#ifndef PI
+#define PI 3.14159265359
+#endif
+uniform vec3 uSunDir;
+uniform vec3 uSunColor;
+uniform vec3 uSkyAmbient;
+uniform vec3 uGroundBounce;
+uniform sampler2D uSkyTex;
+uniform sampler2D uShadowTex;
+uniform sampler2D uShaftTex;
+uniform sampler2D uNoiseTex;
+uniform vec4 uHaze;
+uniform float uTime;
+
+const float INNER_HALF = ${INNER_HALF.toFixed(1)};
+const float GRID_N = ${GRID_SIZE.toFixed(1)};
+
+// The baked sky spends most of its rows near the horizon, where the gradients are.
+vec2 skyUv(vec3 d) {
+  float el = asin(clamp(d.y, -1.0, 1.0));
+  float v = 0.5 + 0.5 * sign(el) * sqrt(abs(el) / (0.5 * PI));
+  return vec2(atan(d.z, d.x) / (2.0 * PI) + 0.5, v);
+}
+vec3 skyRadiance(vec3 d) { return textureLod(uSkyTex, skyUv(d), 0.0).rgb; }
+
+// Height of the terrain's sun-shadow volume above the terrain surface at xz. 0 where sunlit.
+float shadowDepth(vec2 xz) {
+  vec2 uv = (xz + INNER_HALF) / (2.0 * INNER_HALF) + 0.5 / GRID_N;
+  return textureLod(uShadowTex, uv, 0.0).r;
+}
+// Absolute height of the shadow volume (coarse); points below it are in terrain shadow.
+float shadowCeiling(vec2 xz) {
+  vec2 uv = (xz + INNER_HALF) / (2.0 * INNER_HALF);
+  return textureLod(uShaftTex, uv, 0.0).r;
+}
+// Sun visibility for a point 'above' metres over the terrain surface.
+float terrainShadow(vec2 xz, float above) {
+  float d = shadowDepth(xz) - above;
+  return 1.0 - smoothstep(0.4, 5.0, d);
+}
+
+// Optical depth of an exponential layer (density exp(-y/h)) along a ray of length d.
+float layerDepth(float y0, float dy, float d, float h) {
+  float k = dy / h;
+  float f = abs(k) < 1e-3 ? 1.0 - 0.5 * k : (1.0 - exp(-k)) / k;
+  return d * exp(-max(y0, -200.0) / h) * f;
+}
+
+// Fog colour for a view direction: the sky at the horizon in that direction, so distance melts
+// into the sky and brightens towards the sun.
+vec3 hazeColor(vec3 dir) {
+  vec3 h = normalize(vec3(dir.x, 0.035 + 0.25 * max(dir.y, 0.0), dir.z));
+  return skyRadiance(h);
+}
+
+// rgb: transmittance, a: dust-only opacity.
+vec4 hazeTransmittance(vec3 cam, vec3 dir, float dist) {
+  float dy = dir.y * dist;
+  float dust = uHaze.x * layerDepth(cam.y, dy, dist, uHaze.y);
+  // A thin layer hugging the ground: canyon floors and low passes go soft.
+  // Measured from the surface the ray ends on, so it follows the ground at any elevation.
+  dust += uHaze.w * 1.0e-4 * layerDepth(max(-dy, 0.0), dy, dist, 45.0);
+  float ray = uHaze.z * layerDepth(cam.y, dy, dist, 8500.0);
+  vec3 tau = dust * vec3(0.94, 1.0, 1.1) + ray * vec3(5.8e-6, 13.6e-6, 33.1e-6);
+  return vec4(exp(-tau), 1.0 - exp(-dust));
+}
+
+vec3 applyHaze(vec3 color, vec3 cam, vec3 dir, float dist, float lit) {
+  vec4 t = hazeTransmittance(cam, dir, dist);
+  return color * t.rgb + hazeColor(dir) * (1.0 - t.rgb) * lit;
+}
+`;
+
+/** Uniform entries every material using ATMOSPHERE_GLSL must spread into its uniforms. */
+export const atmosphereUniforms = atmosphere as unknown as Record<string, THREE.IUniform>;
+
+/** Tiling RGBA noise, four independent channels of smooth value noise. */
+export function makeNoiseTexture(size = 256): THREE.DataTexture {
+  const data = new Uint8Array(size * size * 4);
+  let s = 0x9e3779b9;
+  const rnd = () => {
+    s ^= s << 13; s ^= s >>> 17; s ^= s << 5;
+    return (s >>> 0) / 4294967296;
+  };
+  for (let i = 0; i < data.length; i++) data[i] = rnd() * 256;
+  const t = new THREE.DataTexture(data, size, size, THREE.RGBAFormat, THREE.UnsignedByteType);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.needsUpdate = true;
+  return t;
+}
