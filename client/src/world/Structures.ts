@@ -76,7 +76,7 @@ void main() {
   float scale = 1.0 + (aSize.w - 1.0) * f;
   // Members thinner than a pixel are widened to one, so masts and pipes hold as lines instead of breaking into dashes.
   float px = distance(aCentre.xyz, cameraPosition) * uPixelAngle;
-  vec3 wide = clamp(0.75 * px / aSize.xyz, 1.0, 12.0);
+  vec3 wide = aMaterial.x > 8.5 ? vec3(1.0) : clamp(0.75 * px / aSize.xyz, 1.0, 12.0);
   vec3 local = vec3(position.x * aSize.x * scale, position.y * aSize.y, position.z * aSize.z * scale) * wide;
   float c = cos(aCentre.w);
   float s = sin(aCentre.w);
@@ -148,6 +148,7 @@ void main() {
   else if (mat == 3) { base = vec3(0.255, 0.07, 0.025); rough = 0.85; layer = 2.0; }
   else if (mat == 4) { base = vec3(0.105, 0.088, 0.074); rough = 0.82; panelDepth = 0.0; }
   else if (mat == 8) { base = vec3(0.47, 0.34, 0.25); rough = 0.95; panelDepth = 0.0; }
+  else if (mat == 9) { base = vec3(0.2, 0.175, 0.15); rough = 0.7; panelDepth = 0.0; }
   else if (mat == 5) { base = vec3(0.02, 0.0155, 0.013); rough = 0.9; layer = 1.0; }
   else if (mat == 6) { base = vec3(0.50, 0.41, 0.31); rough = 0.97; layer = 0.0; panelDepth = 0.0; }
   else { base = vec3(0.0); panelDepth = 0.0; }
@@ -285,6 +286,26 @@ void main() {
   if (!topFace && mat != 6) ao *= mix(0.55, 1.0, smoothstep(0.0, 14.0, vWorld.y - shadowCeilingGround(vWorld.xz)));
   vec3 ambient = mix(uGroundBounce, uSkyAmbient, up) * ao;
   ambient += uSunColor * vec3(0.5, 0.4, 0.3) * 0.07 * clamp(0.6 - nl * 0.4, 0.0, 1.0) * (1.0 - 0.5 * up);
+  float strip = 0.0;
+  if (mat == 9) {
+    // Hall lining: no daylight reaches it. Inlaid strips run its length and light the stone around them.
+    float along = abs(vFace.x) > 0.5 ? vLocal.z : vLocal.x;
+    float across = topFace ? abs(vLocal.z) - 0.62 * vSize.z : abs(vLocal.y) - 0.5 * vSize.y;
+    float fw = max(fwidth(across), 1e-3);
+    float w = max(1.1, 0.8 * fw);
+    // Strips are cut every 60 m by a rib, and some segments are dead.
+    float seg = floor(along / 60.0);
+    float live = step(0.22, hash21(vec2(seg, seed * 91.0 + (topFace ? 3.0 : 7.0) + sign(vLocal.y + vLocal.z))));
+    float gap = smoothstep(2.0, 3.5, abs(fract(along / 60.0) - 0.5) * 60.0);
+    strip = (1.0 - smoothstep(w * 0.5, w, abs(across))) * min(1.0, 1.1 / w) * live * gap;
+    float rib = 1.0 - smoothstep(1.5, 2.5, abs(fract(along / 60.0) - 0.5) * 60.0);
+    albedo *= 1.0 - 0.45 * rib;
+    float spill = exp(-abs(across) / 16.0) * mix(0.35, 1.0, live);
+    // A little daylight creeps in from each mouth.
+    float mouth = exp(-(vSize.x - abs(along)) / 120.0);
+    shadow = 0.0;
+    ambient = vec3(1.0, 0.62, 0.3) * (0.05 + 1.6 * spill) + uSkyAmbient * mouth * 0.8;
+  }
   vec3 color = albedo / PI * (uSunColor * max(nl, 0.0) * shadow + ambient);
 
   // Specular: sun lobe plus the sky reflected at grazing angles.
@@ -317,7 +338,7 @@ void main() {
     color += lit * lamp * (core * 140.0 + pool * 4.0 * albedo);
   }
 
-  color += glow * vec3(1.0, 0.6, 0.26) * 28.0;
+  color += (glow * 28.0 + strip * 60.0) * vec3(1.0, 0.6, 0.26);
   // Flare flame: brightest at the lip, flickering.
   if (mat == 7) {
     float h = clamp(vLocal.y / vSize.y * 0.5 + 0.5, 0.0, 1.0);

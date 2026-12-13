@@ -64,10 +64,10 @@ export const loadTerrainTextures = (anisotropy: number) => loadTextureArrays(TER
 function strataTexture(): THREE.DataTexture {
   const W = 2048;
   const TOP = 1640; // metres covered
-  const pale = [0.62, 0.48, 0.345];
-  const red = [0.47, 0.305, 0.215];
-  const dark = [0.31, 0.215, 0.165];
-  const cream = [0.72, 0.61, 0.475];
+  const pale = [0.66, 0.545, 0.42];
+  const red = [0.56, 0.42, 0.325];
+  const dark = [0.43, 0.335, 0.27];
+  const cream = [0.76, 0.67, 0.545];
   const data = new Uint8Array(W * 4);
   let seed = 12345;
   const rnd = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) | 0) >>> 0) / 4294967296;
@@ -193,7 +193,7 @@ Blend surfaceBlend(vec3 P, vec4 surf, vec4 mask, float slope, vec3 noise) {
   b.gravel = rest - b.slab;
 
   b.strata = strataColor(P, 14.0 * (meso - 0.5)) * (0.86 + 0.28 * macro);
-  b.sandCol = mix(vec3(0.63, 0.515, 0.385), vec3(0.69, 0.60, 0.47), macro) * (0.93 + 0.14 * meso);
+  b.sandCol = mix(vec3(0.73, 0.64, 0.51), vec3(0.79, 0.715, 0.59), macro) * (0.93 + 0.14 * meso);
   b.gravelCol = mix(vec3(0.47, 0.375, 0.285), vec3(0.56, 0.46, 0.35), meso) * (0.9 + 0.2 * macro);
   b.gravelCol = mix(b.gravelCol, vec3(0.36, 0.32, 0.29), works * 0.75);
   b.slabCol = mix(b.strata, b.gravelCol, 0.35);
@@ -236,6 +236,7 @@ float gRough;
 float gAo;
 float gDist;
 float gBumpW; // normal maps fade out before the far field
+float gSandW; // share of sand in the surface
 vec3 gDx;
 vec3 gDy;
 float gOuter;
@@ -328,6 +329,7 @@ void main() {
   // Beyond FAR the ground is one baked colour sample; the layered material fades into it over the last 30%.
   float farW = smoothstep(0.7 * FAR, FAR, gDist);
   gBumpW = 1.0 - smoothstep(0.4 * FAR, 0.7 * FAR, gDist);
+  gSandW = 0.0;
 
   vec3 albedo = vec3(0.0);
   vec3 n = N;
@@ -385,7 +387,20 @@ void main() {
     const vec3 X = vec3(1.0, 0.0, 0.0);
     const vec3 Y = vec3(0.0, 1.0, 0.0);
     const vec3 Z = vec3(0.0, 0.0, 1.0);
-    if (wSand > 0.0) project(0.0, P.xz, gDx.xz, gDy.xz, X, Z, 26.0, 310.0, b.sandCol, wSand);
+    if (wSand > 0.0) {
+      project(0.0, P.xz, gDx.xz, gDy.xz, X, Z, 26.0, 310.0, b.sandCol, wSand);
+      // Wind ripples: ridges square to the wind, bending with the slope they climb, fading before they alias.
+      const vec2 WIND = vec2(0.9205, 0.3907);
+      float ph = (dot(P.xz, WIND) + 0.9 * P.y + 5.0 * noise.y) / 2.6;
+      float fw = length(vec2(dot(gDx.xz, WIND) + 0.9 * gDx.y, dot(gDy.xz, WIND) + 0.9 * gDy.y)) / 2.6;
+      float amp = (1.0 - smoothstep(0.12, 0.4, fw)) * (0.5 + 0.5 * noise.z);
+      // Asymmetric: long stoss, short lee.
+      float r = cos(6.2832 * ph + 0.8 * sin(6.2832 * ph));
+      gBump += vec3(WIND.x, 0.0, WIND.y) * r * 0.55 * amp * wSand;
+      // Big ripples at 40 m hold the pattern from the air.
+      float ph2 = (dot(P.xz, WIND) + 0.9 * P.y) / 38.0 + 2.0 * noise.y;
+      gBump += vec3(WIND.x, 0.0, WIND.y) * cos(6.2832 * ph2) * 0.16 * wSand * (1.0 - smoothstep(0.1, 0.4, fw * 2.6 / 38.0));
+    }
     if (wGravel > 0.0) project(3.0, P.xz, gDx.xz, gDy.xz, X, Z, 19.0, 230.0, b.gravelCol, wGravel);
     if (wSlab > 0.0) project(2.0, P.xz, gDx.xz, gDy.xz, X, Z, 34.0, 390.0, b.slabCol, wSlab);
     if (wPlaya > 0.0) project(4.0, P.xz, gDx.xz, gDy.xz, X, Z, 14.0, 170.0, b.playaCol, wPlaya);
@@ -400,6 +415,7 @@ void main() {
       if (t.y > 0.0) project(1.0, P.xz, gDx.xz, gDy.xz, X, Z, 44.0, 370.0, b.strata, wCliff * t.y);
     }
     float total = wSand + wGravel + wSlab + wPlaya + wCliff;
+    gSandW = wSand / total * (1.0 - farW);
     float nearW = 1.0 - farW;
     albedo += gAlbedo / total * nearW;
     rough = mix(rough, mix(gRough / total, 0.55, wPlaya / total * 0.8), nearW);
@@ -426,6 +442,8 @@ void main() {
   ambient += uSunColor * vec3(0.5, 0.4, 0.3) * 0.085 * (0.6 + 0.4 * ao) * clamp(0.6 - dot(n, uSunDir) * 0.4, 0.0, 1.0) * (1.0 - 0.6 * up) * (1.0 + 2.0 * (1.0 - shadow));
   // Out of the sun the fill is the open sky and the light off the far wall and the sand floor.
   ambient += (uSkyAmbient * 0.65 + uSunColor * vec3(0.5, 0.42, 0.33) * 0.085) * (1.0 - shadow) * (0.5 + 0.5 * ao);
+  // Shaded sand is lit by the sky and the bright sand around it; it never goes brown.
+  ambient *= 1.0 + 0.7 * gSandW * (1.0 - shadow);
   vec3 color = albedo / PI * (direct + ambient);
 
   #if !SIMPLE
