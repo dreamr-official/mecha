@@ -38,7 +38,7 @@ export class DustWorld implements System {
     scene.environment = this.sky.environment;
     scene.add(this.sky.dome, this.sky.sun);
 
-    this.terrain = new Terrain(data, textures, { lodRange: q.terrainLodRange, detail: q.terrainDetail, simple: q.terrainSimple, drawDistance: q.drawDistance });
+    this.terrain = new Terrain(renderer, data, textures, { lodRange: q.terrainLodRange, detail: q.terrainDetail, simple: q.terrainSimple, far: q.terrainFar, drawDistance: q.drawDistance });
     // LOD selection has to run before three.js uploads instance buffers, so hook the scene rather than the mesh.
     const before = scene.onBeforeRender;
     scene.onBeforeRender = (...args) => {
@@ -52,7 +52,7 @@ export class DustWorld implements System {
     scene.add(this.structures.group);
 
     quality.onChange((s) => {
-      this.terrain.setOptions({ lodRange: s.terrainLodRange, detail: s.terrainDetail, simple: s.terrainSimple, drawDistance: s.drawDistance });
+      this.terrain.setOptions({ lodRange: s.terrainLodRange, detail: s.terrainDetail, simple: s.terrainSimple, far: s.terrainFar, drawDistance: s.drawDistance });
       this.structures.setDensity(s.scatterDensity);
       this.sky.setClouds(s.clouds > 0);
       this.setShadowResolution(s.shadowResolution);

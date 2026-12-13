@@ -160,14 +160,54 @@ void main() {
 }
 `;
 
+// Which materials cover a point and how each is tinted. Shared by the terrain shader and the far-field bake.
+const BLEND_GLSL = /* glsl */ `
+uniform sampler2D uStrata;
+struct Blend {
+  float sand; float gravel; float slab; float playa; float cliff;
+  vec3 sandCol; vec3 gravelCol; vec3 slabCol; vec3 playaCol; vec3 strata;
+};
+// Strata colour by elevation, beds dipping gently to the east.
+vec3 strataColor(vec3 P, float waver) {
+  return textureLod(uStrata, vec2((P.y + waver + P.x * 0.004) / 1640.0, 0.5), 0.0).rgb;
+}
+// 'noise' is variation at 5 km, 640 m and 60 m.
+Blend surfaceBlend(vec3 P, vec4 surf, vec4 mask, float slope, vec3 noise) {
+  Blend b;
+  float macro = noise.x;
+  float meso = noise.y;
+  float micro = noise.z;
+  float rock = surf.a;
+  float works = mask.b;
+  // Sand drifts onto ledges and gentle rock, and slides off anything steeper than repose.
+  float drift = smoothstep(0.42, 0.62, meso + 0.25 * macro) * (1.0 - smoothstep(0.04, 0.16, slope)) * 0.7;
+  b.cliff = rock * smoothstep(0.13, 0.36, slope + 0.06 * (micro - 0.5));
+  b.sand = max(mask.r * (1.0 - rock), drift * rock * (1.0 - works)) * (1.0 - smoothstep(0.34, 0.5, slope)) * (1.0 - b.cliff);
+  b.playa = mask.g * (1.0 - b.cliff) * (1.0 - b.sand);
+  float rest = max(1.0 - b.cliff - b.sand - b.playa, 0.0);
+  b.slab = rest * rock * smoothstep(0.35, 0.6, meso);
+  b.gravel = rest - b.slab;
+
+  b.strata = strataColor(P, 9.0 * (meso - 0.5) + 5.0 * (micro - 0.5)) * (0.86 + 0.28 * macro);
+  b.sandCol = mix(vec3(0.63, 0.515, 0.385), vec3(0.69, 0.60, 0.47), macro) * (0.93 + 0.14 * meso);
+  b.gravelCol = mix(vec3(0.47, 0.375, 0.285), vec3(0.56, 0.46, 0.35), meso) * (0.9 + 0.2 * macro);
+  b.gravelCol = mix(b.gravelCol, vec3(0.36, 0.32, 0.29), works * 0.75);
+  b.slabCol = mix(b.strata, b.gravelCol, 0.35);
+  b.playaCol = vec3(0.80, 0.745, 0.64) * (0.92 + 0.12 * macro);
+  return b;
+}
+`;
+
 const FRAG = /* glsl */ `
 ${ATMOSPHERE_GLSL}
+${BLEND_GLSL}
 precision highp sampler2DArray;
 uniform sampler2D uSurf;
 uniform sampler2D uSurfOuter;
 uniform sampler2D uMask;
 uniform sampler2D uMaskOuter;
-uniform sampler2D uStrata;
+uniform sampler2D uMacro;
+uniform sampler2D uMacroOuter;
 uniform sampler2DArray uAlbedo;
 uniform sampler2DArray uNormal;
 uniform sampler2DArray uArm;
@@ -177,37 +217,78 @@ varying vec3 vWorld;
 const float OUTER_HALF = ${((OUTER_SIZE * OUTER_SPACING) / 2).toFixed(1)};
 const float OUTER_N = ${OUTER_SIZE.toFixed(1)};
 
+// ?taps counts texture samples per pixel instead of shading.
+#if TAPS
+float gTaps = 0.0;
+#define TAP(n) gTaps += float(n);
+#else
+#define TAP(n)
+#endif
+
 vec3 gAlbedo;
 vec3 gBump;   // world-space normal offset
 float gRough;
 float gAo;
 float gDist;
+float gBumpW; // normal maps fade out before the far field
 vec3 gDx;
 vec3 gDy;
+float gOuter;
+vec2 gUvI;
+vec2 gUvO;
+
+// The inner grid, the coarse outer grid, or both across the band where they meet.
+// Explicit gradients throughout: these lookups sit inside branches.
+vec4 gridSample(sampler2D inner, sampler2D outerTex) {
+  vec4 v = vec4(0.0);
+  if (gOuter < 1.0) {
+    v = textureGrad(inner, gUvI, gDx.xz / (2.0 * INNER_HALF), gDy.xz / (2.0 * INNER_HALF));
+    TAP(1)
+  }
+  if (gOuter > 0.0) {
+    v = mix(v, textureGrad(outerTex, gUvO, gDx.xz / (2.0 * OUTER_HALF), gDy.xz / (2.0 * OUTER_HALF)), gOuter);
+    TAP(1)
+  }
+  return v;
+}
+
+vec4 noiseSample(vec2 uv, float scale) {
+  TAP(1)
+  return textureGrad(uNoiseTex, uv, gDx.xz / scale, gDy.xz / scale);
+}
 
 // One planar projection of a layer at two scales. 'tu'/'tv' are the world axes of u and v.
 void project(float layer, vec2 uv, vec2 dx, vec2 dy, vec3 tu, vec3 tv, float near, float far, vec3 tint, float w) {
   int l = int(layer);
   vec3 a = textureGrad(uAlbedo, vec3(uv / far, layer), dx / far, dy / far).rgb / uMean[l];
+  TAP(1)
   #if SIMPLE
   // Lowest tier: one colour sample per projection, lit by the baked normal.
   gAlbedo += w * tint * a;
   gRough += w * 0.9;
   gAo += w;
   #else
-  vec2 n = textureGrad(uNormal, vec3(uv / far, layer), dx / far, dy / far).xy * 2.0 - 1.0;
+  vec2 n = vec2(0.0);
+  if (gBumpW > 0.0) {
+    n = textureGrad(uNormal, vec3(uv / far, layer), dx / far, dy / far).xy * 2.0 - 1.0;
+    TAP(1)
+  }
   float rough = 0.9;
   float ao = 1.0;
-  float nearW = 1.0 - smoothstep(near * 10.0, near * 34.0, gDist);
   #if DETAIL
+  float nearW = 1.0 - smoothstep(near * 10.0, near * 34.0, gDist);
   if (nearW > 0.0) {
     vec3 na = textureGrad(uAlbedo, vec3(uv / near, layer), dx / near, dy / near).rgb / uMean[l];
     vec2 nn = textureGrad(uNormal, vec3(uv / near, layer), dx / near, dy / near).xy * 2.0 - 1.0;
-    vec3 arm = textureGrad(uArm, vec3(uv / near, layer), dx / near, dy / near).rgb;
+    TAP(2)
     a *= mix(vec3(1.0), na, nearW);
     n = n * (1.0 - 0.4 * nearW) + nn * nearW;
+    #if DETAIL > 1
+    vec3 arm = textureGrad(uArm, vec3(uv / near, layer), dx / near, dy / near).rgb;
+    TAP(1)
     rough = mix(rough, arm.g, nearW);
     ao = mix(1.0, arm.r, nearW);
+    #endif
   }
   #endif
   gAlbedo += w * tint * a;
@@ -223,77 +304,90 @@ void main() {
   gDx = dFdx(P);
   gDy = dFdy(P);
   float edge = max(abs(P.x), abs(P.z));
-  float outer = smoothstep(${BLEND_START.toFixed(1)}, ${BLEND_END.toFixed(1)}, edge);
-  vec2 uvI = P.xz / (2.0 * INNER_HALF) + 0.5 + 0.5 / GRID_N;
-  vec2 uvO = P.xz / (2.0 * OUTER_HALF) + 0.5 + 0.5 / OUTER_N;
-  vec4 surf = mix(texture2D(uSurf, uvI), texture2D(uSurfOuter, uvO), outer);
-  vec4 mask = mix(texture2D(uMask, uvI), texture2D(uMaskOuter, uvO), outer);
+  gOuter = smoothstep(${BLEND_START.toFixed(1)}, ${BLEND_END.toFixed(1)}, edge);
+  gUvI = P.xz / (2.0 * INNER_HALF) + 0.5 + 0.5 / GRID_N;
+  gUvO = P.xz / (2.0 * OUTER_HALF) + 0.5 + 0.5 / OUTER_N;
+  vec4 surf = gridSample(uSurf, uSurfOuter);
   vec2 nxz = surf.rg * 2.0 - 1.0;
   vec3 N = normalize(vec3(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y));
-
-  // Large-scale variation, so no material ever reads as a flat tiled colour.
-  float macro = texture2D(uNoiseTex, P.xz / 5200.0).r;
-  float meso = texture2D(uNoiseTex, P.xz / 640.0 + 0.37).g;
-  float micro = texture2D(uNoiseTex, P.xz / 61.0 + 0.11).b;
-
   float slope = 1.0 - N.y;
-  float rock = surf.a;
-  float sandM = mask.r;
-  float playa = mask.g;
-  float works = mask.b;
-  // Sand drifts onto ledges and gentle rock, and slides off anything steeper than repose.
-  float drift = smoothstep(0.42, 0.62, meso + 0.25 * macro) * (1.0 - smoothstep(0.04, 0.16, slope)) * 0.7;
-  float cliff = rock * smoothstep(0.13, 0.36, slope + 0.06 * (micro - 0.5));
-  float wCliff = cliff;
-  float wSand = max(sandM * (1.0 - rock), drift * rock * (1.0 - works)) * (1.0 - smoothstep(0.34, 0.5, slope)) * (1.0 - cliff);
-  float wPlaya = playa * (1.0 - cliff) * (1.0 - wSand);
-  float rest = max(1.0 - wCliff - wSand - wPlaya, 0.0);
-  float wSlab = rest * rock * smoothstep(0.35, 0.6, meso);
-  float wGravel = rest - wSlab;
 
-  // Strata colour by elevation, beds wavering a few metres and dipping gently to the east.
-  float bedY = P.y + 9.0 * (meso - 0.5) + 5.0 * (micro - 0.5) + P.x * 0.004;
-  vec3 strata = texture2D(uStrata, vec2(bedY / 1640.0, 0.5)).rgb;
-  strata *= 0.86 + 0.28 * macro;
-  // Desert varnish: dark streaks draining down cliff faces.
-  float streak = texture2D(uNoiseTex, vec2(dot(P.xz, vec2(0.7071, 0.7071)) / 90.0, P.y / 1400.0)).a;
-  strata *= 1.0 - 0.35 * cliff * smoothstep(0.52, 0.8, streak);
+  // Beyond FAR the ground is one baked colour sample; the layered material fades into it over the last 30%.
+  float farW = smoothstep(0.7 * FAR, FAR, gDist);
+  gBumpW = 1.0 - smoothstep(0.4 * FAR, 0.7 * FAR, gDist);
 
-  vec3 sandCol = mix(vec3(0.63, 0.515, 0.385), vec3(0.69, 0.60, 0.47), macro) * (0.93 + 0.14 * meso);
-  vec3 gravelCol = mix(vec3(0.47, 0.375, 0.285), vec3(0.56, 0.46, 0.35), meso) * (0.9 + 0.2 * macro);
-  gravelCol = mix(gravelCol, vec3(0.36, 0.32, 0.29), works * 0.75);
-  vec3 slabCol = mix(strata, gravelCol, 0.35);
-  vec3 playaCol = vec3(0.80, 0.745, 0.64) * (0.92 + 0.12 * macro);
+  vec3 albedo = vec3(0.0);
+  vec3 n = N;
+  float rough = 0.9;
+  float ao = surf.b;
 
-  gAlbedo = vec3(0.0);
-  gBump = vec3(0.0);
-  gRough = 0.0;
-  gAo = 0.0;
-  const vec3 X = vec3(1.0, 0.0, 0.0);
-  const vec3 Y = vec3(0.0, 1.0, 0.0);
-  const vec3 Z = vec3(0.0, 0.0, 1.0);
-  if (wSand > 0.003) project(0.0, P.xz, gDx.xz, gDy.xz, X, Z, 26.0, 310.0, sandCol, wSand);
-  if (wGravel > 0.003) project(3.0, P.xz, gDx.xz, gDy.xz, X, Z, 19.0, 230.0, gravelCol, wGravel);
-  if (wSlab > 0.003) project(2.0, P.xz, gDx.xz, gDy.xz, X, Z, 34.0, 390.0, slabCol, wSlab);
-  if (wPlaya > 0.003) project(4.0, P.xz, gDx.xz, gDy.xz, X, Z, 14.0, 170.0, playaCol, wPlaya);
-  if (wCliff > 0.003) {
-    vec2 b = pow(abs(N.xz), vec2(3.0));
-    b /= max(b.x + b.y, 1e-4);
-    if (b.x > 0.02) project(1.0, P.zy, gDx.zy, gDy.zy, Z * sign(N.x), Y, 44.0, 370.0, strata, wCliff * b.x);
-    if (b.y > 0.02) project(1.0, P.xy, gDx.xy, gDy.xy, X * sign(N.z), Y, 44.0, 370.0, strata, wCliff * b.y);
+  if (farW > 0.0) {
+    // rgb: blend of the flat-lying materials, a: cliff, whose colour depends on height and cannot be baked.
+    vec4 m = gridSample(uMacro, uMacroOuter);
+    TAP(1)
+    albedo = mix(m.rgb, strataColor(P, 0.0), m.a) * farW;
   }
-  float total = wSand + wGravel + wSlab + wPlaya + wCliff;
-  vec3 albedo = gAlbedo / total;
-  float rough = mix(gRough / total, 0.55, wPlaya * 0.8);
-  float ao = surf.b * (gAo / total);
-  float bump = mix(0.85, 0.5, wSand) / (1.0 + gDist / 9000.0);
-  vec3 n = normalize(N + (gBump / total) * bump);
+  if (farW < 1.0) {
+    vec4 mask = gridSample(uMask, uMaskOuter);
+    // Large-scale variation, so no material ever reads as a flat tiled colour.
+    vec3 noise = vec3(noiseSample(P.xz / 5200.0, 5200.0).r, noiseSample(P.xz / 640.0 + 0.37, 640.0).g, 0.5);
+    #if !SIMPLE
+    noise.z = noiseSample(P.xz / 61.0 + 0.11, 61.0).b;
+    #endif
+    Blend b = surfaceBlend(P, surf, mask, slope, noise);
+    TAP(1)
+    if (b.cliff > 0.0) {
+      // Desert varnish: dark streaks draining down cliff faces.
+      vec2 su = vec2(dot(P.xz, vec2(0.7071, 0.7071)) / 90.0, P.y / 1400.0);
+      float streak = textureGrad(uNoiseTex, su, vec2(dot(gDx.xz, vec2(0.7071, 0.7071)) / 90.0, gDx.y / 1400.0), vec2(dot(gDy.xz, vec2(0.7071, 0.7071)) / 90.0, gDy.y / 1400.0)).a;
+      TAP(1)
+      b.strata *= 1.0 - 0.35 * b.cliff * smoothstep(0.52, 0.8, streak);
+    }
+    // A material under 4% is not worth its samples; the rest are renormalised, so nothing pops.
+    const float CUT = 0.04;
+    float wSand = max(b.sand - CUT, 0.0);
+    float wGravel = max(b.gravel - CUT, 0.0);
+    float wSlab = max(b.slab - CUT, 0.0);
+    float wPlaya = max(b.playa - CUT, 0.0);
+    float wCliff = max(b.cliff - CUT, 0.0);
+
+    gAlbedo = vec3(0.0);
+    gBump = vec3(0.0);
+    gRough = 0.0;
+    gAo = 0.0;
+    const vec3 X = vec3(1.0, 0.0, 0.0);
+    const vec3 Y = vec3(0.0, 1.0, 0.0);
+    const vec3 Z = vec3(0.0, 0.0, 1.0);
+    if (wSand > 0.0) project(0.0, P.xz, gDx.xz, gDy.xz, X, Z, 26.0, 310.0, b.sandCol, wSand);
+    if (wGravel > 0.0) project(3.0, P.xz, gDx.xz, gDy.xz, X, Z, 19.0, 230.0, b.gravelCol, wGravel);
+    if (wSlab > 0.0) project(2.0, P.xz, gDx.xz, gDy.xz, X, Z, 34.0, 390.0, b.slabCol, wSlab);
+    if (wPlaya > 0.0) project(4.0, P.xz, gDx.xz, gDy.xz, X, Z, 14.0, 170.0, b.playaCol, wPlaya);
+    if (wCliff > 0.0) {
+      // Two side projections only where the face runs diagonally; most of a wall needs one.
+      vec2 t = pow(abs(N.xz), vec2(4.0));
+      t = max(t / max(t.x + t.y, 1e-4) - 0.15, 0.0);
+      t /= t.x + t.y;
+      if (t.x > 0.0) project(1.0, P.zy, gDx.zy, gDy.zy, Z * sign(N.x), Y, 44.0, 370.0, b.strata, wCliff * t.x);
+      if (t.y > 0.0) project(1.0, P.xy, gDx.xy, gDy.xy, X * sign(N.z), Y, 44.0, 370.0, b.strata, wCliff * t.y);
+    }
+    float total = wSand + wGravel + wSlab + wPlaya + wCliff;
+    float nearW = 1.0 - farW;
+    albedo += gAlbedo / total * nearW;
+    rough = mix(rough, mix(gRough / total, 0.55, wPlaya / total * 0.8), nearW);
+    ao *= mix(1.0, gAo / total, nearW);
+    float bump = mix(0.85, 0.5, wSand / total) / (1.0 + gDist / 9000.0) * gBumpW;
+    n = normalize(N + (gBump / total) * bump);
+  }
 
   vec3 V = normalize(cameraPosition - P);
   float nl = dot(n, uSunDir);
   // Slight wrap so crests and rims facing the sun pick up a thin highlight.
   float wrap = clamp((nl + 0.12) / 1.12, 0.0, 1.0);
-  float shadow = mix(terrainShadow(P.xz, 0.0), 1.0, outer);
+  float shadow = 1.0;
+  if (gOuter < 1.0) {
+    shadow = mix(terrainShadow(P.xz, 0.0), 1.0, gOuter);
+    TAP(1)
+  }
   // Macro normal keeps the detail normal from lighting faces that are turned away.
   shadow *= smoothstep(-0.08, 0.06, dot(N, uSunDir));
   vec3 direct = uSunColor * wrap * shadow;
@@ -314,10 +408,84 @@ void main() {
 
   gl_FragColor = vec4(surfaceOutput(color, P), 1.0);
   ${OUTPUT_GLSL}
+  #if TAPS
+  #ifdef FORWARD_HAZE
+  TAP(1)
+  #endif
+  gl_FragColor = vec4(gTaps / 64.0, 0.0, 0.0, 1.0);
+  #endif
 }
 `;
 
-export interface TerrainOptions { lodRange: number; detail: boolean; simple: boolean; drawDistance: number }
+const BAKE_FRAG = /* glsl */ `
+${BLEND_GLSL}
+uniform sampler2D uSurf;
+uniform sampler2D uMask;
+uniform sampler2D uHeight;
+uniform sampler2D uNoiseTex;
+uniform float uHalf;
+uniform float uCells;
+varying vec2 vUv;
+void main() {
+  vec2 xz = (vUv - 0.5 - 0.5 / uCells) * 2.0 * uHalf;
+  vec3 P = vec3(xz.x, texture2D(uHeight, vUv).r, xz.y);
+  vec4 surf = texture2D(uSurf, vUv);
+  vec2 nxz = surf.rg * 2.0 - 1.0;
+  float slope = 1.0 - sqrt(max(1.0 - dot(nxz, nxz), 0.0));
+  vec3 noise = vec3(texture2D(uNoiseTex, xz / 5200.0).r, texture2D(uNoiseTex, xz / 640.0 + 0.37).g, 0.5);
+  Blend b = surfaceBlend(P, surf, texture2D(uMask, vUv), slope, noise);
+  float low = b.sand + b.gravel + b.slab + b.playa;
+  vec3 c = b.sand * b.sandCol + b.gravel * b.gravelCol + b.slab * b.slabCol + b.playa * b.playaCol;
+  gl_FragColor = vec4(low > 1e-3 ? c / low : b.gravelCol, b.cliff);
+}
+`;
+
+/** Renders the far-field ground colour of one height grid, once, and keeps it as an ordinary texture. */
+function bakeMacro(renderer: THREE.WebGLRenderer, size: number, surf: THREE.Texture, mask: THREE.Texture, height: THREE.Texture, half: number, cells: number, strata: THREE.Texture): THREE.DataTexture {
+  const target = new THREE.WebGLRenderTarget(size, size, { depthBuffer: false });
+  const material = new THREE.ShaderMaterial({
+    uniforms: {
+      uSurf: { value: surf },
+      uMask: { value: mask },
+      uHeight: { value: height },
+      uNoiseTex: atmosphereUniforms.uNoiseTex,
+      uStrata: { value: strata },
+      uHalf: { value: half },
+      uCells: { value: cells },
+    },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: BAKE_FRAG,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
+  quad.frustumCulled = false;
+  const pixels = new Uint8Array(size * size * 4);
+  renderer.setRenderTarget(target);
+  renderer.render(quad, new THREE.Camera());
+  renderer.readRenderTargetPixels(target, 0, 0, size, size, pixels);
+  renderer.setRenderTarget(null);
+  target.dispose();
+  material.dispose();
+  quad.geometry.dispose();
+  // Read back so that a restored context re-uploads it like every other terrain map.
+  const tex = new THREE.DataTexture(pixels, size, size, THREE.RGBAFormat, THREE.UnsignedByteType);
+  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export interface TerrainOptions {
+  lodRange: number;
+  detail: 0 | 1 | 2;
+  simple: boolean;
+  /** Distance in metres beyond which the ground is shaded from the baked colour map alone. */
+  far: number;
+  drawDistance: number;
+}
 
 export class Terrain {
   readonly mesh: THREE.Mesh;
@@ -336,7 +504,7 @@ export class Terrain {
   private cx = 0;
   private cz = 0;
 
-  constructor(private data: TerrainData, tex: TerrainTextures, opts: TerrainOptions) {
+  constructor(renderer: THREE.WebGLRenderer, private data: TerrainData, tex: TerrainTextures, opts: TerrainOptions) {
     const geo = new THREE.InstancedBufferGeometry();
     const n = PATCH + 1;
     const pos = new Float32Array(n * n * 3);
@@ -358,6 +526,9 @@ export class Terrain {
     geo.setAttribute('aNode', this.nodeAttr);
     this.geometry = geo;
 
+    const strata = strataTexture();
+    const half = (GRID_SIZE * GRID_SPACING) / 2;
+    const outerHalf = (OUTER_SIZE * OUTER_SPACING) / 2;
     this.material = new THREE.ShaderMaterial({
       uniforms: {
         ...atmosphereUniforms,
@@ -367,14 +538,16 @@ export class Terrain {
         uSurfOuter: { value: data.outerSurfTex },
         uMask: { value: data.maskTex },
         uMaskOuter: { value: data.outerMaskTex },
-        uStrata: { value: strataTexture() },
+        uMacro: { value: bakeMacro(renderer, GRID_SIZE / 2, data.surfTex, data.maskTex, data.heightTex, half, GRID_SIZE, strata) },
+        uMacroOuter: { value: bakeMacro(renderer, OUTER_SIZE, data.outerSurfTex, data.outerMaskTex, data.outerHeightTex, outerHalf, OUTER_SIZE, strata) },
+        uStrata: { value: strata },
         uAlbedo: { value: tex.albedo },
         uNormal: { value: tex.normal },
         uArm: { value: tex.arm },
         uMean: { value: tex.means },
         uLodCenter: { value: new THREE.Vector3() },
       },
-      defines: { DETAIL: opts.detail ? 1 : 0, SIMPLE: opts.simple ? 1 : 0 },
+      defines: { TAPS: new URLSearchParams(location.search).has('taps') ? 1 : 0, DETAIL: opts.detail, SIMPLE: opts.simple ? 1 : 0, FAR: opts.far.toFixed(1) },
       vertexShader: VERT,
       fragmentShader: FRAG,
     });
@@ -390,11 +563,10 @@ export class Terrain {
     const r0 = Math.max(opts.lodRange, 4.8 * LEAF_SIZE);
     for (let l = -FINE; l < LEVELS; l++) this.ranges[l + FINE] = r0 * 2 ** l;
     this.drawDistance = opts.drawDistance;
-    const detail = opts.detail ? 1 : 0;
-    const simple = opts.simple ? 1 : 0;
-    if (this.material.defines.DETAIL !== detail || this.material.defines.SIMPLE !== simple) {
-      this.material.defines.DETAIL = detail;
-      this.material.defines.SIMPLE = simple;
+    const defines = { DETAIL: opts.detail, SIMPLE: opts.simple ? 1 : 0, FAR: opts.far.toFixed(1) };
+    for (const [k, v] of Object.entries(defines)) {
+      if (this.material.defines[k] === v) continue;
+      this.material.defines[k] = v;
       this.material.needsUpdate = true;
     }
   }

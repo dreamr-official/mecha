@@ -31,7 +31,6 @@ export class Interface implements System {
   private airborneAt = -1;
   private pendingLaunch = false;
   private tabbing = false;
-  private pixelRatio = 0;
 
   async init(ctx: GameContext) {
     this.ctx = ctx;
@@ -84,13 +83,7 @@ export class Interface implements System {
   }
 
   private applySettings(s: Settings, announce: boolean) {
-    const ratio = Math.min(window.devicePixelRatio, 2) * s.graphics.renderScale;
-    if (Math.abs(ratio - this.pixelRatio) > 1e-3) {
-      this.pixelRatio = ratio;
-      this.ctx.renderer.setPixelRatio(ratio);
-      // Let the game (and any post-processing) resize its buffers through the normal path.
-      window.dispatchEvent(new Event('resize'));
-    }
+    // The renderer's pixel ratio belongs to PostFX, which reads renderScale from the settings event.
     this.hud.configure(s);
     if (announce) this.ctx.events.emit('settings', s);
   }

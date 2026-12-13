@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  BlendFunction, BloomEffect, Effect, EffectAttribute, EffectComposer, EffectPass, RenderPass, SMAAEffect, SMAAPreset,
+  BlendFunction, BloomEffect, Effect, EffectAttribute, EffectComposer, EffectPass, Pass, SMAAEffect, SMAAPreset,
   ToneMappingEffect, ToneMappingMode,
 } from 'postprocessing';
 import type { GameContext, System } from '../core/types';
@@ -14,15 +14,11 @@ class HazeEffect extends Effect {
     uniforms.set('uInvProjection', new THREE.Uniform(new THREE.Matrix4()));
     uniforms.set('uCameraWorld', new THREE.Uniform(new THREE.Matrix4()));
     uniforms.set('uCameraPos', new THREE.Uniform(new THREE.Vector3()));
-    uniforms.set('uExposure', new THREE.Uniform(1));
-    uniforms.set('uWorld', new THREE.Uniform(1));
     super('HazeEffect', /* glsl */ `
       ${ATMOSPHERE_GLSL}
       uniform mat4 uInvProjection;
       uniform mat4 uCameraWorld;
       uniform vec3 uCameraPos;
-      uniform float uExposure;
-      uniform float uWorld;
 
       float hash12(vec2 p) {
         vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -63,7 +59,7 @@ class HazeEffect extends Effect {
 
       void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
         vec3 color = inputColor.rgb;
-        if (uWorld > 0.5 && depth < 0.9999999) {
+        if (depth < 0.9999999) {
           vec4 v = uInvProjection * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
           vec3 dv = v.xyz / v.w;
           float viewZ = getViewZ(depth);
@@ -73,7 +69,7 @@ class HazeEffect extends Effect {
           float lit = mix(0.45, 1.0, sunlitFraction(uCameraPos, dir, dist, uv * resolution));
           color = applyHaze(color, uCameraPos, dir, dist, lit);
         }
-        outputColor = vec4(color * mix(1.0, uExposure, uWorld), inputColor.a);
+        outputColor = vec4(color, inputColor.a);
       }
     `, { attributes: EffectAttribute.DEPTH, uniforms, defines: new Map([['SHAFT_STEPS', String(shaftSteps)]]) });
   }
@@ -95,15 +91,11 @@ class CloudEffect extends Effect {
     uniforms.set('uInvProjection', new THREE.Uniform(new THREE.Matrix4()));
     uniforms.set('uCameraWorld', new THREE.Uniform(new THREE.Matrix4()));
     uniforms.set('uCameraPos', new THREE.Uniform(new THREE.Vector3()));
-    uniforms.set('uExposure', new THREE.Uniform(1));
-    uniforms.set('uWorld', new THREE.Uniform(1));
     super('CloudEffect', /* glsl */ `
       ${ATMOSPHERE_GLSL}
       uniform mat4 uInvProjection;
       uniform mat4 uCameraWorld;
       uniform vec3 uCameraPos;
-      uniform float uExposure;
-      uniform float uWorld;
       const float BASE = 3300.0;
       const float TOP = 4700.0;
       const vec2 WIND = vec2(9.0, 5.0);
@@ -137,7 +129,7 @@ class CloudEffect extends Effect {
 
       void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
         vec3 color = inputColor.rgb;
-        if (uWorld > 0.5) {
+        {
           vec4 v = uInvProjection * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
           vec3 dv = v.xyz / v.w;
           vec3 dir = normalize(mat3(uCameraWorld) * dv);
@@ -178,9 +170,9 @@ class CloudEffect extends Effect {
               }
             }
             if (wHit > 0.0) {
-              // The haze between the camera and the cloud; exposure was applied to the scene already.
+              // The haze between the camera and the cloud.
               float tc = tHit / wHit;
-              vec3 c = applyHaze(light / wHit, uCameraPos, dir, tc, 1.0) * uExposure;
+              vec3 c = applyHaze(light / wHit, uCameraPos, dir, tc, 1.0);
               color = mix(color, c, 1.0 - trans);
             }
           }
@@ -297,6 +289,102 @@ class FinishEffect extends Effect {
 /** Target exposure; world materials are lit in absolute-ish units and brought to display range here. */
 export const EXPOSURE = 0.30;
 
+class ExposureEffect extends Effect {
+  constructor() {
+    super('ExposureEffect', /* glsl */ `
+      void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
+        outputColor = vec4(inputColor.rgb * ${EXPOSURE.toFixed(4)}, inputColor.a);
+      }
+    `, { blendFunction: BlendFunction.SRC });
+  }
+}
+
+/** The frame's materials, split by whether they blend. */
+interface MaterialSplit { opaque: THREE.Material[]; blended: THREE.Material[] }
+
+/**
+ * Draws the opaque scene into its own target, multisampled on the tiers that ask for it.
+ * Everything after it works on single-sample buffers.
+ */
+class OpaquePass extends Pass {
+  readonly target: THREE.WebGLRenderTarget;
+  readonly split: MaterialSplit = { opaque: [], blended: [] };
+
+  constructor(scene: THREE.Scene, camera: THREE.Camera, type: THREE.TextureDataType, samples: number) {
+    super('OpaquePass', scene, camera);
+    this.needsSwap = false;
+    // The depth format matches the composer's own buffers, which BlendedPass copies it into.
+    this.target = new THREE.WebGLRenderTarget(1, 1, { type, samples, depthTexture: new THREE.DepthTexture(1, 1, THREE.FloatType) });
+  }
+
+  override setSize(width: number, height: number): void {
+    this.target.setSize(width, height);
+  }
+
+  override render(renderer: THREE.WebGLRenderer): void {
+    const { opaque, blended } = this.split;
+    opaque.length = blended.length = 0;
+    this.scene.traverseVisible((o) => {
+      const m = (o as THREE.Mesh).material;
+      if (!m) return;
+      for (const one of Array.isArray(m) ? m : [m]) if (one.visible) (one.transparent ? blended : opaque).push(one);
+    });
+    for (const m of blended) m.visible = false;
+    renderer.setRenderTarget(this.target);
+    renderer.clear();
+    renderer.render(this.scene, this.camera);
+    for (const m of blended) m.visible = true;
+  }
+
+  override dispose(): void {
+    this.target.depthTexture?.dispose();
+    this.target.dispose();
+  }
+}
+
+/** An effect pass that reads the opaque target and leaves its result where the next pass will draw. */
+class HazePass extends EffectPass {
+  constructor(camera: THREE.Camera, private source: THREE.WebGLRenderTarget, effect: Effect) {
+    super(camera, effect);
+  }
+
+  override render(renderer: THREE.WebGLRenderer, inputBuffer: THREE.WebGLRenderTarget, _out: THREE.WebGLRenderTarget, dt?: number, stencil?: boolean): void {
+    super.render(renderer, this.source, inputBuffer, dt, stencil);
+    // EffectPass turns this back on whenever it rebuilds its material.
+    this.needsSwap = false;
+  }
+}
+
+/**
+ * Smoke, exhaust, particles and dust, drawn over the hazed scene: fogging them in the haze pass
+ * would use the depth of the ground behind them.
+ */
+class BlendedPass extends Pass {
+  constructor(scene: THREE.Scene, camera: THREE.Camera, private opaquePass: OpaquePass) {
+    super('BlendedPass', scene, camera);
+    this.needsSwap = false;
+  }
+
+  override render(renderer: THREE.WebGLRenderer, inputBuffer: THREE.WebGLRenderTarget): void {
+    const { opaque, blended } = this.opaquePass.split;
+    if (blended.length === 0) return;
+    // They are depth-tested against the opaque scene, so its (resolved) depth is copied under them first.
+    const gl = renderer.getContext() as WebGL2RenderingContext;
+    const fbo = (t: THREE.WebGLRenderTarget) => (renderer.properties.get(t) as { __webglFramebuffer: WebGLFramebuffer }).__webglFramebuffer;
+    renderer.setRenderTarget(inputBuffer);
+    const { width, height } = inputBuffer;
+    // Bound behind three's back (its cache does not track the read binding), then put back as it was.
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fbo(this.opaquePass.target));
+    gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo(inputBuffer));
+    for (const m of opaque) m.visible = false;
+    renderer.autoClear = false;
+    renderer.render(this.scene, this.camera);
+    renderer.autoClear = true;
+    for (const m of opaque) m.visible = true;
+  }
+}
+
 /**
  * HDR render -> haze -> bloom -> ACES -> grade, with dynamic resolution.
  * Takes over frame rendering through ctx.renderFrame.
@@ -352,26 +440,28 @@ export class PostFX implements System {
     const maxSamples = renderer.capabilities.maxSamples;
     // Without renderable half-float targets the chain runs in 8 bits rather than not at all.
     const hdr = renderer.extensions.has('EXT_color_buffer_half_float') || renderer.extensions.has('EXT_color_buffer_float');
-    this.composer = new EffectComposer(renderer, { frameBufferType: hdr ? THREE.HalfFloatType : THREE.UnsignedByteType, multisampling: Math.min(s.msaa, maxSamples) });
-    this.composer.addPass(new RenderPass(scene, camera));
+    const type = hdr ? THREE.HalfFloatType : THREE.UnsignedByteType;
+    this.composer = new EffectComposer(renderer, { frameBufferType: type });
+    const opaque = new OpaquePass(scene, camera, type, Math.min(s.msaa, maxSamples));
+    this.composer.addPass(opaque);
     this.haze = new HazeEffect(s.lightShafts);
-    (this.haze.uniforms.get('uExposure') as THREE.Uniform).value = EXPOSURE;
-    this.composer.addPass(new EffectPass(camera, this.haze));
+    this.composer.addPass(new HazePass(camera, opaque.target, this.haze));
+    this.composer.addPass(new BlendedPass(scene, camera, opaque));
     this.clouds = s.clouds === 2 ? new CloudEffect(s.tier === 'ultra' ? 40 : 24) : null;
-    if (this.clouds) {
-      (this.clouds.uniforms.get('uExposure') as THREE.Uniform).value = EXPOSURE;
-      this.composer.addPass(new EffectPass(camera, this.clouds));
-    }
+    if (this.clouds) this.composer.addPass(new EffectPass(camera, this.clouds));
     this.blur = s.motionBlur ? new MotionBlurEffect() : null;
     if (this.blur) this.composer.addPass(new EffectPass(camera, this.blur));
     this.finish = new FinishEffect(s.lens);
-    const effects: Effect[] = [];
-    if (s.bloom) effects.push(new BloomEffect({ mipmapBlur: true, luminanceThreshold: 1.0, luminanceSmoothing: 0.25, intensity: 0.4, radius: 0.72, levels: 7 }));
+    // Bloom reads the buffer before exposure, so its threshold and strength are given in scene units.
+    const effects: Effect[] = [new ExposureEffect()];
+    if (s.bloom) effects.push(new BloomEffect({ mipmapBlur: true, luminanceThreshold: 1.0 / EXPOSURE, luminanceSmoothing: 0.25 / EXPOSURE, intensity: 0.4 * EXPOSURE, radius: 0.72, levels: 7 }));
     effects.push(new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC }));
     if (s.msaa === 0) effects.push(new SMAAEffect({ preset: s.tier === 'low' ? SMAAPreset.LOW : SMAAPreset.MEDIUM }));
     this.composer.addPass(new EffectPass(camera, ...effects));
     this.composer.addPass(new EffectPass(camera, this.finish));
-    this.passes = this.composer.passes.length;
+    // Depth-reading effects look at the opaque scene's own depth; the composer's copy is never filled.
+    for (const pass of this.composer.passes) if (pass !== opaque) pass.setDepthTexture(opaque.target.depthTexture!);
+    this.passes = this.composer.passes.length - 2;
     this.applySize();
   }
 

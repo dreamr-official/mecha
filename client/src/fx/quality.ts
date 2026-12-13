@@ -25,8 +25,11 @@ export interface QualitySettings {
   drawDistance: number;
   /** Terrain shaded from one colour sample per projection: no normal maps, close-range layer or specular. */
   terrainSimple: boolean;
+  /** Metres beyond which terrain is shaded from one baked colour sample instead of its material layers. */
+  terrainFar: number;
   /** Close-range terrain texture layer (second sample per projection). */
-  terrainDetail: boolean;
+  /** Close-range terrain texturing: 0 none, 1 colour and normal, 2 adds roughness and occlusion. */
+  terrainDetail: 0 | 1 | 2;
   /** Resolution of the sun-shadow field over the 65 km inner terrain, texels per side. */
   shadowResolution: number;
   bloom: boolean;
@@ -46,10 +49,10 @@ export interface QualitySettings {
 }
 
 const TIERS: Record<QualityTier, QualitySettings> = {
-  low: { tier: 'low', maxPixelRatio: 0.75, minScale: 0.5, post: false, anisotropy: 1, msaa: 0, terrainLodRange: 1300, drawDistance: 30000, terrainSimple: true, terrainDetail: false, shadowResolution: 1024, bloom: false, lightShafts: 0, clouds: 0, motionBlur: false, lens: false, dustStreaks: 0, dustSheets: 0, scatterDensity: 0 },
-  medium: { tier: 'medium', maxPixelRatio: 1.25, minScale: 0.5, post: true, anisotropy: 4, msaa: 0, terrainLodRange: 1700, drawDistance: 46000, terrainSimple: false, terrainDetail: true, shadowResolution: 2048, bloom: true, lightShafts: 0, clouds: 1, motionBlur: false, lens: true, dustStreaks: 500, dustSheets: 48, scatterDensity: 0.5 },
-  high: { tier: 'high', maxPixelRatio: 1.5, minScale: 0.5, post: true, anisotropy: 8, msaa: 4, terrainLodRange: 2200, drawDistance: 70000, terrainSimple: false, terrainDetail: true, shadowResolution: 4096, bloom: true, lightShafts: 16, clouds: 1, motionBlur: true, lens: true, dustStreaks: 1400, dustSheets: 110, scatterDensity: 1 },
-  ultra: { tier: 'ultra', maxPixelRatio: 2, minScale: 0.6, post: true, anisotropy: 16, msaa: 4, terrainLodRange: 3000, drawDistance: 100000, terrainSimple: false, terrainDetail: true, shadowResolution: 4096, bloom: true, lightShafts: 32, clouds: 2, motionBlur: true, lens: true, dustStreaks: 2600, dustSheets: 180, scatterDensity: 1 },
+  low: { tier: 'low', maxPixelRatio: 0.75, minScale: 0.5, post: false, anisotropy: 1, msaa: 0, terrainLodRange: 1300, drawDistance: 30000, terrainFar: 900, terrainSimple: true, terrainDetail: 0, shadowResolution: 1024, bloom: false, lightShafts: 0, clouds: 0, motionBlur: false, lens: false, dustStreaks: 0, dustSheets: 0, scatterDensity: 0 },
+  medium: { tier: 'medium', maxPixelRatio: 1.25, minScale: 0.5, post: true, anisotropy: 4, msaa: 0, terrainLodRange: 1700, drawDistance: 46000, terrainFar: 3600, terrainSimple: false, terrainDetail: 1, shadowResolution: 2048, bloom: true, lightShafts: 0, clouds: 1, motionBlur: false, lens: true, dustStreaks: 500, dustSheets: 48, scatterDensity: 0.5 },
+  high: { tier: 'high', maxPixelRatio: 1.5, minScale: 0.5, post: true, anisotropy: 8, msaa: 4, terrainLodRange: 2200, drawDistance: 70000, terrainFar: 5000, terrainSimple: false, terrainDetail: 2, shadowResolution: 4096, bloom: true, lightShafts: 16, clouds: 1, motionBlur: true, lens: true, dustStreaks: 1400, dustSheets: 110, scatterDensity: 1 },
+  ultra: { tier: 'ultra', maxPixelRatio: 2, minScale: 0.6, post: true, anisotropy: 16, msaa: 4, terrainLodRange: 3000, drawDistance: 100000, terrainFar: 6000, terrainSimple: false, terrainDetail: 2, shadowResolution: 4096, bloom: true, lightShafts: 32, clouds: 2, motionBlur: true, lens: true, dustStreaks: 2600, dustSheets: 180, scatterDensity: 1 },
 };
 
 const isTier = (v: unknown): v is QualityTier => typeof v === 'string' && v in TIERS;
