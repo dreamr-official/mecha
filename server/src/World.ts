@@ -1,5 +1,5 @@
 import {
-  AIRCRAFT, MAX_BOTS, MAX_PLAYERS, TICK_RATE, createFlightState, encodeSnapshot, encodeSnapshotBody, heightAt, neutralInput, stepFlight,
+  AIRCRAFT, MAX_BOTS, MAX_PLAYERS, TICK_RATE, encodeSnapshot, encodeSnapshotBody, heightAt, neutralInput, spawnState, stepFlight,
   type AircraftId, type FlightState, type GameEvent, type InputMsg, type PilotInput, type PlayerInfo, type Quat, type SnapshotEntity, type Vec3,
 } from '@mach/shared';
 import { botInput, steerToward } from './bots';
@@ -78,7 +78,7 @@ export class World {
     if (slot >= hi) return null;
     const pilot: Pilot = {
       id, slot, name, aircraft, ai, connected: true, kills: 0, deaths: 0,
-      flight: this.spawnState(slot), hp: AIRCRAFT[aircraft].hp, alive: true, respawnTick: 0,
+      flight: spawnState(slot, aircraft, !ai), hp: AIRCRAFT[aircraft].hp, alive: true, respawnTick: 0,
       input: neutralInput(), viewTick: this.tick, ack: 0, queue: [], lastQueuedSeq: 0, starved: 0,
     };
     this.pilots.set(id, pilot);
@@ -203,21 +203,13 @@ export class World {
   }
 
   private respawn(p: Pilot): void {
-    p.flight = this.spawnState(p.slot);
+    p.flight = spawnState(p.slot, p.aircraft);
     p.hp = AIRCRAFT[p.aircraft].hp;
     p.alive = true;
     this.emit({ type: 'spawn', id: p.id, pos: [...p.flight.pos], tick: this.tick });
   }
 
   /** Spawn points sit on a ring, each slot heading clockwise so nobody starts nose to nose. */
-  private spawnState(slot: number): FlightState {
-    const a = (slot / (MAX_PLAYERS + MAX_BOTS)) * Math.PI * 2;
-    const r = 1800;
-    const x = Math.sin(a) * r;
-    const z = Math.cos(a) * r;
-    return createFlightState([x, heightAt(x, z) + 1200 + (slot >= MAX_PLAYERS ? 300 : 0), z], a + Math.PI / 2);
-  }
-
   emit(e: GameEvent): void {
     this.events.push(e);
   }

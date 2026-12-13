@@ -103,6 +103,11 @@ export class Reconciler {
       const shownQuat = quat.mul(this.offsetQuat, current.quat);
       this.offsetPos = v3.add(shownPos, fixed.pos, -1);
       this.offsetQuat = quat.normalize(quat.mul(shownQuat, conj(fixed.quat)));
+      // Corrections arriving faster than they blend out add up; past the limit, cut instead of sliding.
+      if (Math.hypot(...this.offsetPos) > SNAP_DISTANCE) {
+        this.offsetPos = [0, 0, 0];
+        this.offsetQuat = [0, 0, 0, 1];
+      }
     }
     return fixed;
   }

@@ -3,9 +3,10 @@
 // Transport is a Colyseus room (WebSocket). Hot-path traffic is hand-packed binary
 // (`sendBytes`): inputs up at TICK_RATE, snapshots down at SNAPSHOT_RATE, clock pings.
 // Low-rate traffic (welcome, roster, gameplay events) is JSON.
-import type { AircraftId } from './aircraft';
+import { AIRCRAFT, type AircraftId } from './aircraft';
 import { createFlightState, type FlightState, type PilotInput } from './flight';
 import type { Quat, Vec3 } from './math';
+import { heightAt } from './terrain';
 
 export const ROOM_NAME = 'mach';
 export const MAX_PLAYERS = 3;
@@ -76,6 +77,23 @@ export interface PlayerInfo {
 
 export interface RosterMsg {
   players: PlayerInfo[];
+}
+
+/**
+ * Where the pilot in `slot` enters the sky: slots are spread around a circle so nobody spawns
+ * inside anybody else. `launch` is a first entry, fast and level on afterburner, as the aircraft
+ * leaves the hangar; otherwise it is a respawn or an AI aircraft at cruise speed.
+ * The server decides the real one; the client uses the same function to fly solo and to be in
+ * the right place the moment it is welcomed.
+ */
+export function spawnState(slot: number, aircraft: AircraftId, launch = false): FlightState {
+  const spec = AIRCRAFT[aircraft];
+  const a = (slot / (MAX_PLAYERS + MAX_BOTS)) * Math.PI * 2;
+  const x = Math.sin(a) * 1800;
+  const z = Math.cos(a) * 1800;
+  const s = createFlightState([x, heightAt(x, z) + 1200 + (slot >= MAX_PLAYERS ? 300 : 0), z], a + Math.PI / 2, launch ? spec.maxSpeed : spec.cruiseSpeed);
+  if (launch) s.thrust = s.boost = 1;
+  return s;
 }
 
 export interface WelcomeMsg {

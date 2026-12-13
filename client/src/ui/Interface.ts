@@ -1,5 +1,4 @@
-import { AIRCRAFT, createFlightState, deriveTelemetry, heightAt, neutralInput } from '@mach/shared';
-import { controls } from '../core/Input';
+import { neutralInput } from '@mach/shared';
 import type { GameContext, GamePhase, System, UiCue } from '../core/types';
 import { h } from './dom';
 import { Hangar } from './Hangar';
@@ -139,17 +138,8 @@ export class Interface implements System {
     const ctx = this.ctx;
     this.hangar.exit(ctx);
     this.hangar.dispose();
-    const p = ctx.player;
-    if (p) {
-      // Start the flight fresh, fast and level, whatever the idle aircraft did during the menus.
-      const spec = AIRCRAFT[p.aircraft];
-      p.flight = createFlightState([0, heightAt(0, 0) + 1200, 0], 0, spec.maxSpeed);
-      p.flight.thrust = 1;
-      p.flight.boost = 1;
-      deriveTelemetry(p.flight, spec, 1 / 60);
-      controls.aim.fromArray(p.flight.quat);
-    }
-    // Join as the aircraft leaves the hangar, so the server spawns it now and not mid-sequence.
+    // The session places the aircraft at its launch point (fast, level, afterburner) and joins as it
+    // leaves the hangar, so the server spawns it now and not mid-sequence.
     // The pilot flies solo until, or unless, the room answers.
     this.session.connect();
     this.fade.color = WHITE;
