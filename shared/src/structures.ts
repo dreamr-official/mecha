@@ -337,7 +337,8 @@ const CELL = 512;
 const cells = new Map<number, number[]>();
 const cellKey = (cx: number, cz: number) => (cx + 512) * 1024 + (cz + 512);
 prims.forEach((p, i) => {
-  const r = Math.hypot(p.hx, p.hz);
+  // A taper above 1 makes the top wider than the base.
+  const r = Math.hypot(p.hx, p.hz) * Math.max(1, p.taper);
   for (let cz = Math.floor((p.z - r) / CELL); cz <= Math.floor((p.z + r) / CELL); cz++) {
     for (let cx = Math.floor((p.x - r) / CELL); cx <= Math.floor((p.x + r) / CELL); cx++) {
       const k = cellKey(cx, cz);
