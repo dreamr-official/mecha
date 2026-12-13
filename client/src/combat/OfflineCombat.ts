@@ -32,6 +32,7 @@ export class OfflineCombat implements System {
   sim: CombatSim | null = null;
   private bots: Bot[] = [];
   private emitting = false;
+  private flying = false;
   /** Where the camera waits while the player is destroyed. */
   private wreck: FlightState | null = null;
   private hostiles: number;
@@ -46,6 +47,7 @@ export class OfflineCombat implements System {
   }
 
   init(ctx: GameContext) {
+    ctx.events.on('phase', (e) => (this.flying = e.phase === 'flight'));
     ctx.events.on('game', (e) => {
       // LocalFlight reports the player's own terrain crash and respawns at once; hold the respawn back like any other death.
       if (this.emitting || !this.sim || e.type !== 'destroyed' || e.id !== ctx.player?.id) return;
@@ -60,6 +62,8 @@ export class OfflineCombat implements System {
   }
 
   private get offline(): boolean {
+    // The hangar and the launch run in front of a live world: no fight until the pilot is flying.
+    if (!this.flying) return false;
     // While the server is unreachable or still waking, the pilot is already flying: give them a fight.
     const state = NetClient.current?.state ?? 'offline';
     return state === 'offline' || state === 'waking';

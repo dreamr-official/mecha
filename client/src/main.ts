@@ -1,7 +1,7 @@
 import { AIRCRAFT, type AircraftId } from '@mach/shared';
 import { AircraftSystem } from './aircraft/AircraftSystem';
 import { AudioSystem } from './audio/AudioSystem';
-import { CombatEffects, CombatHud, OfflineCombat } from './combat';
+import { CombatEffects, CombatStatus, OfflineCombat } from './combat';
 import { Game } from './core/Game';
 import { InputSystem } from './core/Input';
 import { ChaseCamera, LocalFlight } from './flight/LocalFlight';
@@ -26,7 +26,7 @@ game.add(
   new ChaseCamera(),
   new CombatEffects(),
   new AircraftSystem(),
-  new CombatHud(),
+  new CombatStatus(),
   new Interface(),
   new AudioSystem(),
 );

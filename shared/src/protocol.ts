@@ -130,6 +130,8 @@ export type GameEvent =
   | { type: 'flare'; id: string; fid: number; pos: Vec3; vel: Vec3; seed: number }
   /** `id` took damage. `shot` names the cannon round that hit, so peers can remove its tracer. */
   | { type: 'hit'; id: string; by?: string; weapon: WeaponKind; damage: number; hp: number; pos: Vec3; shot?: number }
+  /** A warhead went off at `pos` (missile `id`'s owner). Raised on each client for sound and interface; not sent by the server. */
+  | { type: 'explosion'; id: string; by?: string; pos: Vec3 }
   /** `by` started tracking, locked, or lost `id` with its missile seeker. */
   | { type: 'lock'; id: string; by: string; state: 'tracking' | 'locked' | 'lost' };
 

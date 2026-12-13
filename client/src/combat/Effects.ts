@@ -228,7 +228,11 @@ export class CombatEffects implements System {
         const i = this.missiles.findIndex((x) => x.mid === e.mid);
         const vel = i >= 0 ? this.missiles[i]!.vel : ([0, 0, 0] as Vec3);
         if (i >= 0) this.missiles.splice(i, 1);
-        if (e.reason !== 'expired') this.explode(e.pos, e.reason === 'ground' ? [0, 0, 0] : v3.scale(vel, 0.15), 0.42, e.reason === 'ground');
+        if (e.reason !== 'expired') {
+          this.explode(e.pos, e.reason === 'ground' ? [0, 0, 0] : v3.scale(vel, 0.15), 0.42, e.reason === 'ground');
+          // For audio and the interface (ui/combat.ts).
+          ctx.events.emit('game', { type: 'explosion', id: e.id, pos: e.pos });
+        }
         break;
       }
       case 'flare':
@@ -291,7 +295,7 @@ export class CombatEffects implements System {
       }
     }
     this.light.position.set(x, y + 4, z);
-    this.light.intensity = Math.max(this.light.intensity, 600000 * scale);
+    this.light.intensity = Math.max(this.light.intensity, 280000 * scale);
   }
 
   update(ctx: GameContext, dt: number) {
