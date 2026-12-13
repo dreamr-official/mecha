@@ -176,7 +176,6 @@ export class InputSystem implements System {
       (e) => {
         if (!controls.mouseAim) return;
         this.throttle = clamp(this.throttle - Math.sign(e.deltaY) * 0.1, 0, 1);
-        controls.device = 'mouse';
         e.preventDefault();
       },
       { passive: false },
@@ -252,8 +251,8 @@ export class InputSystem implements System {
         pitch = clamp(pitch + py * flip, -1, 1);
         roll = clamp(roll + px, -1, 1);
         yaw = clamp(yaw + pyaw, -1, 1);
-        throttle = clamp(NEUTRAL_THROTTLE + rt * (1 - NEUTRAL_THROTTLE) - lt * NEUTRAL_THROTTLE, 0, 1);
-        this.throttle = throttle;
+        // Triggers push the throttle up or down from the lever set by keys or wheel, and spring back to it.
+        throttle = clamp(this.throttle + rt * (1 - this.throttle) - lt * this.throttle, 0, 1);
         boost ||= rt > 0.92;
         brake ||= lt > 0.92;
         fire ||= b(0) > 0.5;
