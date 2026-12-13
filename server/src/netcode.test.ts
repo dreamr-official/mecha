@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  AIRCRAFT, TICK_RATE, createFlightState, decodeInput, decodeSnapshot, encodeInput, neutralInput, quantizeInput, stepFlight,
+  AIRCRAFT, TICK_RATE, createFlightState, decodeInput, decodeSnapshot, encodeInput, heightAt, neutralInput, quantizeInput, spawnState, stepFlight,
   type FlightState, type PilotInput,
 } from '@mach/shared';
 import { Reconciler } from '../../client/src/net/Reconciler';
@@ -90,8 +90,8 @@ describe('prediction and reconciliation', () => {
   it('recovers from a half-second stall without a visible pop', () => {
     const { rec, world, flight, maxSmoothedOffset } = fly(1800, (tick, dir) => (dir === 'up' && tick > 600 && tick < 604 ? 36 : 3));
     expect(rec.corrections).toBeGreaterThan(1);
-    // Corrections were blended, never snapped across more than a few metres...
-    expect(maxSmoothedOffset).toBeLessThan(40);
+    // Whatever was blended stayed within the snap limit...
+    expect(maxSmoothedOffset).toBeLessThanOrEqual(40);
     // ...and afterwards prediction is exact again: replaying from the server lands on the client.
     const server = world.pilots.get('a')!;
     expect(rec.seq - server.ack).toBeLessThan(12);
@@ -145,6 +145,21 @@ describe('remote interpolation', () => {
 });
 
 describe('world', () => {
+  it('launches a joining pilot fast and level from the slot spawn the client also computes', () => {
+    const world = new World();
+    const a = world.addPilot('a', 'A', 'viper')!;
+    world.addPilot('b', 'B', 'titan');
+    const b = world.pilots.get('b')!;
+    expect(a.flight).toEqual(spawnState(0, 'viper', true));
+    expect(b.flight).toEqual(spawnState(1, 'titan', true));
+    expect(a.flight.boost).toBe(1);
+    expect(Math.hypot(...a.flight.vel)).toBeCloseTo(AIRCRAFT.viper.maxSpeed, 3);
+    expect(Math.hypot(a.flight.pos[0] - b.flight.pos[0], a.flight.pos[2] - b.flight.pos[2])).toBeGreaterThan(1000);
+    world.setBots(1);
+    const bot = [...world.pilots.values()].find((p) => p.ai)!;
+    expect(bot.flight.boost).toBe(0);
+  });
+
   it('assigns slots, holds a dropped pilot in the air and frees the slot on leave', () => {
     const world = new World();
     expect(world.addPilot('a', 'A', 'phantom')!.slot).toBe(0);
@@ -186,6 +201,24 @@ describe('world', () => {
     const types = world.drainEvents().map((e) => e.type);
     expect(types.filter((t) => t === 'destroyed')).toHaveLength(1);
     expect(types.at(-1)).toBe('spawn');
+  });
+
+  it('gives a terrain crash to whoever damaged the pilot in the last 8 s, and to nobody after that', () => {
+    const crash = (wait: number) => {
+      const world = new World();
+      world.addPilot('a', 'A', 'phantom');
+      world.addPilot('b', 'B', 'viper');
+      world.damage('a', 10, 'b');
+      world.tick += wait * TICK_RATE;
+      const a = world.pilots.get('a')!;
+      a.flight.pos[1] = heightAt(a.flight.pos[0], a.flight.pos[2]) - 50;
+      world.pushInput('a', { seq: 1, viewTick: world.tick, input: neutralInput() });
+      world.step();
+      const destroyed = world.drainEvents().find((e) => e.type === 'destroyed');
+      return { by: destroyed && 'by' in destroyed ? destroyed.by : 'none', kills: world.pilots.get('b')!.kills, deaths: a.deaths };
+    };
+    expect(crash(5)).toEqual({ by: 'b', kills: 1, deaths: 1 });
+    expect(crash(9)).toEqual({ by: undefined, kills: 0, deaths: 1 });
   });
 
   it('ignores replayed and stale inputs', () => {

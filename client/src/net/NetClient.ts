@@ -1,12 +1,13 @@
 import { Client, type Room } from '@colyseus/sdk';
 import { Quaternion } from 'three';
 import {
-  AIRCRAFT, C2S, ERR_ROOM_FULL, ROOM_NAME, S2C, SNAPSHOT_RATE, TICK_RATE, createFlightState, decodeFire, decodeMissiles, decodePong, decodeSnapshot, encodeInput, encodePing,
-  deriveTelemetry, quantizeInput, stepFlight,
+  AIRCRAFT, C2S, ERR_ROOM_FULL, ROOM_NAME, S2C, SNAPSHOT_RATE, TICK_RATE, createFlightState, decodeFire, decodeMissiles, decodePong, decodeSnapshot, encodeEcho, encodeInput, encodePing,
+  deriveTelemetry, heightAt, quantizeInput, spawnState, stepFlight,
   type MissileSnapshot,
   type BotsMsg, type GameEvent, type JoinOptions, type PlayerInfo, type RosterMsg, type SnapshotMsg, type WelcomeMsg,
 } from '@mach/shared';
 import { createAircraftObject } from '../aircraft/createAircraft';
+import { controls } from '../core/Input';
 import type { AircraftEntity, GameContext, System } from '../core/types';
 import { ClockSync } from './ClockSync';
 import { LagSim, type LagSettings } from './LagSim';
@@ -125,6 +126,25 @@ export class NetClient implements System {
   /** Joins the room with this invite code, opening it if nobody is there yet ('open' is the public sky). */
   async enterRoom(code: string): Promise<void> {
     await this.connect({ ...this.options, code: code.trim().toUpperCase() === 'OPEN' ? 'open' : code.trim().toUpperCase() }, 'joinOrCreate');
+  }
+
+  /**
+   * Take-off: puts the local aircraft at its launch point, fast and level on afterburner.
+   * Call it as the aircraft leaves the hangar, then join a room; the server launches the pilot
+   * the same way from the slot it assigns.
+   */
+  launch(): void {
+    this.place(this.selfSlot >= 0 ? this.selfSlot : 0);
+  }
+
+  private place(slot: number) {
+    const p = this.ctx?.player;
+    if (!p) return;
+    p.flight = spawnState(slot, p.aircraft, true);
+    deriveTelemetry(p.flight, AIRCRAFT[p.aircraft], DT);
+    // Mouse-aim must not steer the aircraft back to where it was pointing before.
+    controls.aim.fromArray(p.flight.quat);
+    this.reconciler.reset();
   }
 
   /** Leaves the room; the game carries on offline. */
@@ -246,6 +266,8 @@ export class NetClient implements System {
       room.onMessage(type, (m: T) => this.lag.schedule('down', live(() => handle(m))));
 
     down<WelcomeMsg>(S2C.welcome, (m) => {
+      // A fresh join (not a reconnect into the same aircraft): be where the server put us at once.
+      if (m.id !== this.selfId) this.place(m.slot);
       this.selfId = m.id;
       this.selfSlot = m.slot;
       this.roomCode = m.code;
@@ -287,7 +309,10 @@ export class NetClient implements System {
     down<unknown>(S2C.pong, (raw) => {
       const bytes = bytesOf(raw);
       const pong = bytes && decodePong(bytes);
-      if (pong) this.clock.addSample(pong.clientTime, pong.serverTime, performance.now());
+      if (!pong) return;
+      this.clock.addSample(pong.clientTime, pong.serverTime, performance.now());
+      // Straight back, so the server can time the round trip itself (it bounds lag compensation).
+      this.sendBytes(C2S.echo, encodeEcho(pong.serverTime));
     });
 
     room.onDrop(() => {
@@ -344,8 +369,10 @@ export class NetClient implements System {
   private onEvent(e: GameEvent) {
     const ctx = this.ctx;
     if (!ctx) return;
-    // LocalFlight already raised the local pilot's own terrain crash.
-    if (e.id === this.selfId && e.type === 'destroyed' && !e.by) return;
+    // LocalFlight already raised the local pilot's own terrain crash (the server may credit it to an attacker).
+    const f = ctx.player?.flight;
+    const wrecked = !!f && f.pos[1] < heightAt(f.pos[0], f.pos[2]) + 3;
+    if (e.id === this.selfId && e.type === 'destroyed' && (!e.by || wrecked)) return;
     const mapped = { ...e, id: this.entityId(e.id) } as GameEvent;
     if ('by' in mapped && mapped.by) mapped.by = this.entityId(mapped.by);
     if ('target' in mapped && mapped.target) mapped.target = this.entityId(mapped.target);

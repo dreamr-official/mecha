@@ -74,10 +74,11 @@ describe('CombatSystem on the authoritative World', () => {
   });
 
   it('tests a lagging shooter\'s rounds against where the target was on their screen', () => {
-    const run = (lagTicks: number, claimed = lagTicks) => {
+    const run = (lagTicks: number, claimed = lagTicks, rtt = (lagTicks / TICK_RATE) * 1000) => {
       const { world, combat } = room();
       world.addPilot('a', 'A', 'phantom');
       world.addPilot('b', 'B', 'viper');
+      world.setLatency('a', rtt);
       let hits = 0;
       for (let i = 0; i < TICK_RATE * 3; i++) {
         lineUp(world, 'a', 'b', 100);
@@ -98,6 +99,8 @@ describe('CombatSystem on the authoritative World', () => {
     expect(run(30)).toBeGreaterThan(0);
     // Without compensation the same late shots pass behind the target.
     expect(run(30, 0)).toBe(0);
+    // A rewind the shooter's measured round trip does not warrant is cut short: no hit a full half second back.
+    expect(run(30, 30, 20)).toBe(0);
   });
 
   it('missiles are server-owned state and reach the wire', () => {

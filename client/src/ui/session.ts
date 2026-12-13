@@ -19,7 +19,10 @@ export interface SessionAdapter {
   invited(): boolean;
   /** Commits a plan: the running game takes on its callsign and aircraft, and `connect` will join its room. */
   commit(plan: FlightPlan): void;
-  /** Joins the committed plan's room. Never rejects: the pilot flies solo until, or unless, it succeeds. */
+  /**
+   * Take-off: puts the aircraft at its launch point and joins the committed plan's room, where
+   * the server launches it the same way. Never rejects: the pilot flies solo until, or unless, it succeeds.
+   */
   connect(): void;
   /** Starts waking a sleeping server; call when the menus open. */
   prewarm(): void;
@@ -49,6 +52,7 @@ export interface NetLink {
   ping: number;
   players: { name: string; ai: boolean; connected: boolean }[];
   inviteLink: string;
+  launch(): void;
   enterRoom(code: string): Promise<void>;
   leave(): Promise<void>;
   onChange(fn: () => void): () => void;
@@ -141,6 +145,7 @@ export class NetSession implements SessionAdapter {
 
   connect() {
     // A failure leaves the pilot flying solo; status() carries the reason.
+    this.net()?.launch();
     this.net()?.enterRoom(this.plan.room).catch(() => undefined);
   }
 

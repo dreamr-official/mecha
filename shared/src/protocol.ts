@@ -3,9 +3,10 @@
 // Transport is a Colyseus room (WebSocket). Hot-path traffic is hand-packed binary
 // (`sendBytes`): inputs up at TICK_RATE, snapshots down at SNAPSHOT_RATE, clock pings.
 // Low-rate traffic (welcome, roster, gameplay events) is JSON.
-import type { AircraftId } from './aircraft';
+import { AIRCRAFT, type AircraftId } from './aircraft';
 import { createFlightState, type FlightState, type PilotInput } from './flight';
 import type { Quat, Vec3 } from './math';
+import { heightAt } from './terrain';
 
 export const ROOM_NAME = 'mach';
 export const MAX_PLAYERS = 3;
@@ -28,7 +29,7 @@ export interface JoinOptions {
 }
 
 /** Client → server message types. */
-export const C2S = { input: 'i', ping: 'p', bots: 'b' } as const;
+export const C2S = { input: 'i', ping: 'p', bots: 'b', echo: 'e' } as const;
 /** Server → client message types. */
 export const S2C = { welcome: 'w', snapshot: 's', event: 'e', roster: 'r', pong: 'p', fire: 'f', missiles: 'm' } as const;
 
@@ -76,6 +77,23 @@ export interface PlayerInfo {
 
 export interface RosterMsg {
   players: PlayerInfo[];
+}
+
+/**
+ * Where the pilot in `slot` enters the sky: slots are spread around a circle so nobody spawns
+ * inside anybody else. `launch` is a first entry, fast and level on afterburner, as the aircraft
+ * leaves the hangar; otherwise it is a respawn or an AI aircraft at cruise speed.
+ * The server decides the real one; the client uses the same function to fly solo and to be in
+ * the right place the moment it is welcomed.
+ */
+export function spawnState(slot: number, aircraft: AircraftId, launch = false): FlightState {
+  const spec = AIRCRAFT[aircraft];
+  const a = (slot / (MAX_PLAYERS + MAX_BOTS)) * Math.PI * 2;
+  const x = Math.sin(a) * 1800;
+  const z = Math.cos(a) * 1800;
+  const s = createFlightState([x, heightAt(x, z) + 1200 + (slot >= MAX_PLAYERS ? 300 : 0), z], a + Math.PI / 2, launch ? spec.maxSpeed : spec.cruiseSpeed);
+  if (launch) s.thrust = s.boost = 1;
+  return s;
 }
 
 export interface WelcomeMsg {
@@ -357,7 +375,11 @@ export function decodeSnapshot(bytes: Uint8Array): SnapshotMsg | null {
   return { tick: v.getUint32(0, LE), ack: v.getUint32(4, LE), self, selfAlive: (flags & SELF_ALIVE) !== 0, entities };
 }
 
-/** Clock sync. ping: client time f64 (ms). pong: echoed client time f64 | server time f64 (ms). */
+/**
+ * Clock sync. ping: client time f64 (ms). pong: echoed client time f64 | server time f64 (ms).
+ * The client returns the pong's server time at once as an `echo` (f64), which gives the server
+ * its own measurement of the round trip.
+ */
 export function encodePing(clientTime: number): Uint8Array {
   const out = new Uint8Array(8);
   new DataView(out.buffer).setFloat64(0, clientTime, LE);
@@ -370,6 +392,16 @@ export function encodePong(ping: Uint8Array, serverTime: number): Uint8Array | n
   out.set(ping, 0);
   new DataView(out.buffer).setFloat64(8, serverTime, LE);
   return out;
+}
+
+export function encodeEcho(serverTime: number): Uint8Array {
+  return encodePing(serverTime);
+}
+
+export function decodeEcho(bytes: Uint8Array): number | null {
+  if (bytes.byteLength !== 8) return null;
+  const t = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getFloat64(0, LE);
+  return Number.isFinite(t) ? t : null;
 }
 
 export function decodePong(bytes: Uint8Array): { clientTime: number; serverTime: number } | null {
