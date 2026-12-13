@@ -136,6 +136,13 @@ function terrainDanger(f: FlightState, spec: AircraftSpec): { urgency: number; s
     const margin = y - heightAt(x, z);
     urgency = Math.max(urgency, (need - margin) / need + (margin < 0 ? 0.5 : 0));
   }
+  // Canyon walls and mesa faces rise hundreds of metres in a few: look further out and start the
+  // climb while the wall is still shallow enough to clear.
+  for (const t of [5.5, 7.5, 10]) {
+    const dist = speed * t;
+    const rise = heightAt(f.pos[0] + dir[0] * dist, f.pos[2] + dir[2] * dist) + need - f.pos[1];
+    urgency = Math.max(urgency, Math.min(1.3, rise / (0.4 * dist)));
+  }
   if (urgency <= 0) return { urgency: 0, side: 0 };
   // Which side has lower ground 1.5 s ahead?
   const right = norm([-dir[2], 0, dir[0]]);
@@ -144,7 +151,32 @@ function terrainDanger(f: FlightState, spec: AircraftSpec): { urgency: number; s
   const off = speed * 1.2;
   const hl = heightAt(ax - right[0] * off, az - right[2] * off);
   const hr = heightAt(ax + right[0] * off, az + right[2] * off);
-  return { urgency, side: clamp((hl - hr) / 300, -1, 1) };
+  let side = clamp((hl - hr) / 300, -1, 1);
+  // A cliff too steep to out-climb has to be turned away from: take whichever heading has the lowest skyline.
+  const flat = norm([dir[0], 0, dir[2]]);
+  const skyline = (turn: number): number => {
+    const c = Math.cos(turn), s = Math.sin(turn);
+    const dx = flat[0] * c - flat[2] * s, dz = flat[2] * c + flat[0] * s;
+    let worst = -Infinity;
+    for (let i = 1; i <= 6; i++) {
+      const d = speed * 0.7 * i;
+      worst = Math.max(worst, (heightAt(f.pos[0] + dx * d, f.pos[2] + dz * d) + 50 + pullOut - f.pos[1]) / d);
+    }
+    return worst;
+  };
+  const ahead = skyline(0);
+  if (ahead > 0.3) {
+    let best = ahead;
+    for (const turn of [0.6, -0.6, 1.2, -1.2, 1.9, -1.9]) {
+      const sky = skyline(turn);
+      if (sky < best - 0.05) {
+        best = sky;
+        side = Math.sign(turn) * (1.5 + Math.abs(turn) * 2);
+      }
+    }
+    urgency = Math.max(urgency, 1);
+  }
+  return { urgency, side };
 }
 
 /** Clearance kept from megastructure members, in metres. */

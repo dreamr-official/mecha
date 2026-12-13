@@ -56,7 +56,11 @@ describe('ai', () => {
     for (let k = 0; k < 8; k++) {
       const h = (k / 8) * Math.PI * 2;
       const x = Math.sin(h * 3) * 4000, z = Math.cos(h * 5) * 4000;
-      const f = createFlightState([x, heightAt(x, z) + 120, z], h, 260);
+      // A cliff closer than the aircraft can turn in is not a fair start: begin above anything in the first 3 s of flight.
+      const probe = createFlightState([x, 0, z], h, 260);
+      let y = heightAt(x, z) + 120;
+      for (let t = 0.25; t <= 3; t += 0.25) y = Math.max(y, heightAt(x + probe.vel[0] * t, z + probe.vel[2] * t) + 60);
+      const f = createFlightState([x, y, z], h, 260);
       const sim = new CombatSim({ seed: k });
       sim.add({ id: 'solo', aircraft: IDS[k % 4]!, flight: f, input: neutralInput() });
       const b = createAiBrain({ seed: k });
@@ -87,6 +91,10 @@ describe('ai', () => {
         if (y < ground + 80 || structureAt(x, y, z, 700) >= 0) continue;
         const aircraft = IDS[runs % 4]!;
         const f = createFlightState([x, y, z], a + Math.PI, AIRCRAFT[aircraft].cruiseSpeed);
+        // The run starts heading away; skip starts that face a cliff closer than the aircraft can turn in.
+        let facing = -Infinity;
+        for (let t = 0.25; t <= 4; t += 0.25) facing = Math.max(facing, heightAt(x + f.vel[0] * t, z + f.vel[2] * t));
+        if (facing > y - 60) continue;
         const brain = createAiBrain({ seed: 5 + runs, skill: 0.6 });
         brain.waypoint = [prim.x - Math.sin(a) * d, y, prim.z - Math.cos(a) * d];
         const sim = new CombatSim({ seed: runs });

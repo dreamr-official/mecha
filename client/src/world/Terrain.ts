@@ -112,6 +112,7 @@ uniform sampler2D uHeightOuter;
 uniform vec3 uLodCenter; // xz of the camera, and half its height above ground
 attribute vec4 aNode; // x0, z0, cell size, lod range
 varying vec3 vWorld;
+varying vec3 vNormal;
 
 float spline(sampler2D t, vec2 g, int n) {
   vec2 i = floor(g);
@@ -156,6 +157,9 @@ void main() {
   float m = clamp((length(vec3(xz - uLodCenter.xy, uLodCenter.z)) - 0.80 * aNode.w) / (0.15 * aNode.w), 0.0, 1.0);
   xz -= fract(g * 0.5) * 2.0 * aNode.z * m;
   vWorld = vec3(xz.x, terrainHeight(xz), xz.y);
+  // The surface's own normal: the 8-bit normal texture cannot resolve near-vertical walls.
+  float e = 6.0;
+  vNormal = vec3(terrainHeight(xz - vec2(e, 0.0)) - terrainHeight(xz + vec2(e, 0.0)), 2.0 * e, terrainHeight(xz - vec2(0.0, e)) - terrainHeight(xz + vec2(0.0, e)));
   gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
 }
 `;
@@ -188,7 +192,7 @@ Blend surfaceBlend(vec3 P, vec4 surf, vec4 mask, float slope, vec3 noise) {
   b.slab = rest * rock * smoothstep(0.35, 0.6, meso);
   b.gravel = rest - b.slab;
 
-  b.strata = strataColor(P, 9.0 * (meso - 0.5) + 5.0 * (micro - 0.5)) * (0.86 + 0.28 * macro);
+  b.strata = strataColor(P, 14.0 * (meso - 0.5)) * (0.86 + 0.28 * macro);
   b.sandCol = mix(vec3(0.63, 0.515, 0.385), vec3(0.69, 0.60, 0.47), macro) * (0.93 + 0.14 * meso);
   b.gravelCol = mix(vec3(0.47, 0.375, 0.285), vec3(0.56, 0.46, 0.35), meso) * (0.9 + 0.2 * macro);
   b.gravelCol = mix(b.gravelCol, vec3(0.36, 0.32, 0.29), works * 0.75);
@@ -213,6 +217,7 @@ uniform sampler2DArray uNormal;
 uniform sampler2DArray uArm;
 uniform vec3 uMean[5];
 varying vec3 vWorld;
+varying vec3 vNormal;
 
 const float OUTER_HALF = ${((OUTER_SIZE * OUTER_SPACING) / 2).toFixed(1)};
 const float OUTER_N = ${OUTER_SIZE.toFixed(1)};
@@ -317,6 +322,7 @@ void main() {
   vec4 surf = gridSample(uSurf, uSurfOuter);
   vec2 nxz = surf.rg * 2.0 - 1.0;
   vec3 N = normalize(vec3(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y));
+  N = normalize(mix(N, normalize(vNormal), smoothstep(0.3, 0.55, 1.0 - N.y)));
   float slope = 1.0 - N.y;
 
   // Beyond FAR the ground is one baked colour sample; the layered material fades into it over the last 30%.
@@ -362,7 +368,7 @@ void main() {
       vec2 su = vec2(dot(P.xz, vec2(0.7071, 0.7071)) / 90.0, P.y / 1400.0);
       float streak = textureGrad(uNoiseTex, su, vec2(dot(gDx.xz, vec2(0.7071, 0.7071)) / 90.0, gDx.y / 1400.0), vec2(dot(gDy.xz, vec2(0.7071, 0.7071)) / 90.0, gDy.y / 1400.0)).a;
       TAP(1)
-      b.strata *= 1.0 - 0.35 * b.cliff * smoothstep(0.52, 0.8, streak);
+      b.strata *= 1.0 - 0.14 * b.cliff * smoothstep(0.52, 0.8, streak);
     }
     // A material under 4% is not worth its samples; the rest are renormalised, so nothing pops.
     const float CUT = 0.04;

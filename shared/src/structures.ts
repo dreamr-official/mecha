@@ -18,9 +18,11 @@ export const enum StructMaterial {
   Basalt = 4,
   /** Soot-black stacks. */
   Soot = 5,
+  /** Living sandstone: natural bridges. */
+  Sandstone = 8,
 }
 
-export type StructFamily = 'spine' | 'comb' | 'anvil' | 'well' | 'monolith' | 'refinery' | 'gate' | 'gallery';
+export type StructFamily = 'spine' | 'comb' | 'anvil' | 'well' | 'monolith' | 'refinery' | 'gate' | 'gallery' | 'bridge';
 
 /**
  * A box or an upright cylinder. Boxes may taper: the top face is the base scaled by `taper`
@@ -185,22 +187,29 @@ function well(x: number, z: number): void {
 
 function monolith(x: number, z: number, yaw: number, height: number): void {
   const g = ground(x, z);
-  // A split stele: two pylons on a stepped plinth, tied by a lintel, with a slot to fly through.
-  const w = height * 0.42;
-  const d = height * 0.2;
-  const gap = Math.max(75, height * 0.12);
-  const pw = (w - gap) / 2;
-  const foot = height * 0.16;
-  const lintel = height * 0.8;
-  part('monolith', StructMaterial.Basalt, x, z, yaw, 0, g - ROOT, 0, w * 1.12, foot * 0.5 + ROOT, d * 1.4);
-  part('monolith', StructMaterial.Basalt, x, z, yaw, 0, g + foot * 0.5, 0, w, foot * 0.5, d * 1.15);
-  for (const side of [-1, 1]) {
-    part('monolith', StructMaterial.Basalt, x, z, yaw, side * (gap + pw) / 2, g + foot, 0, pw, lintel - foot, d);
-    // Horns of unequal height break the top.
-    part('monolith', StructMaterial.Basalt, x, z, yaw, side * (w - pw * 0.6) / 2, g + height * 0.9, 0, pw * 0.6, height * (side < 0 ? 0.1 : 0.06), d * 0.8, 0.7);
-  }
-  part('monolith', StructMaterial.Basalt, x, z, yaw, 0, g + lintel, 0, w, height * 0.1, d);
-  sites.push({ family: 'monolith', name: 'MONOLITH', x, y: g + height, z, radius: height * 0.4 });
+  // Two battered pylons of unequal height on a spreading plinth, tied by one lintel; the slot between
+  // them is the way through. A capstone has slipped on the taller pylon and a block lies fallen beside it.
+  const d = height * 0.26;
+  const pw = height * 0.22;
+  const gap = Math.max(110, height * 0.15);
+  const foot = height * 0.07;
+  const off = (gap + pw) / 2;
+  part('monolith', StructMaterial.Basalt, x, z, yaw, 0, g - ROOT, 0, (gap + 2 * pw) * 1.25, foot + ROOT, d * 1.5, 0.86);
+  part('monolith', StructMaterial.Basalt, x, z, yaw, -off, g + foot, 0, pw, height - foot, d, 0.6);
+  part('monolith', StructMaterial.Basalt, x, z, yaw, off, g + foot, 0, pw, height * 0.74 - foot, d * 0.92, 0.66);
+  part('monolith', StructMaterial.Basalt, x, z, yaw, 0, g + height * 0.5, 0, gap + pw * 1.5, height * 0.085, d * 0.5);
+  part('monolith', StructMaterial.Basalt, x, z, yaw, -off - pw * 0.08, g + height, d * 0.06, pw * 0.5, height * 0.06, d * 0.5, 0.8, 0.12);
+  part('monolith', StructMaterial.Basalt, x, z, yaw, off + pw * 1.1, g - height * 0.02, d * 0.9, pw * 0.5, height * 0.07, d * 0.8, 0.9, 0.5);
+  // The shorter pylon broke off: ragged stumps of unequal height stand on the break.
+  const top = g + height * 0.74;
+  const tw = pw * 0.66;
+  part('monolith', StructMaterial.Basalt, x, z, yaw, off - tw * 0.27, top, -d * 0.12, tw * 0.42, height * 0.11, d * 0.34, 0.7, 0.2);
+  part('monolith', StructMaterial.Basalt, x, z, yaw, off + tw * 0.2, top, d * 0.14, tw * 0.5, height * 0.05, d * 0.3, 0.85, -0.3);
+  part('monolith', StructMaterial.Basalt, x, z, yaw, off + tw * 0.05, top, -d * 0.2, tw * 0.3, height * 0.17, d * 0.16, 0.5, 0.45);
+  // A splinter still stands on the tall pylon's shoulder, and the stub of a third pylon leans out of the sand.
+  part('monolith', StructMaterial.Basalt, x, z, yaw, -off + pw * 0.16, g + height, -d * 0.1, pw * 0.16, height * 0.13, d * 0.2, 0.4, -0.25);
+  part('monolith', StructMaterial.Basalt, x, z, yaw, -off - pw * 1.6, g - ROOT, -d * 0.7, pw * 0.8, height * 0.24 + ROOT, d * 0.7, 0.72, 0.35);
+  sites.push({ family: 'monolith', name: 'MONOLITH', x, y: g + height, z, radius: height * 0.5 });
 }
 
 // --- GATE: ancient trilithon spanning a canyon -------------------------------------------------------
@@ -213,6 +222,19 @@ function gate(x: number, z: number, yaw: number, clearWidth: number, clearHeight
   }
   part('gate', StructMaterial.Basalt, x, z, yaw, 0, g + clearHeight, 0, clearWidth + leg * 2 + 120, 75, 150);
   sites.push({ family: 'gate', name: 'GATE', x, y: g + clearHeight, z, radius: clearWidth / 2 + leg + 60 });
+}
+
+// --- BRIDGE: a span of rock left standing across a canyon --------------------------------------------
+
+function bridge(x: number, z: number, yaw: number, clear: number): void {
+  const y = ground(x, z) + clear;
+  // Thick at the abutments, thin at the crown; the ends run into the canyon walls.
+  part('bridge', StructMaterial.Sandstone, x, z, yaw, 0, y, 0, 900, 46, 84, 1, 0.07);
+  for (const side of [-1, 1]) {
+    part('bridge', StructMaterial.Sandstone, x, z, yaw, side * 290, y - 60, 0, 330, 84, 104, 1.15, 0.07);
+    part('bridge', StructMaterial.Sandstone, x, z, yaw, side * 380, y - 150, 0, 160, 110, 120, 1.3, 0.07);
+  }
+  sites.push({ family: 'bridge', name: 'BRIDGE', x, y: y + 46, z, radius: 460 });
 }
 
 // --- GALLERY: a roofed colonnade laid along a canyon floor, flown through end to end -----------------
@@ -329,6 +351,56 @@ function refinery(cx: number, cz: number): void {
     cyl('refinery', StructMaterial.Steel, cx + ox, g + 42 + h / 2, cz + oz, 12, h / 2, 0.5);
   }
   sites.push({ family: 'refinery', name: 'REFINERY', x: cx, y: g, z: cz, radius: (N + 1) * BLOCK + 240 });
+
+  // Outskirts: pipelines on trestles run out across the playa beside service roads and pylon lines,
+  // each to a tank farm, so the works sit in the land instead of ending at a fence.
+  const edge = (N + 1) * BLOCK + 300;
+  [[0.35, 2900], [1.5, 2400], [3.55, 3100], [4.9, 2700], [5.75, 2200]].forEach(([a, reach], n) => {
+    const dx = Math.cos(a);
+    const dz = Math.sin(a);
+    const yaw = -a;
+    const len = reach - edge;
+    const mx = cx + dx * (edge + reach) / 2;
+    const mz = cz + dz * (edge + reach) / 2;
+    // Twin 14 m pipes on trestles, a road beside them.
+    for (const side of [-13, 13]) part('refinery', StructMaterial.Rust, mx, mz, yaw, 0, g + 18, side, len, 14, 14);
+    part('refinery', StructMaterial.Soot, mx, mz, yaw, 0, g - 3, 70, len, 4, 40);
+    for (let l = -len / 2; l <= len / 2; l += 90) part('refinery', StructMaterial.Steel, mx, mz, yaw, l, g - 3, 0, 8, 22, 44);
+    // An expansion loop every 600 m lifts the line over the road.
+    for (let l = -len / 2 + 300; l < len / 2 - 100; l += 600) {
+      part('refinery', StructMaterial.Steel, mx, mz, yaw, l, g - 3, 0, 30, 75, 44);
+      part('refinery', StructMaterial.Rust, mx, mz, yaw, l, g + 70, 45, 16, 14, 130);
+    }
+    // Pylons carry the power out.
+    for (let l = -len / 2 + 150; l <= len / 2; l += 330) {
+      part('refinery', StructMaterial.Steel, mx, mz, yaw, l, g - 3, -90, 14, 135, 14, 0.4);
+      part('refinery', StructMaterial.Steel, mx, mz, yaw, l, g + 108, -90, 6, 5, 72);
+      part('refinery', StructMaterial.Steel, mx, mz, yaw, l, g + 84, -90, 6, 5, 52);
+    }
+    // Tank farm at the end of the line.
+    const fx = cx + dx * (reach + 260);
+    const fz = cz + dz * (reach + 260);
+    part('refinery', StructMaterial.Concrete, fx, fz, yaw, 0, g - 3, 0, 560, 6, 560);
+    for (let j = -1; j <= 1; j++) {
+      for (let i = -1; i <= 1; i++) {
+        const roll = r();
+        if (roll < 0.2) continue;
+        const rad = 45 + 15 * Math.floor(r() * 3);
+        const h = 45 + 15 * Math.floor(r() * 4);
+        const c = Math.cos(yaw);
+        const s = Math.sin(yaw);
+        const lx = i * 180;
+        const lz = j * 180;
+        if (roll > 0.85) part('refinery', StructMaterial.Ivory, fx, fz, yaw, lx, g, lz, 120, 60 + h, 90);
+        else cyl('refinery', roll < 0.55 ? StructMaterial.Rust : StructMaterial.Ivory, fx + c * lx + s * lz, g + h / 2, fz - s * lx + c * lz, rad, h / 2 + 1.5);
+      }
+    }
+    if (n % 2 === 0) {
+      part('refinery', StructMaterial.Concrete, fx, fz, yaw, 330, g - 3, 0, 60, 30, 60);
+      cyl('refinery', StructMaterial.Soot, fx + Math.cos(yaw) * 330, g + 27 + 105, fz - Math.sin(yaw) * 330, 9, 105, 0.6);
+    }
+    sites.push({ family: 'refinery', name: 'TANK FARM', x: fx, y: g, z: fz, radius: 420 });
+  });
 }
 
 // --- Layout --------------------------------------------------------------------------------------------
@@ -357,12 +429,15 @@ function build(): void {
   for (let i = 0; i < 7; i++) {
     if (i === 2) continue;
     const a = (i / 7) * Math.PI * 2 + 0.3;
-    monolith(crater.x + Math.cos(a) * (crater.radius + 900), crater.z + Math.sin(a) * (crater.radius + 900), -a + Math.PI / 2, 560 + 140 * ((i * 7) % 3) / 2);
+    monolith(crater.x + Math.cos(a) * (crater.radius + 900), crater.z + Math.sin(a) * (crater.radius + 900), -a + Math.PI / 2, 640 + 130 * ((i * 7) % 3) / 2);
   }
-  monolith(-8200, 1500, 0.4, 700);
-  monolith(-6500, -9500, 1.2, 620);
-  monolith(7000, -6000, 2.2, 520);
-  for (const z of [-7000, 1500, 9500]) gate(trenchX(z), z, trenchYaw(z), 210, 180);
+  monolith(-8200, 1500, 0.4, 900);
+  monolith(-6500, -9500, 1.2, 760);
+  monolith(7000, -6000, 2.2, 680);
+  for (const z of [-7000, -12500, -19000]) gate(trenchX(z), z, trenchYaw(z), 170, 200);
+  // Natural bridges left across the canyons, high above the floor.
+  for (const z of [-9800, -16200, -22500]) bridge(trenchX(z), z, trenchYaw(z), 330);
+  for (const x of [-2500, 14500]) bridge(x, cutZ(x), cutYaw(x) + Math.PI / 2, 300);
   for (const x of [-7000, 9000]) gallery(x, cutZ(x), cutYaw(x), 960);
 }
 build();

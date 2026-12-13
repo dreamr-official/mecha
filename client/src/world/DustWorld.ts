@@ -2,11 +2,14 @@ import type { GameContext, System } from '../core/types';
 import { quality } from '../fx/quality';
 import { atmosphere, makeNoiseTexture } from './atmosphere';
 import { Sky } from './Sky';
-import { Structures, castStructureShadows, loadStructureTextures } from './Structures';
+import * as THREE from 'three';
+import { PIXEL_ANGLE, Structures, castStructureShadows, loadStructureTextures } from './Structures';
 import { Terrain, loadTerrainTextures } from './Terrain';
 import { buildTerrainData, shadowTexture, type TerrainData } from './terrainData';
 
 /** DUST: terrain, structures, sky and lighting. */
+const size = new THREE.Vector2();
+
 export class DustWorld implements System {
   private terrain!: Terrain;
   private sky!: Sky;
@@ -45,6 +48,8 @@ export class DustWorld implements System {
       before.apply(scene, args);
       // Menus look at another layer and draw none of the world.
       if (args[2].layers.test(this.terrain.mesh.layers)) this.terrain.update(args[2]);
+      const cam = args[2] as THREE.PerspectiveCamera;
+      if (cam.isPerspectiveCamera) PIXEL_ANGLE.value = (2 * Math.tan((cam.fov * Math.PI) / 360)) / args[0].getDrawingBufferSize(size).y;
     };
     scene.add(this.terrain.mesh);
 
