@@ -1,29 +1,56 @@
-import * as THREE from 'three';
-import { WORLD_SIZE, heightAt } from '@mach/shared';
 import type { GameContext, System } from '../core/types';
+import { quality } from '../fx/quality';
+import { atmosphere, makeNoiseTexture } from './atmosphere';
+import { Sky } from './Sky';
+import { Structures, castStructureShadows, loadStructureTextures } from './Structures';
+import { Terrain, loadTerrainTextures } from './Terrain';
+import { buildTerrainData } from './terrainData';
 
-/**
- * Baseline DUST: one static height-field mesh, a sun and distance haze.
- * The world workstream replaces the internals (LOD terrain, sky, structures);
- * the surface must keep matching heightAt() from @mach/shared.
- */
+/** DUST: terrain, structures, sky and lighting. */
 export class DustWorld implements System {
-  init(ctx: GameContext) {
-    const haze = new THREE.Color(0xd9b98f);
-    ctx.scene.background = haze;
-    ctx.scene.fog = new THREE.FogExp2(haze, 0.000045);
+  private terrain!: Terrain;
+  private sky!: Sky;
+  private structures!: Structures;
 
-    const sun = new THREE.DirectionalLight(0xffe2bd, 3.2);
-    sun.position.set(-0.6, 0.45, 0.35);
-    ctx.scene.add(sun, new THREE.HemisphereLight(0xbfd4ff, 0x8a5a36, 0.9));
+  async init(ctx: GameContext): Promise<void> {
+    const { renderer, scene } = ctx;
+    const q = quality.settings;
+    atmosphere.uNoiseTex.value = makeNoiseTexture();
 
-    const segments = 512;
-    const geo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, segments, segments);
-    geo.rotateX(-Math.PI / 2);
-    const pos = geo.attributes.position;
-    for (let i = 0; i < pos.count; i++) pos.setY(i, heightAt(pos.getX(i), pos.getZ(i)));
-    geo.computeVertexNormals();
-    const terrain = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xb98556, roughness: 0.95 }));
-    ctx.scene.add(terrain);
+    const progress = (fraction: number) => ctx.events.emit('loadProgress', { label: 'Surveying DUST', fraction });
+    const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    const [data, textures, structureTextures] = await Promise.all([
+      buildTerrainData(progress, castStructureShadows),
+      loadTerrainTextures(anisotropy),
+      loadStructureTextures(anisotropy),
+    ]);
+    atmosphere.uShadowTex.value = data.shadowTex;
+    atmosphere.uShaftTex.value = data.shaftTex;
+
+    this.sky = new Sky(renderer, { clouds: q.cirrus });
+    scene.background = null;
+    scene.fog = null;
+    scene.environment = this.sky.environment;
+    scene.add(this.sky.dome, this.sky.sun);
+
+    this.terrain = new Terrain(data, textures, { lodRange: q.terrainLodRange, detail: q.terrainDetail });
+    // LOD selection has to run before three.js uploads instance buffers, so hook the scene rather than the mesh.
+    const before = scene.onBeforeRender;
+    scene.onBeforeRender = (...args) => {
+      before.apply(scene, args);
+      this.terrain.update(args[2]);
+    };
+    scene.add(this.terrain.mesh);
+
+    this.structures = new Structures(structureTextures, data.heightTex);
+    scene.add(this.structures.group);
+
+    quality.onChange((s) => this.terrain.setOptions({ lodRange: s.terrainLodRange, detail: s.terrainDetail }));
+  }
+
+  dispose(): void {
+    this.terrain.dispose();
+    this.structures.dispose();
+    this.sky.dispose();
   }
 }

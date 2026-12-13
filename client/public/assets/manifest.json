@@ -11,7 +11,7 @@
   "paths": "relative to client/public/assets/, served at /assets/"
  },
  "verifiedWith": "three r187 GLTFLoader/RGBELoader/EXRLoader/TextureLoader, Web Audio decodeAudioData and FontFace in headless Chrome",
- "totalBytes": 39242917,
+ "totalBytes": 41566673,
  "assets": [
   {
    "path": "models/aircraft/challenger.glb",
@@ -2557,6 +2557,114 @@
    "licence": "OFL-1.1",
    "notes": "HUD and interface numerals, bold, WOFF2.",
    "licenceFile": "fonts/OFL-B612.txt"
+  },
+  {
+   "path": "textures/aerial_beach_01/aerial_beach_01_color_1k.webp",
+   "type": "texture",
+   "bytes": 50818,
+   "sourceUrl": "https://polyhaven.com/a/aerial_beach_01",
+   "author": "Rob Tuytel",
+   "licence": "CC0-1.0",
+   "notes": "Wind-rippled sand; DUST dune and open-desert layer. Base colour, sRGB. Tileable; set RepeatWrapping.",
+   "set": "aerial_beach_01",
+   "width": 1024,
+   "height": 1024
+  },
+  {
+   "path": "textures/aerial_beach_01/aerial_beach_01_normal_gl_1k.webp",
+   "type": "texture",
+   "bytes": 270276,
+   "sourceUrl": "https://polyhaven.com/a/aerial_beach_01",
+   "author": "Rob Tuytel",
+   "licence": "CC0-1.0",
+   "notes": "Wind-rippled sand; DUST dune and open-desert layer. Normal map, OpenGL convention, linear.",
+   "set": "aerial_beach_01",
+   "width": 1024,
+   "height": 1024
+  },
+  {
+   "path": "textures/aerial_beach_01/aerial_beach_01_arm_1k.webp",
+   "type": "texture",
+   "bytes": 117718,
+   "sourceUrl": "https://polyhaven.com/a/aerial_beach_01",
+   "author": "Rob Tuytel",
+   "licence": "CC0-1.0",
+   "notes": "Wind-rippled sand; DUST dune and open-desert layer. AO/roughness/metalness packed in R/G/B, linear.",
+   "set": "aerial_beach_01",
+   "width": 1024,
+   "height": 1024
+  },
+  {
+   "path": "textures/mud_cracked_dry_03/mud_cracked_dry_03_color_1k.webp",
+   "type": "texture",
+   "bytes": 265298,
+   "sourceUrl": "https://polyhaven.com/a/mud_cracked_dry_03",
+   "author": "Dario Barresi, Dimitrios Savva",
+   "licence": "CC0-1.0",
+   "notes": "Cracked dry mud; DUST playa layer. Base colour, sRGB. Tileable; set RepeatWrapping.",
+   "set": "mud_cracked_dry_03",
+   "width": 1024,
+   "height": 1024
+  },
+  {
+   "path": "textures/mud_cracked_dry_03/mud_cracked_dry_03_normal_gl_1k.webp",
+   "type": "texture",
+   "bytes": 542632,
+   "sourceUrl": "https://polyhaven.com/a/mud_cracked_dry_03",
+   "author": "Dario Barresi, Dimitrios Savva",
+   "licence": "CC0-1.0",
+   "notes": "Cracked dry mud; DUST playa layer. Normal map, OpenGL convention, linear.",
+   "set": "mud_cracked_dry_03",
+   "width": 1024,
+   "height": 1024
+  },
+  {
+   "path": "textures/mud_cracked_dry_03/mud_cracked_dry_03_arm_1k.webp",
+   "type": "texture",
+   "bytes": 167778,
+   "sourceUrl": "https://polyhaven.com/a/mud_cracked_dry_03",
+   "author": "Dario Barresi, Dimitrios Savva",
+   "licence": "CC0-1.0",
+   "notes": "Cracked dry mud; DUST playa layer. AO/roughness/metalness packed in R/G/B, linear.",
+   "set": "mud_cracked_dry_03",
+   "width": 1024,
+   "height": 1024
+  },
+  {
+   "path": "textures/sandy_gravel_02/sandy_gravel_02_color_1k.webp",
+   "type": "texture",
+   "bytes": 264592,
+   "sourceUrl": "https://polyhaven.com/a/sandy_gravel_02",
+   "author": "Dario Barresi",
+   "licence": "CC0-1.0",
+   "notes": "Sandy gravel; DUST scree and canyon-floor layer. Base colour, sRGB. Tileable; set RepeatWrapping.",
+   "set": "sandy_gravel_02",
+   "width": 1024,
+   "height": 1024
+  },
+  {
+   "path": "textures/sandy_gravel_02/sandy_gravel_02_normal_gl_1k.webp",
+   "type": "texture",
+   "bytes": 511684,
+   "sourceUrl": "https://polyhaven.com/a/sandy_gravel_02",
+   "author": "Dario Barresi",
+   "licence": "CC0-1.0",
+   "notes": "Sandy gravel; DUST scree and canyon-floor layer. Normal map, OpenGL convention, linear.",
+   "set": "sandy_gravel_02",
+   "width": 1024,
+   "height": 1024
+  },
+  {
+   "path": "textures/sandy_gravel_02/sandy_gravel_02_arm_1k.webp",
+   "type": "texture",
+   "bytes": 132960,
+   "sourceUrl": "https://polyhaven.com/a/sandy_gravel_02",
+   "author": "Dario Barresi",
+   "licence": "CC0-1.0",
+   "notes": "Sandy gravel; DUST scree and canyon-floor layer. AO/roughness/metalness packed in R/G/B, linear.",
+   "set": "sandy_gravel_02",
+   "width": 1024,
+   "height": 1024
   }
  ]
 }

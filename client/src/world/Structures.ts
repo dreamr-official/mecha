@@ -1,0 +1,288 @@
+import * as THREE from 'three';
+import { GRID_SIZE, GRID_SPACING, STRUCTURES, STRUCTURE_SITES, SUN_DIR, structureAt, type StructPrim } from '@mach/shared';
+import { ATMOSPHERE_GLSL, atmosphereUniforms } from './atmosphere';
+import { loadTextureArrays, type TextureArrays } from './Terrain';
+
+export const STRUCTURE_LAYERS = ['concrete_wall_008', 'metal_plate_02', 'rusty_metal_04'] as const;
+export const loadStructureTextures = (anisotropy: number) => loadTextureArrays(STRUCTURE_LAYERS, anisotropy);
+
+/**
+ * Shadows of the structures on the ground: for every terrain sample down-sun of a site, march
+ * towards the sun through the shared collision primitives.
+ */
+export function castStructureShadows(shadow: Float32Array, surface: Float32Array): void {
+  const [sx, sy, sz] = SUN_DIR;
+  const horiz = Math.hypot(sx, sz);
+  const half = GRID_SIZE / 2;
+  const STEP = 9;
+  for (const site of STRUCTURE_SITES) {
+    // Height range of the site's primitives.
+    let top = -Infinity;
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const p of STRUCTURES) {
+      if (Math.hypot(p.x - site.x, p.z - site.z) > site.radius + 200) continue;
+      top = Math.max(top, p.y + p.hy);
+      const r = Math.hypot(p.hx, p.hz);
+      x0 = Math.min(x0, p.x - r); x1 = Math.max(x1, p.x + r);
+      z0 = Math.min(z0, p.z - r); z1 = Math.max(z1, p.z + r);
+    }
+    if (top === -Infinity) continue;
+    // Shadows reach down-sun by height / tan(elevation).
+    const reach = (top / sy) * horiz;
+    const ex = (-sx / horiz) * reach;
+    const ez = (-sz / horiz) * reach;
+    const i0 = Math.max(0, Math.floor((Math.min(x0, x0 + ex)) / GRID_SPACING) + half);
+    const i1 = Math.min(GRID_SIZE - 1, Math.ceil((Math.max(x1, x1 + ex)) / GRID_SPACING) + half);
+    const j0 = Math.max(0, Math.floor((Math.min(z0, z0 + ez)) / GRID_SPACING) + half);
+    const j1 = Math.min(GRID_SIZE - 1, Math.ceil((Math.max(z1, z1 + ez)) / GRID_SPACING) + half);
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const k = j * GRID_SIZE + i;
+        if (shadow[k] > 20) continue;
+        let x = (i - half) * GRID_SPACING;
+        let z = (j - half) * GRID_SPACING;
+        let y = surface[k] + 3;
+        // Skip the part of the ray before it can reach the site's bounds.
+        let hit = false;
+        for (let t = 0; y < top; t++) {
+          x += sx * STEP; y += sy * STEP; z += sz * STEP;
+          if (x < x0 - 20 && sx < 0) break;
+          if (x > x1 + 20 && sx > 0) break;
+          if (z < z0 - 20 && sz < 0) break;
+          if (z > z1 + 20 && sz > 0) break;
+          if (x < x0 || x > x1 || z < z0 || z > z1) continue;
+          if (structureAt(x, y, z, 3) >= 0) { hit = true; break; }
+        }
+        if (hit) shadow[k] = Math.max(shadow[k], 40);
+      }
+    }
+  }
+}
+
+const VERT = /* glsl */ `
+attribute vec4 aCentre;  // xyz, yaw
+attribute vec4 aSize;    // half extents, taper
+attribute vec2 aMaterial; // material id, per-primitive seed
+varying vec3 vWorld;
+varying vec3 vLocal;
+varying vec3 vNormal;
+varying vec3 vFace;
+varying vec4 vSize;
+varying vec2 vMaterial;
+void main() {
+  float f = position.y * 0.5 + 0.5;
+  float scale = 1.0 + (aSize.w - 1.0) * f;
+  vec3 local = vec3(position.x * aSize.x * scale, position.y * aSize.y, position.z * aSize.z * scale);
+  float c = cos(aCentre.w);
+  float s = sin(aCentre.w);
+  vec3 n = normal;
+  // Tapered sides lean inwards.
+  if (abs(n.y) < 0.5) n.y = (1.0 - aSize.w) * (abs(n.x) * aSize.x + abs(n.z) * aSize.z) / (2.0 * aSize.y);
+  n = normalize(n);
+  vFace = normal;
+  vNormal = vec3(c * n.x + s * n.z, n.y, -s * n.x + c * n.z);
+  vWorld = aCentre.xyz + vec3(c * local.x + s * local.z, local.y, -s * local.x + c * local.z);
+  vLocal = local;
+  vSize = aSize;
+  vMaterial = aMaterial;
+  gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
+}
+`;
+
+const FRAG = /* glsl */ `
+${ATMOSPHERE_GLSL}
+precision highp sampler2DArray;
+uniform sampler2DArray uAlbedo;
+uniform sampler2DArray uNormal;
+uniform sampler2DArray uArm;
+uniform vec3 uMean[3];
+varying vec3 vWorld;
+varying vec3 vLocal;
+varying vec3 vNormal;
+varying vec3 vFace;
+varying vec4 vSize;
+varying vec2 vMaterial;
+
+float hash21(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+// Antialiased grid line: 1 on a line of the given width (metres), with distance fade handled by fwidth.
+float gridLine(vec2 uv, float cell, float width) {
+  vec2 g = abs(fract(uv / cell - 0.5) - 0.5) * cell;
+  vec2 w = fwidth(uv);
+  vec2 l = 1.0 - smoothstep(vec2(width) * 0.5, vec2(width) * 0.5 + w, g);
+  // Lines thinner than a pixel fade rather than alias.
+  l *= clamp(vec2(width) / max(w, vec2(1e-4)), 0.0, 1.0);
+  return max(l.x, l.y);
+}
+
+void main() {
+  int mat = int(vMaterial.x + 0.5);
+  float seed = vMaterial.y;
+  vec3 N = normalize(vNormal);
+  bool cyl = CYLINDER == 1;
+  bool topFace = abs(vFace.y) > 0.5;
+  // Surface coordinates in metres: across the face and up it.
+  vec2 uv;
+  if (topFace) uv = vLocal.xz;
+  else if (cyl) uv = vec2(atan(vLocal.z, vLocal.x) * vSize.x, vWorld.y);
+  else uv = vec2(abs(vFace.x) > 0.5 ? vLocal.z : vLocal.x, vWorld.y);
+  uv += seed * 977.0 * vec2(1.0, 0.0) * (topFace ? 0.0 : 1.0);
+  float dist = distance(vWorld, cameraPosition);
+
+  // Palette (linear).
+  vec3 base;
+  float rough = 0.8;
+  float layer = 0.0;
+  float panelDepth = 1.0;
+  if (mat == 0) { base = vec3(0.62, 0.565, 0.435); rough = 0.62; }
+  else if (mat == 1) { base = vec3(0.33, 0.265, 0.175); rough = 0.9; }
+  else if (mat == 2) { base = vec3(0.16, 0.145, 0.125); rough = 0.55; layer = 1.0; }
+  else if (mat == 3) { base = vec3(0.255, 0.07, 0.025); rough = 0.85; layer = 2.0; }
+  else if (mat == 4) { base = vec3(0.028, 0.023, 0.021); rough = 0.3; panelDepth = 0.0; }
+  else { base = vec3(0.02, 0.0155, 0.013); rough = 0.9; layer = 1.0; }
+
+  // Texture at two scales so it holds from 30 m to 3 km.
+  float t0 = 14.0, t1 = 96.0;
+  vec3 texA = texture(uAlbedo, vec3(uv / t0, layer)).rgb / uMean[int(layer)];
+  vec3 texB = texture(uAlbedo, vec3(uv / t1 + 0.37, layer)).rgb / uMean[int(layer)];
+  float nearW = 1.0 - smoothstep(250.0, 900.0, dist);
+  vec3 tex = mix(vec3(1.0), texA, nearW) * mix(vec3(1.0), texB, 0.75);
+  vec3 arm = texture(uArm, vec3(uv / t0, layer)).rgb;
+  vec2 nt = (texture(uNormal, vec3(uv / t0, layer)).xy * 2.0 - 1.0) * nearW;
+  if (mat == 4) { tex = mix(vec3(1.0), tex, 0.35); nt *= 0.25; }
+
+  // Panels on the 30 m module, each a slightly different age, with 7.5 m sub-seams.
+  vec2 pid = floor(uv / 30.0);
+  float pv = hash21(pid + seed * 31.0);
+  float seam = gridLine(uv, 30.0, 0.55) * panelDepth;
+  float sub = gridLine(uv, 7.5, 0.18) * panelDepth * (mat <= 1 ? 1.0 : 0.4);
+  vec3 albedo = base * tex * (0.86 + 0.28 * pv * panelDepth);
+  // Louvred recesses and dark service bays break up the big ivory faces.
+  float recess = 0.0;
+  if (mat == 0 && !topFace) {
+    vec2 q = fract(uv / 30.0);
+    float pick = step(0.86, hash21(pid * 1.7 + 4.2 + seed));
+    float inside = step(0.2, q.x) * step(q.x, 0.8) * step(0.25, q.y) * step(q.y, 0.75);
+    float slat = 0.55 + 0.45 * step(0.5, fract(uv.y / 1.5));
+    recess = pick * inside;
+    albedo = mix(albedo, vec3(0.035, 0.032, 0.03) * slat, recess * clamp(30.0 / max(fwidth(uv.y) * 30.0, 1e-3), 0.0, 1.0) * 0.9);
+  }
+  albedo *= 1.0 - 0.55 * seam - 0.2 * sub;
+
+  // Weathering: rust and grime run down from seams and tops; sand piles against the base.
+  float n1 = texture2D(uNoiseTex, vec2(uv.x / 37.0, uv.y / 900.0) + seed).r;
+  float n2 = texture2D(uNoiseTex, uv / 210.0 + seed * 3.1).g;
+  float n3 = texture2D(uNoiseTex, vec2(uv.x / 9.0, uv.y / 260.0) + seed * 1.3).b;
+  float fromTop = topFace ? 0.0 : clamp((vSize.y - vLocal.y) / 140.0, 0.0, 1.0);
+  float streak = smoothstep(0.55, 0.85, n1 * 0.6 + n3 * 0.5) * (1.0 - 0.75 * fromTop) * (topFace ? 0.0 : 1.0);
+  if (mat <= 1) albedo = mix(albedo, albedo * vec3(0.45, 0.26, 0.15), streak * 0.75);
+  else if (mat == 2 || mat == 3) albedo = mix(albedo, vec3(0.19, 0.06, 0.025) * tex, smoothstep(0.35, 0.8, n2 + 0.35 * n3) * 0.7);
+  albedo *= 0.8 + 0.4 * n2;
+  if (mat != 4) {
+    float ground = shadowCeilingGround(vWorld.xz);
+    float sandUp = 1.0 - smoothstep(4.0, 26.0 + 30.0 * n2, vWorld.y - ground);
+    albedo = mix(albedo, vec3(0.50, 0.41, 0.31), sandUp * 0.75);
+    // Wind-blown dust lies on every upward face.
+    albedo = mix(albedo, vec3(0.48, 0.40, 0.30), smoothstep(0.6, 1.0, N.y) * (0.35 + 0.35 * n2));
+    rough = mix(rough, 0.95, max(sandUp, streak));
+  }
+
+  // Perturb the normal with the texture, in the face's tangent frame.
+  vec3 T = topFace ? vec3(1.0, 0.0, 0.0) : normalize(cross(vec3(0.0, 1.0, 0.0), N));
+  vec3 B = cross(N, T);
+  vec3 n = normalize(N + (T * nt.x + B * nt.y) * 0.5);
+
+  vec3 V = normalize(cameraPosition - vWorld);
+  float nl = dot(n, uSunDir);
+  // Terrain shadow from the baked shadow volume; structures do not shadow each other.
+  float shadow = smoothstep(-10.0, 10.0, vWorld.y - shadowCeiling(vWorld.xz));
+  shadow = mix(shadow, 1.0, step(INNER_HALF, max(abs(vWorld.x), abs(vWorld.z))));
+  shadow *= smoothstep(-0.05, 0.05, dot(N, uSunDir));
+  float up = 0.5 + 0.5 * n.y;
+  // Occlusion: undersides, recesses, seams, and the first metres above the ground.
+  float ao = mix(1.0, arm.r, nearW) * (1.0 - 0.6 * recess) * (1.0 - 0.3 * seam);
+  ao *= mix(0.55, 1.0, smoothstep(-1.0, -0.2, N.y));
+  vec3 ambient = mix(uGroundBounce, uSkyAmbient, up) * ao;
+  ambient += uSunColor * vec3(0.5, 0.4, 0.3) * 0.07 * clamp(0.6 - nl * 0.4, 0.0, 1.0) * (1.0 - 0.5 * up);
+  vec3 color = albedo / PI * (uSunColor * max(nl, 0.0) * shadow + ambient);
+
+  // Specular: sun lobe plus the sky reflected at grazing angles.
+  vec3 H = normalize(V + uSunDir);
+  float a2 = rough * rough; a2 *= a2;
+  float nh = max(dot(n, H), 0.0);
+  float d = nh * nh * (a2 - 1.0) + 1.0;
+  float f0 = mat == 2 ? 0.35 : 0.04;
+  float fres = f0 + (1.0 - f0) * pow(1.0 - max(dot(V, H), 0.0), 5.0);
+  color += uSunColor * shadow * max(nl, 0.0) * fres * a2 / (PI * d * d) * 0.25;
+  vec3 R = reflect(-V, n);
+  float fr = f0 + (1.0 - f0) * pow(1.0 - max(dot(n, V), 0.0), 5.0);
+  color += skyRadiance(normalize(vec3(R.x, abs(R.y) + 0.02, R.z))) * fr * (1.0 - rough) * (1.0 - rough) * ao * (mat == 4 ? 1.6 : 0.6);
+
+  gl_FragColor = vec4(color, 1.0);
+}
+`;
+
+function instanced(geometry: THREE.BufferGeometry, list: StructPrim[], indexOf: Map<StructPrim, number>): THREE.InstancedBufferGeometry {
+  const geo = new THREE.InstancedBufferGeometry();
+  geo.setAttribute('position', geometry.getAttribute('position'));
+  geo.setAttribute('normal', geometry.getAttribute('normal'));
+  geo.setIndex(geometry.getIndex());
+  const centre = new Float32Array(list.length * 4);
+  const size = new Float32Array(list.length * 4);
+  const material = new Float32Array(list.length * 2);
+  list.forEach((p, i) => {
+    centre.set([p.x, p.y, p.z, p.yaw], i * 4);
+    size.set([p.hx, p.hy, p.hz, p.taper], i * 4);
+    const k = indexOf.get(p)!;
+    material.set([p.material, (Math.sin(k * 12.9898) * 43758.5453) % 1], i * 2);
+  });
+  geo.setAttribute('aCentre', new THREE.InstancedBufferAttribute(centre, 4));
+  geo.setAttribute('aSize', new THREE.InstancedBufferAttribute(size, 4));
+  geo.setAttribute('aMaterial', new THREE.InstancedBufferAttribute(material, 2));
+  geo.instanceCount = list.length;
+  return geo;
+}
+
+/** Draws every shared collision primitive: two instanced draw calls for the whole world. */
+export class Structures {
+  readonly group = new THREE.Group();
+  private materials: THREE.ShaderMaterial[] = [];
+
+  constructor(tex: TextureArrays, groundTex: THREE.Texture) {
+    const indexOf = new Map(STRUCTURES.map((p, i) => [p, i]));
+    const make = (cylinder: boolean) => {
+      const list = STRUCTURES.filter((p) => (p.kind === 'cyl') === cylinder);
+      const base = cylinder ? new THREE.CylinderGeometry(1, 1, 2, 40, 1) : new THREE.BoxGeometry(2, 2, 2);
+      const material = new THREE.ShaderMaterial({
+        uniforms: {
+          ...atmosphereUniforms,
+          uAlbedo: { value: tex.albedo }, uNormal: { value: tex.normal }, uArm: { value: tex.arm }, uMean: { value: tex.means },
+          uGroundTex: { value: groundTex },
+        },
+        defines: { CYLINDER: cylinder ? 1 : 0 },
+        vertexShader: VERT,
+        fragmentShader: FRAG.replace('void main() {', `uniform sampler2D uGroundTex;
+float shadowCeilingGround(vec2 xz) {
+  // Terrain height from the surface texture's companion: coarse, only used to pile sand at the base.
+  return textureLod(uGroundTex, (xz + INNER_HALF) / (2.0 * INNER_HALF), 0.0).r;
+}
+void main() {`),
+      });
+      this.materials.push(material);
+      const mesh = new THREE.Mesh(instanced(base, list, indexOf), material);
+      mesh.frustumCulled = false;
+      mesh.matrixAutoUpdate = false;
+      this.group.add(mesh);
+    };
+    make(false);
+    make(true);
+  }
+
+  dispose(): void {
+    this.materials.forEach((m) => m.dispose());
+    this.group.children.forEach((c) => (c as THREE.Mesh).geometry.dispose());
+  }
+}

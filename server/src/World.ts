@@ -1,5 +1,5 @@
 import {
-  AIRCRAFT, MAX_BOTS, MAX_PLAYERS, SNAPSHOT_RATE, TICK_RATE, encodeSnapshot, encodeSnapshotBody, heightAt, neutralInput, spawnState, stepFlight,
+  AIRCRAFT, MAX_BOTS, MAX_PLAYERS, SNAPSHOT_RATE, TICK_RATE, encodeSnapshot, encodeSnapshotBody, heightAt, hitsWorld, neutralInput, spawnState, stepFlight,
   type AircraftId, type FlightState, type GameEvent, type InputMsg, type PilotInput, type PlayerInfo, type Quat, type SnapshotEntity, type Vec3,
 } from '@mach/shared';
 import { botInput, steerToward } from './bots';
@@ -209,7 +209,7 @@ export class World {
     }
     stepFlight(p.flight, input, AIRCRAFT[p.aircraft], DT);
     const [x, y, z] = p.flight.pos;
-    if (y < heightAt(x, z) + 3) this.destroy(p);
+    if (hitsWorld(x, y, z)) this.destroy(p);
   }
 
   /** Applies damage decided by a combat system. Returns true if the aircraft was destroyed. */

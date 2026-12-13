@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { AIRCRAFT, createFlightState, heightAt, stepFlight, type AircraftId, type FlightState } from '@mach/shared';
+import { AIRCRAFT, createFlightState, heightAt, hitsWorld, stepFlight, type AircraftId, type FlightState } from '@mach/shared';
 import { createAircraftObject } from '../aircraft/createAircraft';
 import { controls } from '../core/Input';
 import type { AircraftEntity, GameContext, System } from '../core/types';
@@ -12,7 +12,7 @@ const b = new THREE.Vector3();
 const qa = new THREE.Quaternion();
 const qb = new THREE.Quaternion();
 
-const crashed = (f: FlightState) => f.pos[1] < heightAt(f.pos[0], f.pos[2]) + 3;
+const crashed = (f: FlightState) => hitsWorld(f.pos[0], f.pos[1], f.pos[2]);
 
 /** Spawns the local aircraft and advances it with the shared flight model (client prediction). */
 export class LocalFlight implements System {
