@@ -15,6 +15,7 @@ export interface LagSettings {
 export class LagSim {
   settings: LagSettings = { latency: 0, jitter: 0, loss: 0 };
   private due = { up: 0, down: 0 };
+  private armed = { up: false, down: false };
   private queues: Record<'up' | 'down', { at: number; deliver: () => void }[]> = { up: [], down: [] };
   /** Injectable for tests. */
   constructor(
@@ -38,8 +39,17 @@ export class LagSim {
     const at = Math.max(this.due[dir], now + delay);
     this.due[dir] = at;
     queue.push({ at, deliver });
-    // Timers do not promise to fire in due-time order, so each one drains the queue from the front.
-    this.later(() => this.pump(dir), at - now);
+    this.arm(dir, at - now);
+  }
+
+  /** One timer per direction at most; it re-arms itself for the next message when it fires. */
+  private arm(dir: 'up' | 'down', ms: number): void {
+    if (this.armed[dir]) return;
+    this.armed[dir] = true;
+    this.later(() => {
+      this.armed[dir] = false;
+      this.pump(dir);
+    }, ms);
   }
 
   /** Delivers everything that is due. Called every frame too, because a busy page starves timers. */
@@ -52,6 +62,6 @@ export class LagSim {
     const queue = this.queues[dir];
     const now = this.now() + 0.5;
     while (queue.length && queue[0].at <= now) queue.shift()!.deliver();
-    if (queue.length && rearm) this.later(() => this.pump(dir), Math.max(0, queue[0].at - now));
+    if (queue.length && rearm) this.arm(dir, Math.max(0, queue[0].at - now));
   }
 }

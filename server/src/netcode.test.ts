@@ -214,6 +214,7 @@ describe('lag simulator', () => {
       // Fire due timers newest-first: the worst order a browser could pick.
       for (const t of timers.filter((t) => t.at <= now).reverse()) { timers.splice(timers.indexOf(t), 1); t.fn(); }
       if (i < 400) { sentAt[i] = now; sim.schedule('up', () => { got.push(i); expect(now - sentAt[i]).toBeGreaterThanOrEqual(49); }); }
+      expect(timers.length).toBeLessThanOrEqual(1); // one pending timer, however long the queue
     }
     expect(got).toEqual([...Array(400).keys()]);
   });
