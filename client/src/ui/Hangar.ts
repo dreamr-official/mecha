@@ -486,7 +486,7 @@ export class Hangar {
     rim.position.set(-30, 30, 60);
     rim.target.position.set(0, 0, 0);
     g.add(rim, rim.target);
-    this.engineLight = new THREE.PointLight(0xff9a52, 0, 70, 2);
+    this.engineLight = new THREE.PointLight(0x7fb8ff, 0, 70, 2);
     g.add(this.engineLight);
   }
 
@@ -621,7 +621,7 @@ export class Hangar {
       c.b += (target * 0.1 - c.b) * (1 - Math.exp(-6 * dt));
       const lit = s === slot ? burn : 0;
       const flicker = 0.9 + 0.1 * Math.sin(this.clock * 61) * Math.sin(this.clock * 37);
-      (s.glow.material as THREE.MeshBasicMaterial).color.setRGB(2.6 * lit * flicker, 1.25 * lit * flicker, 0.55 * lit * flicker);
+      (s.glow.material as THREE.MeshBasicMaterial).color.setRGB(0.7 * lit * flicker, 1.15 * lit * flicker, 2.1 * lit * flicker); // cool exhaust (#7FB8FF), the player's own light
       const len = 1 + lit * (9 + 12 * smooth(0, 0.5, this.launchT - CATAPULT_AT));
       s.glow.scale.set(1, len, 1);
       s.glow.position.z = s.tail + len / 2 - 0.3;
