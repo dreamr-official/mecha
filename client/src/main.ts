@@ -3,7 +3,7 @@ import { Game } from './core/Game';
 import { InputSystem } from './core/Input';
 import { ChaseCamera, LocalFlight } from './flight/LocalFlight';
 import { NetClient } from './net/NetClient';
-import { Hud } from './ui/Hud';
+import { Interface } from './ui/Interface';
 import { DustWorld } from './world/DustWorld';
 
 const params = new URLSearchParams(location.search);
@@ -20,7 +20,7 @@ game.add(
   new LocalFlight(aircraft, name),
   new NetClient({ name, aircraft, code }),
   new ChaseCamera(),
-  new Hud(),
+  new Interface(),
 );
 void game.start();
 

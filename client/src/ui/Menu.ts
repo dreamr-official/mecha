@@ -1,0 +1,494 @@
+import { AIRCRAFT } from '@mach/shared';
+import type { UiCue } from '../core/types';
+import { bindings } from './controls';
+import { ARROW, CHEVRON_L, CHEVRON_R, flag, h, svg, wordmark } from './dom';
+import { group, speedIn } from './format';
+import { ROSTER } from './Hangar';
+import {
+  OPEN_ROOM, generateRoomCode, normalizeCallsign, normalizeRoomCode, recallPilot,
+  type FlightPlan, type SessionAdapter,
+} from './session';
+import { getSettings, onSettings, updateSettings, type QualityLevel, type Settings, type SpeedUnit } from './settings';
+
+export type MenuScreen = 'title' | 'hangar' | 'launch' | 'flight' | 'pause';
+
+export interface MenuHost {
+  session: SessionAdapter;
+  cue(cue: UiCue): void;
+  /** The menu moved between title and hangar, or picked another aircraft. */
+  stage(screen: 'title' | 'hangar', aircraftIndex: number): void;
+  launch(plan: FlightPlan): void;
+  resume(): void;
+  leave(): void;
+}
+
+const QUALITY: [QualityLevel, string][] = [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']];
+const UNITS: [SpeedUnit, string][] = [['kmh', 'km/h'], ['kts', 'Knots'], ['mach', 'Mach']];
+const QUALITY_NOTES: Record<QualityLevel, string> = {
+  low: 'For integrated graphics and older laptops.',
+  medium: 'For laptops with a dedicated GPU.',
+  high: 'The intended look on a desktop GPU.',
+  ultra: 'Everything on. For high-end desktop GPUs.',
+};
+
+const pct = (v: number) => `${Math.round(v * 100)}`;
+
+/** All DOM outside the flight symbology: title, hangar, launch readout, settings and pause. */
+export class Menu {
+  screen: MenuScreen = 'title';
+  private root: HTMLElement;
+  private screens = {} as Record<'title' | 'hangar' | 'pause', HTMLElement>;
+  private scrim = h('div.scrim');
+  private sheet!: HTMLElement;
+  private launchEl!: HTMLElement;
+  private launchSteps: HTMLElement[] = [];
+  private launchTrack!: HTMLElement;
+  private sheetOpen = false;
+  private index = 0;
+  private plan: FlightPlan;
+  private privateCode: string;
+  private isPrivate: boolean;
+  private refreshers: (() => void)[] = [];
+  private craft!: { index: HTMLElement; name: HTMLElement; role: HTMLElement; swap: HTMLElement; rows: { value: HTMLElement; unit: HTMLElement; bar: HTMLElement }[]; picks: HTMLButtonElement[] };
+  private nameInput!: HTMLInputElement;
+  private codeInput!: HTMLInputElement;
+  private copyBtn!: HTMLButtonElement;
+  private launchBtn!: HTMLButtonElement;
+  private swapTimer = 0;
+
+  constructor(parent: HTMLElement, private host: MenuHost) {
+    this.root = parent;
+    const active = host.session.active();
+    const recalled = recallPilot();
+    const invited = host.session.invited();
+    // An invite link decides the room; the pilot's own last callsign and aircraft still apply.
+    this.plan = {
+      name: normalizeCallsign(active.name === 'PILOT' ? recalled.name ?? '' : active.name),
+      aircraft: active.aircraft === 'phantom' && recalled.aircraft ? recalled.aircraft : active.aircraft,
+      room: active.room,
+    };
+    this.isPrivate = invited || active.room !== OPEN_ROOM;
+    this.privateCode = this.isPrivate ? normalizeRoomCode(active.room) || generateRoomCode() : generateRoomCode();
+    this.index = Math.max(0, ROSTER.indexOf(this.plan.aircraft));
+
+    parent.append(this.scrim, this.buildTitle(invited), this.buildHangar(invited), this.buildLaunch(), this.buildPause(), this.buildSheet());
+    onSettings(() => this.refreshers.forEach((fn) => fn()));
+    this.refreshers.push(() => this.renderCraft(0));
+    this.renderCraft(0);
+    this.renderFlight();
+  }
+
+  get aircraftIndex() { return this.index; }
+  get settingsOpen() { return this.sheetOpen; }
+
+  // ---------------------------------------------------------------- screens
+
+  show(screen: MenuScreen) {
+    this.screen = screen;
+    for (const [name, el] of Object.entries(this.screens)) {
+      const on = name === screen;
+      if (on) {
+        flag(el, 'on', true);
+        // Next frame, so the entrance transitions run from their start state.
+        requestAnimationFrame(() => requestAnimationFrame(() => flag(el, 'live', this.screen === name)));
+      } else if (el.hasAttribute('data-on')) {
+        flag(el, 'live', false);
+        window.setTimeout(() => { if (this.screen !== name) flag(el, 'on', false); }, 420);
+      }
+    }
+    flag(this.scrim, 'on', screen === 'title' || screen === 'hangar');
+    flag(this.launchEl, 'on', screen === 'launch');
+    if (screen !== 'pause' && screen !== 'title' && screen !== 'hangar') this.closeSettings();
+  }
+
+  private button(cls: string, label: string | Node, onclick: () => void, attrs: Record<string, string> = {}) {
+    return h(`button.${cls}` as 'button', {
+      type: 'button', ...attrs,
+      onclick: () => onclick(),
+      onpointerenter: () => this.host.cue('hover'),
+    }, label);
+  }
+
+  private topbar(withMark: boolean) {
+    const mark = wordmark(15);
+    mark.classList.add('mark');
+    return h('div.topbar.rise', withMark ? mark : h('span'), this.button('textbtn', 'Settings', () => this.openSettings()));
+  }
+
+  private buildTitle(invited: boolean) {
+    const enter = this.button('primary', '', () => this.toHangar());
+    enter.append(h('span', invited ? 'Join flight' : 'Enter hangar'), svg(ARROW));
+    const lede = h('p.lede.rise', { style: '--i:6' });
+    if (invited) lede.append('You have been invited to flight ', h('b.num', this.plan.room), '. Pick an aircraft and launch to join.');
+    else lede.append('Aerial combat over the canyons of ', h('b', 'DUST'), '. Fly alone, or share a link and bring two friends into the same sky.');
+    const el = h('section.screen.title',
+      this.topbar(false),
+      h('div.block', wordmark(9), lede, h('div.actions.rise', { style: '--i:8' }, enter, h('span.label', 'Press Enter'))),
+      h('div.foot.label.rise', { style: '--i:10' }, 'Sound on. Headphones recommended.'),
+    );
+    this.screens.title = el;
+    return el;
+  }
+
+  private buildHangar(invited: boolean) {
+    // Aircraft.
+    const index = h('span.num');
+    const name = h('span');
+    const role = h('div.role');
+    const swap = h('div.swap', h('h2', name), role);
+    const rowDefs = ['Top speed', 'Roll rate', 'Acceleration', 'Hull'];
+    const rows = rowDefs.map((label) => {
+      const value = h('span');
+      const unit = h('span.unit');
+      const bar = h('i.bar');
+      return { value, unit, bar, li: h('li', h('span.label', label), h('span.num', value, unit), bar) };
+    });
+    const picks = ROSTER.map((id, i) => this.button('pick', AIRCRAFT[id].name, () => this.pick(i), { 'aria-pressed': 'false' }));
+    const prev = this.button('step', svg(CHEVRON_L), () => this.pick(this.index - 1), { 'aria-label': 'Previous aircraft' });
+    const next = this.button('step', svg(CHEVRON_R), () => this.pick(this.index + 1), { 'aria-label': 'Next aircraft' });
+    this.craft = { index, name, role, swap, rows, picks };
+    const craft = h('div.craft',
+      h('div.index.rise', { style: '--i:1' }, h('span.label', 'Aircraft'), index),
+      h('div.rise', { style: '--i:2' }, swap),
+      h('ul.specs.rise', { style: '--i:3' }, ...rows.map((r) => r.li)),
+      h('div.roster.rise', { style: '--i:4' }, ...picks, prev, next),
+    );
+
+    // Flight.
+    this.nameInput = h('input', {
+      type: 'text', maxlength: 14, placeholder: 'Your callsign', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Callsign', value: this.plan.name,
+      oninput: () => { this.plan.name = normalizeCallsign(this.nameInput.value); this.renderFlight(); },
+      onblur: () => { this.nameInput.value = this.plan.name; },
+    });
+    const seg = h('div.seg',
+      this.button('', 'Open sky', () => this.setPrivate(false), { 'aria-pressed': 'false' }),
+      this.button('', 'Private', () => this.setPrivate(true), { 'aria-pressed': 'false' }),
+    );
+    const hint = h('p.hint');
+    this.codeInput = h('input', {
+      type: 'text', maxlength: 8, spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Flight code', value: this.privateCode,
+      oninput: () => { this.privateCode = normalizeRoomCode(this.codeInput.value); this.codeInput.value = this.privateCode; this.renderFlight(); },
+      onfocus: () => this.codeInput.select(),
+    });
+    this.copyBtn = this.button('textbtn', 'Copy invite link', () => void this.copyInvite(this.copyBtn));
+    const priv = h('div.private', h('span.label', 'Flight code'), h('div.code-row', this.codeInput, this.copyBtn));
+    this.launchBtn = this.button('primary', '', () => this.commit());
+    this.launchBtn.append(h('span', 'Launch'), h('span.key', 'Enter'));
+    const flight = h('div.flight',
+      h('label.field.rise', { style: '--i:3' }, h('span.label', 'Callsign'), this.nameInput),
+      h('div.field.rise', { style: '--i:4' }, h('span.label', invited ? 'Flight' : 'Sky'), seg, hint, priv),
+      h('div.rise', { style: '--i:5' }, this.launchBtn),
+    );
+    this.refreshers.push(() => {
+      const [open, closed] = Array.from(seg.children);
+      open.setAttribute('aria-pressed', String(!this.isPrivate));
+      closed.setAttribute('aria-pressed', String(this.isPrivate));
+      flag(priv, 'on', this.isPrivate);
+      hint.textContent = this.isPrivate
+        ? 'Up to three pilots. Send the link, or have friends type this code. Editing it joins another flight.'
+        : 'Launch into the public sky with whoever is flying. No account, no lobby.';
+    });
+
+    const el = h('section.screen.hangar', this.topbar(true), craft, flight);
+    this.screens.hangar = el;
+    return el;
+  }
+
+  private buildLaunch() {
+    this.launchSteps = ['Power', 'Engines', 'Catapult'].map((s) => h('span.label', s));
+    this.launchTrack = h('div.track', h('i'));
+    const who = h('span.who');
+    this.refreshers.push(() => { who.textContent = `${AIRCRAFT[this.plan.aircraft].name}  /  ${this.plan.name || 'PILOT'}`; });
+    this.launchEl = h('div.launch', h('div.row', who, h('div.steps', ...this.launchSteps)), this.launchTrack);
+    return this.launchEl;
+  }
+
+  /** Drives the launch readout: `step` 0 power, 1 engines, 2 catapult; `progress` 0..1. */
+  setLaunch(step: number, progress: number) {
+    this.launchSteps.forEach((el, i) => { flag(el, 'on', i < step); flag(el, 'now', i === step); });
+    this.launchTrack.style.setProperty('--p', progress.toFixed(3));
+  }
+
+  private buildPause() {
+    const item = (label: string, key: string, fn: () => void) => {
+      const b = this.button('', '', fn);
+      b.append(h('span', label), h('span.num', key));
+      return b;
+    };
+    const copy = item('Copy invite link', '', () => void this.copyInvite(copy.firstElementChild as HTMLElement, 'Copy invite link'));
+    const el = h('section.screen.pause',
+      h('div.col',
+        h('h2.rise', 'Holding'),
+        h('div.list.rise', { style: '--i:1' },
+          item('Resume', 'Esc', () => this.host.resume()),
+          item('Settings', '', () => this.openSettings()),
+          copy,
+          item('Return to hangar', '', () => this.host.leave()),
+        ),
+        h('p.hint.rise', { style: '--i:2' }, 'The sky does not stop while you are here. Your aircraft holds its last heading.'),
+      ),
+    );
+    this.screens.pause = el;
+    return el;
+  }
+
+  // ---------------------------------------------------------------- hangar behaviour
+
+  private toHangar() {
+    this.host.cue('select');
+    this.show('hangar');
+    this.host.stage('hangar', this.index);
+  }
+
+  private toTitle() {
+    this.host.cue('back');
+    this.show('title');
+    this.host.stage('title', this.index);
+  }
+
+  private pick(i: number) {
+    const n = ROSTER.length;
+    const next = ((i % n) + n) % n;
+    if (next === this.index) return;
+    const dir = i > this.index ? 1 : -1;
+    this.index = next;
+    this.plan.aircraft = ROSTER[next];
+    this.host.cue('aircraft');
+    this.host.stage('hangar', next);
+    this.renderFlight();
+    this.renderCraft(dir);
+  }
+
+  private renderCraft(dir: number) {
+    const c = this.craft;
+    const spec = AIRCRAFT[ROSTER[this.index]];
+    const apply = () => {
+      const max = (f: (id: (typeof ROSTER)[number]) => number) => Math.max(...ROSTER.map(f));
+      const speed = speedIn(spec.boostSpeed, getSettings().hud.speedUnit);
+      const values: [string, string, number][] = [
+        [speed.value, speed.unit.toLowerCase(), spec.boostSpeed / max((id) => AIRCRAFT[id].boostSpeed)],
+        [group((spec.rollRate * 180) / Math.PI), '°/s', spec.rollRate / max((id) => AIRCRAFT[id].rollRate)],
+        [group(spec.boostAccel), 'm/s²', spec.boostAccel / max((id) => AIRCRAFT[id].boostAccel)],
+        [group(spec.hp), '', spec.hp / max((id) => AIRCRAFT[id].hp)],
+      ];
+      c.index.textContent = `${String(this.index + 1).padStart(2, '0')} / ${String(ROSTER.length).padStart(2, '0')}`;
+      c.name.textContent = spec.name;
+      c.role.textContent = spec.role;
+      c.rows.forEach((row, i) => {
+        row.value.textContent = values[i][0];
+        row.unit.textContent = values[i][1];
+        row.bar.style.setProperty('--v', values[i][2].toFixed(3));
+      });
+      c.picks.forEach((b, i) => b.setAttribute('aria-pressed', String(i === this.index)));
+    };
+    window.clearTimeout(this.swapTimer);
+    if (!dir) {
+      c.swap.removeAttribute('data-out');
+      return apply();
+    }
+    // Old name slides out towards where the camera came from; the new one settles in.
+    c.swap.setAttribute('data-out', dir > 0 ? 'l' : 'r');
+    this.swapTimer = window.setTimeout(() => {
+      apply();
+      c.swap.setAttribute('data-out', dir > 0 ? 'r' : 'l');
+      void c.swap.offsetWidth;
+      c.swap.removeAttribute('data-out');
+    }, 130);
+  }
+
+  private setPrivate(on: boolean) {
+    if (this.isPrivate === on) return;
+    this.isPrivate = on;
+    this.host.cue('toggle');
+    this.renderFlight();
+  }
+
+  private renderFlight() {
+    this.plan.room = this.isPrivate ? this.privateCode : OPEN_ROOM;
+    const codeOk = !this.isPrivate || this.privateCode.length >= 3;
+    this.launchBtn.disabled = !codeOk;
+    this.copyBtn.style.visibility = codeOk ? 'visible' : 'hidden';
+    this.refreshers.forEach((fn) => fn());
+  }
+
+  private async copyInvite(labelEl: HTMLElement, restore = 'Copy invite link') {
+    const room = this.screen === 'pause' ? this.host.session.active().room : this.plan.room;
+    const url = this.host.session.inviteUrl(room);
+    let ok = false;
+    try {
+      await navigator.clipboard.writeText(url);
+      ok = true;
+    } catch {
+      // Clipboard API needs focus and a secure context; fall back to a selection copy.
+      const t = h('input', { value: url, style: 'position:fixed;opacity:0' });
+      document.body.append(t);
+      t.select();
+      try { ok = document.execCommand('copy'); } catch { ok = false; }
+      t.remove();
+    }
+    this.host.cue(ok ? 'select' : 'deny');
+    labelEl.textContent = ok ? 'Link copied' : url;
+    window.setTimeout(() => { labelEl.textContent = restore; }, ok ? 1800 : 6000);
+  }
+
+  private commit() {
+    if (this.launchBtn.disabled) return this.host.cue('deny');
+    this.plan.name = normalizeCallsign(this.nameInput.value) || 'PILOT';
+    this.nameInput.blur();
+    this.codeInput.blur();
+    this.refreshers.forEach((fn) => fn());
+    this.host.launch({ ...this.plan });
+  }
+
+  /** Keyboard for every screen. Returns true when the key was used. */
+  key(e: KeyboardEvent): boolean {
+    const typing = e.target instanceof HTMLInputElement;
+    if (e.code === 'Escape') {
+      if (typing) return (e.target as HTMLInputElement).blur(), true;
+      if (this.sheetOpen) return this.closeSettings(), true;
+      if (this.screen === 'hangar') return this.toTitle(), true;
+      if (this.screen === 'pause') return this.host.resume(), true;
+      return false;
+    }
+    if (this.sheetOpen) return false;
+    if (this.screen === 'title' && (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space')) return this.toHangar(), true;
+    if (this.screen === 'hangar') {
+      if (e.code === 'Enter' || e.code === 'NumpadEnter') return this.commit(), true;
+      if (typing) return false;
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA') return this.pick(this.index - 1), true;
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') return this.pick(this.index + 1), true;
+    }
+    return false;
+  }
+
+  // ---------------------------------------------------------------- settings
+
+  openSettings() {
+    if (this.sheetOpen) return;
+    this.sheetOpen = true;
+    this.host.cue('open');
+    flag(this.sheet, 'on', true);
+  }
+
+  closeSettings() {
+    if (!this.sheetOpen) return;
+    this.sheetOpen = false;
+    this.host.cue('close');
+    flag(this.sheet, 'on', false);
+  }
+
+  private buildSheet() {
+    const panes: Record<string, HTMLElement> = {
+      Graphics: h('div.pane',
+        this.segOpt('Quality', QUALITY, (s) => s.graphics.quality, (s, v) => { s.graphics.quality = v; }, (s) => QUALITY_NOTES[s.graphics.quality]),
+        this.sliderOpt('Render resolution', (s) => s.graphics.renderScale, (s, v) => { s.graphics.renderScale = v; }, 0.5, 1, 0.05, (v) => `${pct(v)} %`,
+          'Lower this first if the frame rate drops. The interface stays sharp at any value.'),
+      ),
+      Audio: h('div.pane',
+        this.sliderOpt('Master', (s) => s.audio.master, (s, v) => { s.audio.master = v; }),
+        this.sliderOpt('Engine and airframe', (s) => s.audio.engine, (s, v) => { s.audio.engine = v; }),
+        this.sliderOpt('Weapons and world', (s) => s.audio.effects, (s, v) => { s.audio.effects = v; }),
+        this.sliderOpt('Music', (s) => s.audio.music, (s, v) => { s.audio.music = v; }),
+        this.sliderOpt('Interface and warnings', (s) => s.audio.interface, (s, v) => { s.audio.interface = v; }),
+        this.segOpt<boolean>('Spatial audio', [[true, 'Binaural'], [false, 'Stereo']], (s) => s.audio.spatial, (s, v) => { s.audio.spatial = v; },
+          () => 'Binaural places other aircraft and weapons around your head. Use stereo on speakers.'),
+      ),
+      Controls: (() => {
+        const list = h('ul.keys');
+        const render = () => {
+          list.replaceChildren(...bindings(getSettings().controls.invertPitch).map((b) => {
+            const keys = h('span');
+            b.keys.forEach((k, i) => { if (i) keys.append(h('span.or', 'or')); keys.append(h('kbd', k)); });
+            return h('li', h('span', b.action), keys);
+          }));
+        };
+        this.refreshers.push(render);
+        render();
+        return h('div.pane',
+          this.segOpt<boolean>('Pitch', [[false, 'Flight stick'], [true, 'Inverted']], (s) => s.controls.invertPitch, (s, v) => { s.controls.invertPitch = v; },
+            (s) => (s.controls.invertPitch ? 'W pulls the nose up, S pushes it down.' : 'S pulls the nose up, W pushes it down, as on a stick.')),
+          h('div.opt', list),
+        );
+      })(),
+      Display: h('div.pane',
+        this.segOpt('Speed', UNITS, (s) => s.hud.speedUnit, (s, v) => { s.hud.speedUnit = v; }),
+        this.sliderOpt('Symbology brightness', (s) => s.hud.brightness, (s, v) => { s.hud.brightness = v; }, 0.5, 1, 0.05),
+        this.segOpt<boolean>('Radar', [[true, 'On'], [false, 'Off']], (s) => s.hud.radar, (s, v) => { s.hud.radar = v; }),
+        this.segOpt<boolean>('Pilot names', [[true, 'On'], [false, 'Off']], (s) => s.hud.names, (s, v) => { s.hud.names = v; }),
+      ),
+      About: h('div.pane', h('div.credits.opt',
+        h('p', 'MACH is free and open source. Everything in it is original or under a free licence.'),
+        h('p', 'Type: Archivo by Omnibus-Type and B612 Mono, the cockpit typeface commissioned by Airbus. Both SIL Open Font License 1.1.'),
+        h('p', 'Sound is synthesised in your browser. Full asset credits and licences are listed in assets/manifest.json.'),
+      )),
+    };
+    const tabs = Object.keys(panes).map((name, i) => {
+      const b = this.button('', name, () => select(i), { role: 'tab', 'aria-selected': 'false' });
+      return b;
+    });
+    const select = (i: number) => {
+      tabs.forEach((t, k) => t.setAttribute('aria-selected', String(k === i)));
+      Object.values(panes).forEach((p, k) => flag(p, 'on', k === i));
+      this.host.cue('toggle');
+    };
+    tabs[0].setAttribute('aria-selected', 'true');
+    flag(panes.Graphics, 'on', true);
+    this.sheet = h('aside.sheet', { 'aria-label': 'Settings' },
+      h('header', h('h3', 'Settings'), this.button('textbtn', 'Close', () => this.closeSettings())),
+      h('div.tabs', { role: 'tablist' }, ...tabs),
+      ...Object.values(panes),
+    );
+    return this.sheet;
+  }
+
+  private sliderOpt(name: string, get: (s: Settings) => number, set: (s: Settings, v: number) => void, min = 0, max = 1, step = 0.05, fmt: (v: number) => string = pct, note?: string) {
+    const val = h('span.val');
+    const slider = h('div.slider', { role: 'slider', tabindex: 0, 'aria-label': name, 'aria-valuemin': min, 'aria-valuemax': max }, h('i'), h('b'));
+    const render = () => {
+      const v = get(getSettings());
+      slider.style.setProperty('--v', ((v - min) / (max - min)).toFixed(4));
+      slider.setAttribute('aria-valuenow', v.toFixed(2));
+      val.textContent = fmt(v);
+    };
+    const commit = (v: number) => {
+      const snapped = Math.min(max, Math.max(min, Math.round(v / step) * step));
+      if (Math.abs(snapped - get(getSettings())) < 1e-6) return;
+      updateSettings((s) => set(s, snapped));
+      this.host.cue('adjust');
+    };
+    const fromPointer = (e: PointerEvent) => {
+      const r = slider.getBoundingClientRect();
+      commit(min + ((e.clientX - r.left) / r.width) * (max - min));
+    };
+    slider.addEventListener('pointerdown', (e) => { slider.setPointerCapture(e.pointerId); fromPointer(e); });
+    slider.addEventListener('pointermove', (e) => { if (slider.hasPointerCapture(e.pointerId)) fromPointer(e); });
+    slider.addEventListener('keydown', (e) => {
+      const d = e.code === 'ArrowRight' || e.code === 'ArrowUp' ? 1 : e.code === 'ArrowLeft' || e.code === 'ArrowDown' ? -1 : 0;
+      if (d) commit(get(getSettings()) + d * step);
+    });
+    this.refreshers.push(render);
+    render();
+    return h('div.opt', h('div.head', h('span.name', name), val), slider, note ? h('p.note', note) : null);
+  }
+
+  private segOpt<T>(name: string, options: [T, string][], get: (s: Settings) => T, set: (s: Settings, v: T) => void, note?: (s: Settings) => string) {
+    const buttons = options.map(([value, label]) => this.button('', label, () => {
+      if (get(getSettings()) === value) return;
+      updateSettings((s) => set(s, value));
+      this.host.cue('toggle');
+    }, { 'aria-pressed': 'false' }));
+    const noteEl = note ? h('p.note') : null;
+    const render = () => {
+      const s = getSettings();
+      buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(options[i][0] === get(s))));
+      if (noteEl && note) noteEl.textContent = note(s);
+    };
+    this.refreshers.push(render);
+    render();
+    return h('div.opt', h('div.head', h('span.name', name)), h('div.seg', ...buttons), noteEl);
+  }
+
+  dispose() {
+    this.root.replaceChildren();
+  }
+}

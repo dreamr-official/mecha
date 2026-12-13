@@ -1,5 +1,6 @@
 import type * as THREE from 'three';
 import type { AircraftId, EntitySnapshot, FlightState, GameEvent, PilotInput } from '@mach/shared';
+import type { Settings } from '../ui/settings';
 
 /** An aircraft known to the client: the local player, a remote pilot or an AI. */
 export interface AircraftEntity {
@@ -51,7 +52,18 @@ export interface ClientEvents {
   entityAdded: AircraftEntity;
   entityRemoved: AircraftEntity;
   resize: { width: number; height: number };
+  /** Front-end state: menus (hangar), the launch sequence, then flight. Emitted by the interface. */
+  phase: { phase: GamePhase; previous: GamePhase };
+  /** Player settings, emitted once after init and on every change. */
+  settings: Settings;
+  /** Interface moments that other systems (audio) may want to score. */
+  ui: { cue: UiCue; value?: number };
 }
+
+export type GamePhase = 'menu' | 'launch' | 'flight';
+export type UiCue =
+  | 'hover' | 'select' | 'back' | 'toggle' | 'adjust' | 'deny' | 'open' | 'close'
+  | 'aircraft' | 'power' | 'ignite' | 'catapult' | 'airborne';
 
 export class EventBus {
   private handlers = new Map<string, Set<(p: never) => void>>();
