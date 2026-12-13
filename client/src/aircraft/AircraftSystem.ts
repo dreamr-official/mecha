@@ -3,6 +3,7 @@ import { AIRCRAFT } from '@mach/shared';
 import { fx, Particles, qualityFromUrl } from '../combat/Particles';
 import type { GameContext, System } from '../core/types';
 import { preloadAircraft, viewOf } from './createAircraft';
+import { DistantMarkers } from './DistantMarkers';
 import { ensureEnvironment } from './materials';
 
 const sun = new THREE.Vector3();
@@ -10,12 +11,16 @@ const sun = new THREE.Vector3();
 /** Animates every aircraft from its flight state and owns the shared particle buffer. */
 export class AircraftSystem implements System {
   private off: (() => void)[] = [];
+  private markers = new DistantMarkers();
 
   init(ctx: GameContext) {
     fx.quality = qualityFromUrl();
     fx.particles = new Particles(fx.quality === 'low' ? 8000 : fx.quality === 'medium' ? 16000 : 28000);
     ctx.scene.add(fx.particles.mesh);
+    ctx.scene.add(this.markers.points);
     void preloadAircraft();
+    // In a room every other aircraft is an opponent: warm paint, lights and marker.
+    this.off.push(ctx.events.on('entityAdded', (e) => { if (e.snapshot) viewOf(e.object)?.setHostile(true); }));
     this.off.push(ctx.events.on('entityRemoved', (e) => viewOf(e.object)?.dispose()));
     this.off.push(ctx.events.on('game', (e) => {
       if (e.type === 'spawn') {
@@ -33,6 +38,7 @@ export class AircraftSystem implements System {
       view.damage = 1 - Math.max(0, e.hp) / AIRCRAFT[e.aircraft].hp;
       view.update(e.flight, ctx.time, dt);
     }
+    this.markers.update(ctx);
     // Light smoke from whatever the world uses as its sun.
     ctx.scene.traverseVisible((o) => {
       const light = o as THREE.DirectionalLight;
@@ -48,5 +54,6 @@ export class AircraftSystem implements System {
 
   dispose() {
     this.off.forEach((f) => f());
+    this.markers.dispose();
   }
 }
