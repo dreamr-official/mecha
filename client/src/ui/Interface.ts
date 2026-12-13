@@ -1,4 +1,4 @@
-import { AIRCRAFT, createFlightState, deriveTelemetry, heightAt } from '@mach/shared';
+import { AIRCRAFT, createFlightState, deriveTelemetry, heightAt, neutralInput } from '@mach/shared';
 import { controls } from '../core/Input';
 import type { GameContext, GamePhase, System, UiCue } from '../core/types';
 import { h } from './dom';
@@ -189,7 +189,6 @@ export class Interface implements System {
 
   private installKeys() {
     const gate = (e: KeyboardEvent) => {
-      if (!e.isTrusted) return; // our own re-dispatched events pass straight through
       const flying = this.phase === 'flight' && !this.paused;
       if (e.type === 'keydown') {
         if (flying && e.code === 'Escape') {
@@ -199,10 +198,12 @@ export class Interface implements System {
         }
         if (!flying) {
           // Menus own the keyboard; nothing reaches the aircraft.
-          const typing = e.target instanceof HTMLInputElement;
-          if (this.menu.key(e) || !typing) {
-            if (!typing || e.code === 'Enter' || e.code === 'Escape') e.preventDefault();
-          }
+          // Keys the menu does not use carry on to the focused control (Tab, slider arrows, Enter on a button).
+          const t = e.target;
+          const onControl = t instanceof HTMLElement && t.matches('button:focus-visible, a:focus-visible, [role="slider"]:focus-visible');
+          if (onControl && /^(Enter|NumpadEnter|Space|Arrow)/.test(e.code)) return;
+          if (!this.menu.key(e)) return;
+          e.preventDefault();
           e.stopPropagation();
           return;
         }
@@ -210,6 +211,10 @@ export class Interface implements System {
     };
     window.addEventListener('keydown', gate, true);
     window.addEventListener('keyup', gate, true);
+    // Stop them at the document on the way back up, before the input system's window listener.
+    document.addEventListener('keydown', (e) => {
+      if (this.phase !== 'flight' || this.paused) e.stopPropagation();
+    });
     // The input system captures the pointer on any click outside a control; only let it while flying.
     window.addEventListener('mousedown', (e) => {
       if (this.phase !== 'flight' || this.paused) e.stopPropagation();
@@ -224,6 +229,8 @@ export class Interface implements System {
   // ---------------------------------------------------------------- frame
 
   update(ctx: GameContext, dt: number) {
+    // Keys are released on pause; a held gamepad stick is not, so centre the controls here (throttle stays).
+    if (this.paused) Object.assign(ctx.input, neutralInput(), { throttle: ctx.input.throttle });
     if (!this.announced) {
       // First frame: every system has subscribed by now.
       this.announced = true;
