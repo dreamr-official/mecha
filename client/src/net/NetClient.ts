@@ -176,11 +176,9 @@ export class NetClient implements System {
     // Closing the tab is a deliberate exit: free the slot at once instead of holding it for a reconnect.
     window.addEventListener('pagehide', () => void this.room?.leave(true));
     (window as unknown as { machNet: NetClient }).machNet = this;
-    try {
-      await this.connect({ ...this.options, bots: this.options.bots ?? (params.has('bots') ? num('bots') : undefined) }, 'joinOrCreate');
-    } catch (err) {
-      console.warn('[net] offline:', err);
-    }
+    // Not awaited: the game starts at once and the pilot flies solo until the server answers.
+    this.connect({ ...this.options, bots: this.options.bots ?? (params.has('bots') ? num('bots') : undefined) }, 'joinOrCreate')
+      .catch((err) => console.warn('[net] offline:', err));
   }
 
   private setState(state: ConnectionState) {
