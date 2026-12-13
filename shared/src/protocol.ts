@@ -92,6 +92,19 @@ export interface BotsMsg {
   count: number;
 }
 
+/** A guided missile in flight. Missiles are server-owned state (bullets are events, see `fire`). */
+export interface MissileSnapshot {
+  /** Unique per room for the lifetime of the missile. */
+  mid: number;
+  owner: string;
+  /** Aircraft being chased, if any. */
+  target?: string;
+  pos: Vec3;
+  vel: Vec3;
+}
+
+export type WeaponKind = 'cannon' | 'missile' | 'collision' | 'ground';
+
 /**
  * Gameplay events, broadcast reliably and in order. Combat adds its own members here
  * (projectile spawns carry origin, velocity, seed and tick so every peer simulates the
@@ -99,12 +112,26 @@ export interface BotsMsg {
  */
 export type GameEvent =
   | { type: 'spawn'; id: string; pos?: Vec3; tick?: number }
-  | { type: 'destroyed'; id: string; by?: string; pos: Vec3; tick?: number }
+  | { type: 'destroyed'; id: string; by?: string; pos: Vec3; tick?: number; vel?: Vec3; weapon?: WeaponKind }
   | { type: 'left'; id: string }
   | { type: 'joined'; id: string; name: string }
   | { type: 'dropped'; id: string }
   | { type: 'reconnected'; id: string }
-  | { type: 'damage'; id: string; by?: string; amount: number; hp: number; tick?: number };
+  | { type: 'damage'; id: string; by?: string; amount: number; hp: number; tick?: number }
+  /** One cannon round left `id`'s gun. Peers simulate it with `stepBullet`; only the authority decides hits. */
+  | { type: 'fire'; id: string; shot: number; tick: number; origin: Vec3; vel: Vec3; seed: number }
+  /** `id` launched missile `mid`, guided at `target` when present. */
+  | { type: 'missile'; id: string; mid: number; target?: string; pos: Vec3; vel: Vec3 }
+  /** Missile `mid` (launched by `id`) ended. `hit` is set when it detonated on an aircraft. */
+  | { type: 'missileEnd'; id: string; mid: number; pos: Vec3; reason: 'hit' | 'ground' | 'expired'; hit?: string }
+  /** Missile `mid` was fooled by a flare dropped by `id`. */
+  | { type: 'decoyed'; id: string; mid: number }
+  /** `id` released a flare. */
+  | { type: 'flare'; id: string; fid: number; pos: Vec3; vel: Vec3; seed: number }
+  /** `id` took damage. `shot` names the cannon round that hit, so peers can remove its tracer. */
+  | { type: 'hit'; id: string; by?: string; weapon: WeaponKind; damage: number; hp: number; pos: Vec3; shot?: number }
+  /** `by` started tracking, locked, or lost `id` with its missile seeker. */
+  | { type: 'lock'; id: string; by: string; state: 'tracking' | 'locked' | 'lost' };
 
 // ---------------------------------------------------------------------------------------
 // Binary codecs. All little-endian.
