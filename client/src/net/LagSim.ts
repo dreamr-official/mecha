@@ -42,10 +42,16 @@ export class LagSim {
     this.later(() => this.pump(dir), at - now);
   }
 
-  private pump(dir: 'up' | 'down'): void {
+  /** Delivers everything that is due. Called every frame too, because a busy page starves timers. */
+  flush(): void {
+    this.pump('up', false);
+    this.pump('down', false);
+  }
+
+  private pump(dir: 'up' | 'down', rearm = true): void {
     const queue = this.queues[dir];
     const now = this.now() + 0.5;
     while (queue.length && queue[0].at <= now) queue.shift()!.deliver();
-    if (queue.length) this.later(() => this.pump(dir), Math.max(0, queue[0].at - now));
+    if (queue.length && rearm) this.later(() => this.pump(dir), Math.max(0, queue[0].at - now));
   }
 }

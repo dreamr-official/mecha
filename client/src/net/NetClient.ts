@@ -13,7 +13,22 @@ import { NetDebugOverlay } from './NetDebugOverlay';
 import { Reconciler, cloneFlight } from './Reconciler';
 import { InterpolationDelay, RemoteBuffer } from './RemoteBuffer';
 
-export type ConnectionState = 'offline' | 'connecting' | 'connected' | 'reconnecting';
+/** 'waking': the free host put the server to sleep and it is starting up (about a minute). */
+export type ConnectionState = 'offline' | 'connecting' | 'waking' | 'connected' | 'reconnecting';
+
+/** How long to wait for a sleeping server before giving up (ms). */
+const WAKE_TIMEOUT = 120_000;
+
+/** Resolves true once the server answers its health check. */
+async function reachable(timeoutMs: number): Promise<boolean> {
+  try {
+    // no-cors: only whether it answers matters, and the client may be served from another origin.
+    await fetch(`${serverUrl()}/healthz`, { mode: 'no-cors', cache: 'no-store', signal: AbortSignal.timeout(timeoutMs) });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export interface NetStats {
   /** Local-aircraft corrections applied since connecting, and the size of the last one in metres. */
@@ -80,6 +95,11 @@ export class NetClient implements System {
     return url.toString();
   }
 
+  /** Starts waking a sleeping server without joining anything. Call when the menu opens. */
+  static prewarm(): void {
+    void reachable(WAKE_TIMEOUT);
+  }
+
   /** Subscribes to changes of state, roomCode or players. Returns an unsubscribe function. */
   onChange(fn: () => void): () => void {
     this.listeners.add(fn);
@@ -102,6 +122,7 @@ export class NetClient implements System {
   /** Leaves the room; the game carries on offline. */
   async leave(): Promise<void> {
     const room = this.room;
+    this.attempt++; // abandons a connection still being made
     this.detach();
     await room?.leave(true).catch(() => undefined);
   }
@@ -176,14 +197,33 @@ export class NetClient implements System {
     this.options = options;
     this.error = '';
     this.setState('connecting');
+    const attempt = ++this.attempt;
     let room: Room;
     try {
+      // A server that does not answer quickly is asleep, not gone: say so and wait for it.
+      if (!(await reachable(2500))) {
+        if (attempt !== this.attempt) throw new Error('superseded');
+        this.setState('waking');
+        const deadline = performance.now() + WAKE_TIMEOUT;
+        let awake = false;
+        while (!awake && performance.now() < deadline && attempt === this.attempt) {
+          awake = await reachable(10_000);
+          if (!awake) await new Promise((r) => setTimeout(r, 1500));
+        }
+        if (attempt !== this.attempt) throw new Error('superseded');
+        if (!awake) throw new Error('unreachable');
+        this.setState('connecting');
+      }
       room = await new Client(serverUrl())[how](ROOM_NAME, options);
     } catch (err) {
       const code = (err as { code?: number }).code;
       this.error = code === ERR_ROOM_FULL ? 'Room is full' : how === 'join' && code !== undefined ? 'Room not found' : 'Server unreachable';
-      this.setState('offline');
+      if (attempt === this.attempt) this.setState('offline');
       throw new Error(this.error, { cause: err });
+    }
+    if (attempt !== this.attempt) {
+      void room.leave(true);
+      throw new Error('superseded');
     }
     this.room = room;
     this.clock.reset();
@@ -354,6 +394,7 @@ export class NetClient implements System {
 
   update(ctx: GameContext, dt: number) {
     const now = performance.now();
+    this.lag.flush();
     // Round the axes to what the wire carries, so prediction and server see identical inputs.
     Object.assign(ctx.input, quantizeInput(ctx.input));
     this.clock.advance(dt * 1000);
@@ -407,4 +448,6 @@ export class NetClient implements System {
   }
 
   private pings = 0;
+  /** Counts connection attempts so a newer one cancels an older one still waiting. */
+  private attempt = 0;
 }
