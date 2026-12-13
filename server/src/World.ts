@@ -1,5 +1,5 @@
 import {
-  AIRCRAFT, MAX_BOTS, MAX_PLAYERS, TICK_RATE, encodeSnapshot, encodeSnapshotBody, heightAt, neutralInput, spawnState, stepFlight,
+  AIRCRAFT, MAX_BOTS, MAX_PLAYERS, SNAPSHOT_RATE, TICK_RATE, encodeSnapshot, encodeSnapshotBody, heightAt, neutralInput, spawnState, stepFlight,
   type AircraftId, type FlightState, type GameEvent, type InputMsg, type PilotInput, type PlayerInfo, type Quat, type SnapshotEntity, type Vec3,
 } from '@mach/shared';
 import { botInput, steerToward } from './bots';
@@ -13,6 +13,13 @@ const MAX_QUEUE = 30;
 const COAST_AFTER = 12;
 /** Ticks of pose history kept for lag compensation (1 s). */
 export const HISTORY_TICKS = 60;
+/**
+ * Ticks a pilot's view may trail the server beyond their measured round trip: the client's
+ * minimum interpolation delay (one snapshot interval + 1), the input queue, and 100 ms of slack.
+ */
+const VIEW_TOLERANCE = TICK_RATE / SNAPSHOT_RATE + 1 + TARGET_DEPTH + 6;
+/** Seconds after taking damage in which crashing still gives the attacker the kill. */
+export const CRASH_CREDIT = 8;
 
 export interface Pilot {
   id: string;
@@ -32,6 +39,12 @@ export interface Pilot {
   input: PilotInput;
   /** Server tick the pilot was seeing remote aircraft at when `input` was made. */
   viewTick: number;
+  /** Round trip to this pilot as the server measured it (ms), smoothed; `rttJitter` is its mean deviation. */
+  rtt: number;
+  rttJitter: number;
+  /** Who last damaged this aircraft, and when: a crash soon after is their kill. */
+  lastHitBy: string;
+  lastHitTick: number;
   /** Sequence number of the last input applied; echoed in snapshots for reconciliation. */
   ack: number;
   queue: InputMsg[];
@@ -79,7 +92,7 @@ export class World {
     const pilot: Pilot = {
       id, slot, name, aircraft, ai, connected: true, kills: 0, deaths: 0,
       flight: spawnState(slot, aircraft, !ai), hp: AIRCRAFT[aircraft].hp, alive: true, respawnTick: 0,
-      input: neutralInput(), viewTick: this.tick, ack: 0, queue: [], lastQueuedSeq: 0, starved: 0,
+      input: neutralInput(), viewTick: this.tick, rtt: 0, rttJitter: 0, lastHitBy: '', lastHitTick: 0, ack: 0, queue: [], lastQueuedSeq: 0, starved: 0,
     };
     this.pilots.set(id, pilot);
     this.rosterDirty = true;
@@ -124,6 +137,25 @@ export class World {
     }
   }
 
+  /** Feeds one server-measured round trip (ms) for a pilot: it bounds how far back their shots are rewound. */
+  setLatency(id: string, rtt: number): void {
+    const p = this.pilots.get(id);
+    if (!p || !(rtt >= 0)) return;
+    const first = p.rtt === 0 && p.rttJitter === 0;
+    p.rttJitter = first ? 0 : p.rttJitter + (Math.abs(rtt - p.rtt) - p.rttJitter) * 0.2;
+    p.rtt = first ? rtt : p.rtt + (rtt - p.rtt) * 0.2;
+  }
+
+  /**
+   * Oldest tick this pilot can honestly have been looking at: remote aircraft reach their screen
+   * half a round trip late plus the interpolation delay (which itself grows with the downstream
+   * latency and jitter), and the input takes the other half to come back.
+   */
+  private oldestView(p: Pilot): number {
+    const lag = Math.ceil(((p.rtt + 2 * p.rttJitter) / 1000) * TICK_RATE) + VIEW_TOLERANCE;
+    return this.tick - Math.min(HISTORY_TICKS, lag);
+  }
+
   pushInput(id: string, msg: InputMsg): void {
     const p = this.pilots.get(id);
     if (!p || p.ai || !p.connected) return;
@@ -164,7 +196,7 @@ export class World {
     for (let i = 0; i < n; i++) {
       const msg = p.queue.shift()!;
       p.ack = msg.seq;
-      p.viewTick = Math.max(this.tick - HISTORY_TICKS, Math.min(this.tick, msg.viewTick));
+      p.viewTick = Math.max(this.oldestView(p), Math.min(this.tick, msg.viewTick));
       this.advance(p, msg.input);
     }
   }
@@ -186,6 +218,10 @@ export class World {
     if (!p || !p.alive || amount <= 0) return false;
     p.hp = Math.max(0, p.hp - amount);
     this.emit({ type: 'damage', id, by, amount, hp: p.hp, tick: this.tick });
+    if (by && by !== p.id) {
+      p.lastHitBy = by;
+      p.lastHitTick = this.tick;
+    }
     if (p.hp > 0) return false;
     this.destroy(p, by);
     return true;
@@ -194,6 +230,9 @@ export class World {
   private destroy(p: Pilot, by?: string): void {
     p.alive = false;
     p.deaths++;
+    // Flown into the ground (or otherwise lost) soon after being hit: the last attacker gets the kill.
+    if ((!by || by === p.id) && p.lastHitBy && this.tick - p.lastHitTick <= CRASH_CREDIT * TICK_RATE && this.pilots.has(p.lastHitBy)) by = p.lastHitBy;
+    p.lastHitBy = '';
     const killer = by && by !== p.id ? this.pilots.get(by) : undefined;
     if (killer) killer.kills++;
     p.respawnTick = this.tick + Math.round(this.respawnDelay * TICK_RATE);
@@ -209,7 +248,6 @@ export class World {
     this.emit({ type: 'spawn', id: p.id, pos: [...p.flight.pos], tick: this.tick });
   }
 
-  /** Spawn points sit on a ring, each slot heading clockwise so nobody starts nose to nose. */
   emit(e: GameEvent): void {
     this.events.push(e);
   }

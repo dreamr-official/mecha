@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  AIRCRAFT, TICK_RATE, createFlightState, decodeInput, decodeSnapshot, encodeInput, neutralInput, quantizeInput, spawnState, stepFlight,
+  AIRCRAFT, TICK_RATE, createFlightState, decodeInput, decodeSnapshot, encodeInput, heightAt, neutralInput, quantizeInput, spawnState, stepFlight,
   type FlightState, type PilotInput,
 } from '@mach/shared';
 import { Reconciler } from '../../client/src/net/Reconciler';
@@ -201,6 +201,24 @@ describe('world', () => {
     const types = world.drainEvents().map((e) => e.type);
     expect(types.filter((t) => t === 'destroyed')).toHaveLength(1);
     expect(types.at(-1)).toBe('spawn');
+  });
+
+  it('gives a terrain crash to whoever damaged the pilot in the last 8 s, and to nobody after that', () => {
+    const crash = (wait: number) => {
+      const world = new World();
+      world.addPilot('a', 'A', 'phantom');
+      world.addPilot('b', 'B', 'viper');
+      world.damage('a', 10, 'b');
+      world.tick += wait * TICK_RATE;
+      const a = world.pilots.get('a')!;
+      a.flight.pos[1] = heightAt(a.flight.pos[0], a.flight.pos[2]) - 50;
+      world.pushInput('a', { seq: 1, viewTick: world.tick, input: neutralInput() });
+      world.step();
+      const destroyed = world.drainEvents().find((e) => e.type === 'destroyed');
+      return { by: destroyed && 'by' in destroyed ? destroyed.by : 'none', kills: world.pilots.get('b')!.kills, deaths: a.deaths };
+    };
+    expect(crash(5)).toEqual({ by: 'b', kills: 1, deaths: 1 });
+    expect(crash(9)).toEqual({ by: undefined, kills: 0, deaths: 1 });
   });
 
   it('ignores replayed and stale inputs', () => {

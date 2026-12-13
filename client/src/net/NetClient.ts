@@ -1,7 +1,7 @@
 import { Client, type Room } from '@colyseus/sdk';
 import { Quaternion } from 'three';
 import {
-  AIRCRAFT, C2S, ERR_ROOM_FULL, ROOM_NAME, S2C, SNAPSHOT_RATE, TICK_RATE, createFlightState, decodeFire, decodeMissiles, decodePong, decodeSnapshot, encodeInput, encodePing,
+  AIRCRAFT, C2S, ERR_ROOM_FULL, ROOM_NAME, S2C, SNAPSHOT_RATE, TICK_RATE, createFlightState, decodeFire, decodeMissiles, decodePong, decodeSnapshot, encodeEcho, encodeInput, encodePing,
   deriveTelemetry, quantizeInput, spawnState, stepFlight,
   type MissileSnapshot,
   type BotsMsg, type GameEvent, type JoinOptions, type PlayerInfo, type RosterMsg, type SnapshotMsg, type WelcomeMsg,
@@ -309,7 +309,10 @@ export class NetClient implements System {
     down<unknown>(S2C.pong, (raw) => {
       const bytes = bytesOf(raw);
       const pong = bytes && decodePong(bytes);
-      if (pong) this.clock.addSample(pong.clientTime, pong.serverTime, performance.now());
+      if (!pong) return;
+      this.clock.addSample(pong.clientTime, pong.serverTime, performance.now());
+      // Straight back, so the server can time the round trip itself (it bounds lag compensation).
+      this.sendBytes(C2S.echo, encodeEcho(pong.serverTime));
     });
 
     room.onDrop(() => {

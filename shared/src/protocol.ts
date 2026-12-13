@@ -29,7 +29,7 @@ export interface JoinOptions {
 }
 
 /** Client → server message types. */
-export const C2S = { input: 'i', ping: 'p', bots: 'b' } as const;
+export const C2S = { input: 'i', ping: 'p', bots: 'b', echo: 'e' } as const;
 /** Server → client message types. */
 export const S2C = { welcome: 'w', snapshot: 's', event: 'e', roster: 'r', pong: 'p', fire: 'f', missiles: 'm' } as const;
 
@@ -375,7 +375,11 @@ export function decodeSnapshot(bytes: Uint8Array): SnapshotMsg | null {
   return { tick: v.getUint32(0, LE), ack: v.getUint32(4, LE), self, selfAlive: (flags & SELF_ALIVE) !== 0, entities };
 }
 
-/** Clock sync. ping: client time f64 (ms). pong: echoed client time f64 | server time f64 (ms). */
+/**
+ * Clock sync. ping: client time f64 (ms). pong: echoed client time f64 | server time f64 (ms).
+ * The client returns the pong's server time at once as an `echo` (f64), which gives the server
+ * its own measurement of the round trip.
+ */
 export function encodePing(clientTime: number): Uint8Array {
   const out = new Uint8Array(8);
   new DataView(out.buffer).setFloat64(0, clientTime, LE);
@@ -388,6 +392,16 @@ export function encodePong(ping: Uint8Array, serverTime: number): Uint8Array | n
   out.set(ping, 0);
   new DataView(out.buffer).setFloat64(8, serverTime, LE);
   return out;
+}
+
+export function encodeEcho(serverTime: number): Uint8Array {
+  return encodePing(serverTime);
+}
+
+export function decodeEcho(bytes: Uint8Array): number | null {
+  if (bytes.byteLength !== 8) return null;
+  const t = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getFloat64(0, LE);
+  return Number.isFinite(t) ? t : null;
 }
 
 export function decodePong(bytes: Uint8Array): { clientTime: number; serverTime: number } | null {

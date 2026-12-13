@@ -1,7 +1,7 @@
 import { Room, ServerError, type Client } from 'colyseus';
 import {
   encodeFire, encodeMissiles,
-  AIRCRAFT, C2S, ERR_ROOM_FULL, RECONNECT_WINDOW, S2C, SNAPSHOT_RATE, TICK_RATE, decodeInput, encodePong,
+  AIRCRAFT, C2S, ERR_ROOM_FULL, RECONNECT_WINDOW, S2C, SNAPSHOT_RATE, TICK_RATE, decodeEcho, decodeInput, encodePong,
   type AircraftId, type BotsMsg, type JoinOptions, type RosterMsg, type WelcomeMsg,
 } from '@mach/shared';
 import { CombatSystem } from './CombatSystem';
@@ -24,6 +24,8 @@ export class MachRoom extends Room {
   readonly world = new World();
   private code = '';
   private combat = new CombatSystem();
+  /** Pongs awaiting their echo, by session: the server's own round-trip measurement. */
+  private probes = new Map<string, { time: number; at: number }[]>();
   private acc = 0;
   private lastUpdate = 0;
   /** performance.now() at which the current world tick began. */
@@ -41,8 +43,24 @@ export class MachRoom extends Room {
     });
     this.onMessageBytes(C2S.ping, (client, raw) => {
       const bytes = bytesOf(raw);
-      const pong = bytes && encodePong(bytes, this.serverTime());
-      if (pong) client.sendBytes(S2C.pong, pong);
+      const sent = this.serverTime();
+      const pong = bytes && encodePong(bytes, sent);
+      if (!pong) return;
+      client.sendBytes(S2C.pong, pong);
+      const open = this.probes.get(client.sessionId) ?? [];
+      open.push({ time: sent, at: performance.now() });
+      if (open.length > 8) open.shift();
+      this.probes.set(client.sessionId, open);
+    });
+    this.onMessageBytes(C2S.echo, (client, raw) => {
+      // Each pong counts once, timed by the server's clock: a client cannot report a shorter trip than it had.
+      const bytes = bytesOf(raw);
+      const open = this.probes.get(client.sessionId);
+      const time = bytes && decodeEcho(bytes);
+      const i = open && time !== null ? open.findIndex((p) => p.time === time) : -1;
+      if (!open || i < 0) return;
+      const [probe] = open.splice(i, 1);
+      this.world.setLatency(client.sessionId, performance.now() - probe.at);
     });
     this.onMessage(C2S.bots, (_client, m: BotsMsg) => this.world.setBots(Number(m?.count) || 0));
 
@@ -87,6 +105,7 @@ export class MachRoom extends Room {
 
   override onLeave(client: Client) {
     this.world.removePilot(client.sessionId);
+    this.probes.delete(client.sessionId);
   }
 
   private update() {
