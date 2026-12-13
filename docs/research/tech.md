@@ -48,8 +48,8 @@ Researched 2026-12-12. Target stack: TypeScript + Vite + three.js client, Colyse
 | Path | Technique |
 | --- | --- |
 | `docs/design/flight-model.md` | Aircraft roles, speed compression, stall behaviour, energy retention, high-alpha, airbrake |
-| `src/gameplay/flight/flightMath.js` | `applyFlightInput()`: quaternion attitude with separate pitch/roll/yaw rates and airspeed-scaled authority. `advanceAirspeed()`: throttle target, climb/dive energy exchange, turn bleed |
-| `src/gameplay/flight/flightPerformance.js` | `stallSeverity()`, `advanceStallTimer()` |
+| `src/gameplay/flight/flightMath.js` | `applyFlightInput()`, `stepFlightAttitude()`, `stepFlightPath()`: quaternion attitude with separate pitch/roll/yaw rates and airspeed-scaled authority |
+| `src/gameplay/flight/flightPerformance.js` | `targetAirspeed()`, `advanceAirspeed()`: throttle target, climb/dive energy exchange, turn bleed. `stallSeverity()`, `advanceStallTimer()` |
 | `src/gameplay/aircraft/flightProfiles.js` | Per-aircraft handling table (seven jets) |
 | `src/gameplay/combat/missileFlight.js` | `advanceMissile()`: acceleration, top speed, capped turn rate |
 | `src/gameplay/combat/targeting.js` | Angle-and-distance lock selection |
