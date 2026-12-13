@@ -7,7 +7,7 @@ import { LOADOUT, angleOff, dist, leadPoint, norm, rand, sub, type CombatSim, ty
 import { GRAVITY, NEUTRAL_THROTTLE, createFlightState, neutralInput, stepFlight, steerToward, type FlightState, type PilotInput, type Steering } from './flight';
 import { clamp, damp, v3, type Vec3 } from './math';
 import { STRUCTURES, STRUCTURE_SITES, structureAt } from './structures';
-import { CEILING, WORLD_SIZE, heightAt } from './terrain';
+import { CEILING, WORLD_SIZE, heightAt, sampleTerrain } from './terrain';
 
 export interface AiContact {
   id: string;
@@ -62,6 +62,11 @@ export interface AiBrain {
   /** Countdown to the next check of the wanted heading (s), and what the last one found. */
   escapeCheck: number;
   escapeNeeded: boolean;
+  /** A scan of ways out in progress: the fan, cheapest first, how far through it is and the best found so far. */
+  scan: {
+    fan: Vec3[]; cost: number[]; order: number[]; pos: number; from: Vec3 | null; want: Vec3;
+    best: (Vec3 | null)[]; bestCost: number[]; longest: Vec3; longestScore: number;
+  } | null;
   out: PilotInput;
 }
 
@@ -78,7 +83,7 @@ export function createAiBrain(opts: AiOptions = {}): AiBrain {
     rng: { seed: opts.seed ?? 1 }, skill: clamp(opts.skill ?? 0.6, 0, 1), leader: opts.leader ?? '', slot: opts.slot ?? [35, -4, 45],
     sensorRange: opts.sensorRange ?? 7000, mode: 'patrol', target: '', retarget: 0, waypoint: [0, 0, 0], jink: 0, jinkSide: 1,
     burst: 0, missileHold: 2, flareHold: 0, aimNoise: [0, 0, 0], sixTime: 0, escape: [0, 0, 0], escapeHold: 0, escapeScan: 0,
-    escapeClear: false, escapeCheck: 0, escapeNeeded: false, out: neutralInput(),
+    escapeClear: false, escapeCheck: (((opts.seed ?? 1) % 9) + 9) % 9 / 60, escapeNeeded: false, scan: null, out: neutralInput(),
   };
 }
 
@@ -173,6 +178,8 @@ const CHECK = 0.15;
 const REACT = 5;
 /** How long a chosen way out is flown before the fan is scanned again (s). */
 const COMMIT = 0.5;
+/** Test flights of ways out made per tick while a scan is under way. */
+const SCAN_BATCH = 6;
 
 /**
  * Sites packed with members (the refinery's hall grid, the comb, the galleries) are flown around or
@@ -193,11 +200,19 @@ const BLOCKS = STRUCTURE_SITES.filter((s) => s.radius <= 2000).map((s) => {
 /** Escape headings as [right, up] around the flight direction: level turns first, then over, then under. */
 const FAN: readonly (readonly [number, number])[] = [[1, 0], [-1, 0], [0.8, 0.6], [-0.8, 0.6], [0, 1], [0.8, -0.6], [-0.8, -0.6], [0, -1]];
 
-const ROOF_CELL = 256;
+const ROOF_CELL = 128;
+const roofSamples = new Map<number, number>();
 const roofs = new Map<number, number>();
+function roofSample(ix: number, iz: number): number {
+  const key = (ix + 4096) * 8192 + (iz + 4096);
+  let h = roofSamples.get(key);
+  if (h === undefined) roofSamples.set(key, (h = sampleTerrain(ix * ROOF_CELL, iz * ROOF_CELL)));
+  return h;
+}
 /**
- * Height no ground within 64 m of the 256 m cell around a point rises above: lets the predicted
- * flights skip the terrain lookups for every sample well above the land, which is most of them.
+ * A height the ground near a point stays below: the highest terrain sample on a 128 m lattice around
+ * its cell, plus 60 m for what stands between them. One terrain sample per cell, 64 times fewer than
+ * the height grid, so the predicted flights only pay for `heightAt` when they are near the ground.
  */
 function roofAt(x: number, z: number): number {
   const cx = Math.floor(x / ROOF_CELL), cz = Math.floor(z / ROOF_CELL);
@@ -205,12 +220,8 @@ function roofAt(x: number, z: number): number {
   let roof = roofs.get(key);
   if (roof === undefined) {
     roof = -Infinity;
-    for (let i = -1; i <= 5; i++) {
-      for (let j = -1; j <= 5; j++) roof = Math.max(roof, heightAt((cx + i / 4) * ROOF_CELL, (cz + j / 4) * ROOF_CELL));
-    }
-    // The lattice is 64 m: allow for what stands between its points.
-    roof += 40;
-    roofs.set(key, roof);
+    for (let i = -1; i <= 2; i++) for (let j = -1; j <= 2; j++) roof = Math.max(roof, roofSample(cx + i, cz + j));
+    roofs.set(key, (roof += 60));
   }
   return roof;
 }
@@ -244,6 +255,11 @@ function escapeSpeed(spec: AircraftSpec, speed: number, dir: Vec3): number {
 function escapeAim(vel: Vec3, dir: Vec3): Vec3 {
   const sp = v3.len(vel) || 1;
   return norm([dir[0] * 3 - (vel[0] / sp) * 2, dir[1] * 3 - (vel[1] / sp) * 2, dir[2] * 3 - (vel[2] / sp) * 2]);
+}
+
+/** Angle between two unit vectors (rad). */
+function between(a: Vec3, b: Vec3): number {
+  return Math.acos(clamp(v3.dot(a, b), -1, 1));
 }
 
 const ghost: FlightState = createFlightState([0, 0, 0]);
@@ -322,70 +338,80 @@ function worldEscape(b: AiBrain, f: FlightState, spec: AircraftSpec, want: Steer
 
   // The wanted heading is re-flown a few times a second; in between, the last verdict stands.
   b.escapeCheck -= dt;
-  if (b.escapeCheck <= 0) {
+  const checked = b.escapeCheck <= 0;
+  if (checked) {
     b.escapeCheck = CHECK;
     stopAt = 0;
     fly(want.dir, false);
     b.escapeNeeded = hitAt[0] < Infinity || hitAt[3] < Infinity;
   }
-  if (!b.escapeNeeded) return null;
+  if (!b.escapeNeeded) {
+    b.scan = null;
+    return null;
+  }
   const held = b.escapeHold > 0;
   // A way out is flown for a moment before it is judged again: the airframe needs that long to
   // show it is following, and swapping between two ways out flies into what lies between them.
   b.escapeScan -= dt;
-  if (held && b.escapeScan > 0) return { dir: b.escape, clear: b.escapeClear };
-  b.escapeScan = COMMIT;
-  if (held) {
-    stopAt = 0;
-    fly(b.escape, true);
-    if (hitAt[0] === Infinity && hitAt[3] === Infinity) return { dir: b.escape, clear: true };
+  // Scans wait for the check's turn, which differs from bot to bot, so two bots seldom scan in one tick.
+  if (held && !b.scan && (b.escapeScan > 0 || !checked)) return { dir: b.escape, clear: b.escapeClear };
+  let sc = b.scan;
+  if (!sc) {
+    b.escapeScan = COMMIT;
+    if (held) {
+      stopAt = 0;
+      fly(b.escape, true);
+      if (hitAt[0] === Infinity && hitAt[3] === Infinity) return { dir: b.escape, clear: true };
+    }
+    const flat = norm(Math.abs(dir[1]) > 0.98 ? [1, 0, 0] : [dir[0], 0, dir[2]]);
+    const right: Vec3 = [-flat[2], 0, flat[0]];
+    const up: Vec3 = norm([right[1] * dir[2] - right[2] * dir[1], right[2] * dir[0] - right[0] * dir[2], right[0] * dir[1] - right[1] * dir[0]]);
+    const fan: Vec3[] = held ? [b.escape] : [];
+    for (const a of [0.3, 0.6, 0.9, 1.25, 1.6, 2.1]) {
+      for (const [sx, sy] of FAN) fan.push(norm(v3.add(v3.add(v3.scale(dir, Math.cos(a)), right, Math.sin(a) * sx), up, Math.sin(a) * sy)));
+    }
+    // Back the way it came, for a dead end; and straight over the top.
+    fan.push(norm(v3.add(v3.scale(flat, -0.9), right, 0.4)), norm(v3.add(v3.scale(flat, -0.9), right, -0.4)));
+    fan.push(norm([flat[0] * 0.5, 1, flat[2] * 0.5]));
+    const from = held ? b.escape : null;
+    // Least change from the wanted heading, staying with the way out already chosen; climbing costs
+    // speed and diving costs height.
+    const cost = fan.map((d) => between(d, want.dir) + (from ? 1.5 * between(d, from) : 0) + (d[1] > 0 ? d[1] * 0.8 : -d[1]));
+    // Cheapest first: nothing a costlier heading can offer beats one that is already wholly clear.
+    const order = fan.map((_, i) => i).sort((i, j) => cost[i]! - cost[j]! || i - j);
+    sc = b.scan = {
+      fan, cost, order, pos: 0, from, want: want.dir,
+      best: [null, null, null, null], bestCost: [Infinity, Infinity, Infinity, Infinity], longest: dir, longestScore: -Infinity,
+    };
   }
-  const flat = norm(Math.abs(dir[1]) > 0.98 ? [1, 0, 0] : [dir[0], 0, dir[2]]);
-  const right: Vec3 = [-flat[2], 0, flat[0]];
-  const up: Vec3 = norm([right[1] * dir[2] - right[2] * dir[1], right[2] * dir[0] - right[0] * dir[2], right[0] * dir[1] - right[1] * dir[0]]);
-  const fan: Vec3[] = held ? [b.escape] : [];
-  for (const a of [0.3, 0.6, 0.9, 1.25, 1.6, 2.1]) {
-    for (const [sx, sy] of FAN) fan.push(norm(v3.add(v3.add(v3.scale(dir, Math.cos(a)), right, Math.sin(a) * sx), up, Math.sin(a) * sy)));
-  }
-  // Back the way it came, for a dead end; and straight over the top.
-  fan.push(norm(v3.add(v3.scale(flat, -0.9), right, 0.4)), norm(v3.add(v3.scale(flat, -0.9), right, -0.4)));
-  fan.push(norm([flat[0] * 0.5, 1, flat[2] * 0.5]));
-  const off = (d: Vec3, from: Vec3): number => Math.acos(clamp(v3.dot(d, from), -1, 1));
-  // Least change from the wanted heading, staying with the way out already chosen; climbing costs
-  // speed and diving costs height.
-  const cost = fan.map((d) => off(d, want.dir) + (held ? 1.5 * off(d, b.escape) : 0) + (d[1] > 0 ? d[1] * 0.8 : -d[1]));
-  // Best heading found so far that stays clear at each margin: [0] also clear of the packed sites,
-  // [1] threading between their members, [2] and [3] passing closer.
-  const best: (Vec3 | null)[] = [null, null, null, null];
-  const bestCost = [Infinity, Infinity, Infinity, Infinity];
-  let longest: Vec3 = dir;
-  let longestScore = -Infinity;
-  // Cheapest first: nothing a costlier heading can offer beats one that is already wholly clear.
-  const order = fan.map((_, i) => i).sort((i, j) => cost[i]! - cost[j]! || i - j);
-  for (const i of order) {
-    if (best[0]) break;
-    const d = fan[i]!;
+  const { best, bestCost } = sc;
+  // A scan is spread over ticks, a batch of test flights in each, so no one tick pays for the whole fan.
+  for (const end = Math.min(sc.order.length, sc.pos + SCAN_BATCH); sc.pos < end && !best[0]; sc.pos++) {
+    const i = sc.order[sc.pos]!;
+    const d = sc.fan[i]!;
     // Once some heading passes at a margin, the rest need only be flown far enough to see if they pass at a wider one.
     stopAt = best[1] ? 0 : best[2] ? 1 : 2;
     fly(d, true);
     const clearOf = [hitAt[0] === Infinity && hitAt[3] === Infinity, hitAt[0] === Infinity, hitAt[1] === Infinity, hitAt[2] === Infinity];
     for (let k = 0; k < 4; k++) {
-      if (clearOf[k] && cost[i]! < bestCost[k]!) {
+      if (clearOf[k] && sc.cost[i]! < bestCost[k]!) {
         best[k] = d;
-        bestCost[k] = cost[i]!;
+        bestCost[k] = sc.cost[i]!;
       }
     }
     // Staying with the last choice outweighs a slightly longer flight.
-    const score = Math.min(hitAt[2]!, HORIZON + BEYOND) - (held ? 1.5 * off(d, b.escape) : 0) - 0.2 * off(d, want.dir);
-    if (score > longestScore) {
-      longestScore = score;
-      longest = d;
+    const score = Math.min(hitAt[2]!, HORIZON + BEYOND) - (sc.from ? 1.5 * between(d, sc.from) : 0) - 0.2 * between(d, sc.want);
+    if (score > sc.longestScore) {
+      sc.longestScore = score;
+      sc.longest = d;
     }
   }
+  if (best[0] || sc.pos >= sc.order.length) b.scan = null;
+  // Until the scan is through, the best found so far is flown.
   if (best[0]) return { dir: best[0], clear: true };
   if (best[1]) return { dir: best[1], clear: true };
   // Nothing passes at a comfortable distance: accept a closer pass, or failing that whatever flies longest.
-  return { dir: best[2] ?? best[3] ?? longest, clear: false };
+  return { dir: best[2] ?? best[3] ?? sc.longest, clear: false };
 }
 
 function pickWaypoint(b: AiBrain): void {

@@ -541,12 +541,63 @@ function bspline(texel: (ix: number, iz: number) => number, gx: number, gz: numb
   return wz0 * row(iz - 1) + wz1 * row(iz) + wz2 * row(iz + 1) + wz3 * row(iz + 2);
 }
 
+/**
+ * `bspline(innerTexel, gx, gz)` for the usual case of all 16 samples lying in one cache tile (or in the
+ * full grid): the same sums in the same order, so the same value to the bit, without a tile lookup and
+ * a clamp per sample. This is the hottest path on the server (every bullet, probe and aircraft, every tick).
+ */
+function innerSpline(gx: number, gz: number): number {
+  const ix = Math.floor(gx);
+  const iz = Math.floor(gz);
+  const x0 = ix - 1, z0 = iz - 1;
+  if (x0 < 0 || z0 < 0 || ix + 2 > GRID_SIZE - 1 || iz + 2 > GRID_SIZE - 1) return bspline(innerTexel, gx, gz);
+  let t: Float32Array;
+  let at: number, stride: number;
+  if (innerFull) {
+    t = innerFull;
+    at = z0 * GRID_SIZE + x0;
+    stride = GRID_SIZE;
+  } else {
+    if (x0 >> 6 !== (ix + 2) >> 6 || z0 >> 6 !== (iz + 2) >> 6) return bspline(innerTexel, gx, gz);
+    t = tile((z0 >> 6) * INNER_TILES + (x0 >> 6));
+    at = (z0 & 63) * TILE + (x0 & 63);
+    stride = TILE;
+    for (let j = 0; j < 4; j++) {
+      for (let i = 0; i < 4; i++) {
+        const k = at + j * stride + i;
+        if (t[k] !== t[k]) t[k] = gridHeight(x0 + i, z0 + j);
+      }
+    }
+  }
+  const tx = gx - ix;
+  const tz = gz - iz;
+  const tx2 = tx * tx;
+  const tx3 = tx2 * tx;
+  const tz2 = tz * tz;
+  const tz3 = tz2 * tz;
+  const wx0 = (1 - 3 * tx + 3 * tx2 - tx3) / 6;
+  const wx1 = (4 - 6 * tx2 + 3 * tx3) / 6;
+  const wx2 = (1 + 3 * tx + 3 * tx2 - 3 * tx3) / 6;
+  const wx3 = tx3 / 6;
+  const wz0 = (1 - 3 * tz + 3 * tz2 - tz3) / 6;
+  const wz1 = (4 - 6 * tz2 + 3 * tz3) / 6;
+  const wz2 = (1 + 3 * tz + 3 * tz2 - 3 * tz3) / 6;
+  const wz3 = tz3 / 6;
+  const a = at + stride, b = a + stride, c = b + stride;
+  return (
+    wz0 * (wx0 * t[at]! + wx1 * t[at + 1]! + wx2 * t[at + 2]! + wx3 * t[at + 3]!) +
+    wz1 * (wx0 * t[a]! + wx1 * t[a + 1]! + wx2 * t[a + 2]! + wx3 * t[a + 3]!) +
+    wz2 * (wx0 * t[b]! + wx1 * t[b + 1]! + wx2 * t[b + 2]! + wx3 * t[b + 3]!) +
+    wz3 * (wx0 * t[c]! + wx1 * t[c + 1]! + wx2 * t[c + 2]! + wx3 * t[c + 3]!)
+  );
+}
+
 /** Terrain height in metres at world position (x, z). This is the surface the client renders. */
 export function heightAt(x: number, z: number): number {
   const edge = Math.max(Math.abs(x), Math.abs(z));
   const w = edge <= BLEND_START ? 0 : smoothstep(BLEND_START, BLEND_END, edge);
   let h = 0;
-  if (w < 1) h = (1 - w) * bspline(innerTexel, x / GRID_SPACING + GRID_SIZE / 2, z / GRID_SPACING + GRID_SIZE / 2);
+  if (w < 1) h = (1 - w) * innerSpline(x / GRID_SPACING + GRID_SIZE / 2, z / GRID_SPACING + GRID_SIZE / 2);
   if (w > 0) h += w * bspline(outerTexel, x / OUTER_SPACING + OUTER_SIZE / 2, z / OUTER_SPACING + OUTER_SIZE / 2);
   return h;
 }
