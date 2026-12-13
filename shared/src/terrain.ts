@@ -370,6 +370,8 @@ export function sampleTerrain(x: number, z: number, out: TerrainSample = scratch
 
   let works = 0;
   let craterRock = 0;
+  // How far the crater and the pit cut down; the bedrock has to give way too.
+  let dig = 0;
   {
     const t = (Math.hypot(x - crater.x, z - crater.z) + 110 * w2) / crater.radius;
     if (t < 2.2) {
@@ -380,6 +382,7 @@ export function sampleTerrain(x: number, z: number, out: TerrainSample = scratch
       const f = 1 - smoothstep(1.7, 2.2, t);
       low = low * (1 - 0.85 * f) + bowl + rim * (1 + 0.5 * w3) + peak;
       craterRock = clamp01(rim / 90 + peak / 60) * f;
+      dig = bowl;
     }
   }
   {
@@ -395,10 +398,11 @@ export function sampleTerrain(x: number, z: number, out: TerrainSample = scratch
       const f = 1 - smoothstep(1.02, 1.25, t);
       low = (low * (1 - f) + 6 * f) - stepped;
       works = f;
+      dig = -stepped;
     }
   }
 
-  let h = smax(low, rock, 14);
+  let h = smax(low, rock + dig, 14);
 
   // --- Far ranges, beyond the playable square, so the horizon is never a flat line.
   const far = Math.max(Math.abs(x), Math.abs(z)) + 5000 * w1;
@@ -418,7 +422,7 @@ export function sampleTerrain(x: number, z: number, out: TerrainSample = scratch
   }
 
   if (out) {
-    const exposed = smoothstep(4, 40, rock - low);
+    const exposed = smoothstep(4, 40, rock + dig - low);
     out.rock = Math.max(exposed, craterRock);
     out.sand = clamp01(duneAmount * 1.4) * (1 - exposed);
     out.playa = playaMask * (1 - exposed);
