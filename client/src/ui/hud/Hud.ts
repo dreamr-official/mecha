@@ -131,7 +131,8 @@ export class Hud {
 
   private dashed(x1: number, y1: number, x2: number, y2: number, dash: number, gap: number, tone: Tone = 'ink') {
     const len = Math.hypot(x2 - x1, y2 - y1);
-    if (len < 1) return;
+    // A rung projected from near the camera plane can be millions of pixels long; nothing that long is on screen.
+    if (len < 1 || len > 8192) return;
     const ux = (x2 - x1) / len;
     const uy = (y2 - y1) / len;
     for (let d = 0; d < len; d += dash + gap) {
