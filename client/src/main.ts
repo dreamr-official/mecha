@@ -1,6 +1,7 @@
 import { AIRCRAFT, type AircraftId } from '@mach/shared';
 import { AircraftSystem } from './aircraft/AircraftSystem';
 import { AudioSystem } from './audio/AudioSystem';
+import { CombatEffects, CombatHud, OfflineCombat } from './combat';
 import { Game } from './core/Game';
 import { InputSystem } from './core/Input';
 import { ChaseCamera, LocalFlight } from './flight/LocalFlight';
@@ -21,8 +22,11 @@ game.add(
   new LocalFlight(aircraft, name),
   // No room code: the menus join one at launch.
   new NetClient({ name, aircraft }),
+  new OfflineCombat(),
   new ChaseCamera(),
+  new CombatEffects(),
   new AircraftSystem(),
+  new CombatHud(),
   new Interface(),
   new AudioSystem(),
 );

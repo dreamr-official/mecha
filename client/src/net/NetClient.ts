@@ -1,8 +1,9 @@
 import { Client, type Room } from '@colyseus/sdk';
 import { Quaternion } from 'three';
 import {
-  AIRCRAFT, C2S, ERR_ROOM_FULL, ROOM_NAME, S2C, SNAPSHOT_RATE, TICK_RATE, createFlightState, decodePong, decodeSnapshot, encodeInput, encodePing,
+  AIRCRAFT, C2S, ERR_ROOM_FULL, ROOM_NAME, S2C, SNAPSHOT_RATE, TICK_RATE, createFlightState, decodeFire, decodeMissiles, decodePong, decodeSnapshot, encodeInput, encodePing,
   deriveTelemetry, quantizeInput, stepFlight,
+  type MissileSnapshot,
   type BotsMsg, type GameEvent, type JoinOptions, type PlayerInfo, type RosterMsg, type SnapshotMsg, type WelcomeMsg,
 } from '@mach/shared';
 import { createAircraftObject } from '../aircraft/createAircraft';
@@ -78,6 +79,8 @@ export class NetClient implements System {
   selfId = '';
   /** Everyone in the room, humans and AI, ordered by slot. */
   players: PlayerInfo[] = [];
+  /** Server-owned missiles in flight, from the latest missile snapshot. */
+  missiles: MissileSnapshot[] = [];
   readonly lag = new LagSim();
   readonly stats: NetStats = { corrections: 0, lastError: 0, interpolationDelay: 0, pendingInputs: 0, bytesIn: 0, bytesOut: 0, snapshotsPerSecond: 0 };
 
@@ -261,6 +264,24 @@ export class NetClient implements System {
       this.rate.snaps++;
       this.onSnapshot(snap);
     });
+    down<unknown>(S2C.fire, (raw) => {
+      const bytes = bytesOf(raw);
+      const shots = bytes && decodeFire(bytes);
+      if (!bytes || !shots) return;
+      this.rate.in += bytes.byteLength;
+      for (const s of shots) {
+        const id = this.idOfSlot(s.slot);
+        if (id) this.onEvent({ type: 'fire', id, shot: s.shot, tick: s.tick, origin: s.origin, vel: s.vel, seed: s.seed });
+      }
+    });
+    down<unknown>(S2C.missiles, (raw) => {
+      const bytes = bytesOf(raw);
+      const msg = bytes && decodeMissiles(bytes);
+      if (!bytes || !msg) return;
+      this.rate.in += bytes.byteLength;
+      const id = (slot: number) => this.entityId(this.idOfSlot(slot));
+      this.missiles = msg.missiles.map((m) => ({ mid: m.mid, owner: id(m.owner), target: id(m.target) || undefined, pos: m.pos, vel: m.vel }));
+    });
     down<unknown>(S2C.pong, (raw) => {
       const bytes = bytesOf(raw);
       const pong = bytes && decodePong(bytes);
@@ -283,6 +304,10 @@ export class NetClient implements System {
     this.pingTimer = 0;
   }
 
+  private idOfSlot(slot: number): string {
+    return this.players.find((p) => p.slot === slot)?.id ?? '';
+  }
+
   /** Forgets the room and removes every remote aircraft. */
   private detach() {
     const ctx = this.ctx;
@@ -291,6 +316,7 @@ export class NetClient implements System {
     this.selfSlot = -1;
     this.roomCode = '';
     this.players = [];
+    this.missiles = [];
     this.pendingSnapshot = null;
     if (ctx) for (const slot of [...this.remotes.keys()]) this.removeRemote(ctx, slot);
     if (this.state !== 'offline') this.setState('offline');
@@ -320,6 +346,8 @@ export class NetClient implements System {
     if (e.id === this.selfId && e.type === 'destroyed' && !e.by) return;
     const mapped = { ...e, id: this.entityId(e.id) } as GameEvent;
     if ('by' in mapped && mapped.by) mapped.by = this.entityId(mapped.by);
+    if ('target' in mapped && mapped.target) mapped.target = this.entityId(mapped.target);
+    if ('hit' in mapped && mapped.hit) mapped.hit = this.entityId(mapped.hit);
     ctx.events.emit('game', mapped);
   }
 

@@ -191,6 +191,11 @@ export class Particles {
     geo.setIndex([0, 1, 2, 0, 2, 3]);
     this.buffer = new THREE.InstancedInterleavedBuffer(this.data, STRIDE);
     this.buffer.setUsage(THREE.DynamicDrawUsage);
+    // The dirty range is only forgotten once the GPU has it, so frames that are simulated but not drawn lose nothing.
+    this.buffer.onUpload(() => {
+      this.dirtyFrom = this.dirtyTo = -1;
+      this.wrapped = false;
+    });
     ['aStart', 'aVel', 'aShape', 'aColor', 'aMisc'].forEach((name, i) => geo.setAttribute(name, new THREE.InterleavedBufferAttribute(this.buffer, 4, i * 4)));
     geo.instanceCount = capacity;
     this.material = new THREE.ShaderMaterial({
@@ -221,6 +226,7 @@ export class Particles {
     d[o++] = s.r; d[o++] = s.g; d[o++] = s.b; d[o++] = s.alpha;
     d[o++] = Math.random(); d[o++] = s.glow; d[o++] = s.streak; d[o++] = s.shape;
     if (this.dirtyFrom < 0) this.dirtyFrom = i;
+    else if (i < this.dirtyFrom) this.wrapped = true;
     this.dirtyTo = i;
     this.head = (i + 1) % this.capacity;
     if (this.head === 0) this.wrapped = true;
@@ -242,8 +248,6 @@ export class Particles {
       if (this.wrapped || this.dirtyTo < this.dirtyFrom) this.buffer.addUpdateRange(0, this.capacity * STRIDE);
       else this.buffer.addUpdateRange(this.dirtyFrom * STRIDE, (this.dirtyTo - this.dirtyFrom + 1) * STRIDE);
       this.buffer.needsUpdate = true;
-      this.dirtyFrom = this.dirtyTo = -1;
-      this.wrapped = false;
     }
   }
 

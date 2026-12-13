@@ -94,6 +94,9 @@ const lagRate = 13; // 1/s: about 75 ms behind the stick, as on the visual board
 /** Everything visible about one aircraft. Lives on `object.userData.view`. */
 export class AircraftView {
   readonly root = new THREE.Group();
+  /** Everything drawn; hidden while destroyed. `root.visible` belongs to the camera. */
+  readonly body = new THREE.Group();
+  destroyed = false;
   /** Fraction of health lost, 0..1: drives scorching, smoke and fire. */
   damage = 0;
   hostile = false;
@@ -120,6 +123,7 @@ export class AircraftView {
     this.hullMat = h.material;
     this.root.name = `aircraft:${id}`;
     this.root.userData.view = this;
+    this.root.add(this.body);
     void loadAirframe(id).then((f) => this.build(f));
   }
 
@@ -132,20 +136,20 @@ export class AircraftView {
     for (const part of f.parts) {
       const mesh = new THREE.Mesh(part.geometry, this.material(part.material));
       mesh.castShadow = true;
-      this.root.add(mesh);
+      this.body.add(mesh);
     }
     for (const def of f.surfaces) {
       const mesh = new THREE.Mesh(def.geometry, this.hullMat);
       mesh.position.copy(def.pivot);
       mesh.castShadow = true;
-      this.root.add(mesh);
+      this.body.add(mesh);
       this.surfaces.push({ def, mesh, angle: 0 });
     }
     this.exhaust = new Exhaust(f.engines);
-    this.root.add(this.exhaust.group);
+    this.body.add(this.exhaust.group);
     if (fx.quality === 'high') {
       this.shimmer = new HeatShimmer(f.engines);
-      this.root.add(this.shimmer.mesh);
+      this.body.add(this.shimmer.mesh);
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(f.lights.flatMap((p) => [p.x, p.y, p.z]), 3));
@@ -154,7 +158,7 @@ export class AircraftView {
       size: 0.9, sizeAttenuation: true, vertexColors: true, map: glowSprite(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     }));
     this.lights.renderOrder = 11;
-    this.root.add(this.lights);
+    this.body.add(this.lights);
     this.setHostile(this.hostile);
     this.lastTips = f.tips.map(() => new THREE.Vector3());
     this.stats = { triangles: f.triangles, drawCalls: f.parts.length + f.surfaces.length + f.engines.length + 1 + (this.shimmer ? 1 : 0) };
@@ -172,6 +176,12 @@ export class AircraftView {
       colors.setXYZ(i, c.r, c.g, c.b);
     });
     colors.needsUpdate = true;
+  }
+
+  setDestroyed(destroyed: boolean): void {
+    this.destroyed = destroyed;
+    this.body.visible = !destroyed;
+    if (!destroyed) this.reset();
   }
 
   /** Forget trail history after a teleport (respawn), so vapour does not streak across the map. */
@@ -205,13 +215,13 @@ export class AircraftView {
     const boost = flight.boost;
     this.exhaust?.update(time, thrust, boost);
     this.shimmer?.update(time, thrust, boost);
-    this.nozzle.emissiveIntensity = 0.08 + thrust * 0.35 + boost * 1.1;
+    this.nozzle.emissiveIntensity = 0.04 + thrust * 0.14 + boost * 0.7;
     this.hull.uDamage.value += (this.damage - this.hull.uDamage.value) * (1 - Math.exp(-6 * dt));
     this.hull.uTime.value = time;
     if (this.lights) (this.lights.material as THREE.PointsMaterial).opacity = this.hostile ? 1 : 0.55 + 0.45 * Math.sign(Math.sin(time * 5.2) + 0.9);
 
     const particles = fx.particles;
-    if (!particles || !this.root.visible) {
+    if (!particles || !this.root.visible || this.destroyed) {
       this.fresh = true;
       return;
     }

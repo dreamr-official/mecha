@@ -1,8 +1,10 @@
 import { Room, ServerError, type Client } from 'colyseus';
 import {
+  encodeFire, encodeMissiles,
   AIRCRAFT, C2S, ERR_ROOM_FULL, RECONNECT_WINDOW, S2C, SNAPSHOT_RATE, TICK_RATE, decodeInput, encodePong,
   type AircraftId, type BotsMsg, type JoinOptions, type RosterMsg, type WelcomeMsg,
 } from '@mach/shared';
+import { CombatSystem } from './CombatSystem';
 import { World } from './World';
 
 const TICK_MS = 1000 / TICK_RATE;
@@ -21,6 +23,7 @@ export class MachRoom extends Room {
   override patchRate = null;
   readonly world = new World();
   private code = '';
+  private combat = new CombatSystem();
   private acc = 0;
   private lastUpdate = 0;
   /** performance.now() at which the current world tick began. */
@@ -28,6 +31,7 @@ export class MachRoom extends Room {
 
   override onCreate(options: Partial<JoinOptions>) {
     this.code = String(options.code ?? this.roomId).slice(0, 16);
+    this.world.systems.push(this.combat);
     this.world.setBots(Number(options.bots) || 0);
 
     this.onMessageBytes(C2S.input, (client, raw) => {
@@ -104,6 +108,8 @@ export class MachRoom extends Room {
   private sendSnapshots() {
     const body = this.world.snapshotBody();
     for (const client of this.clients) client.sendBytes(S2C.snapshot, this.world.snapshotFor(client.sessionId, body));
+    const missiles = this.combat.missileRecords();
+    if (missiles) this.broadcastBytes(S2C.missiles, encodeMissiles(this.world.tick, missiles), {});
   }
 
   private flush() {
@@ -111,6 +117,8 @@ export class MachRoom extends Room {
       this.world.rosterDirty = false;
       this.broadcast(S2C.roster, { players: this.world.roster() } satisfies RosterMsg);
     }
+    const shots = this.combat.drainShots();
+    for (let i = 0; i < shots.length; i += 255) this.broadcastBytes(S2C.fire, encodeFire(shots.slice(i, i + 255)), {});
     for (const e of this.world.drainEvents()) this.broadcast(S2C.event, e);
   }
 }

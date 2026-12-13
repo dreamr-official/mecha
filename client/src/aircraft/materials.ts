@@ -164,7 +164,7 @@ let glow: THREE.MeshStandardMaterial | null = null;
 
 export function sharedMaterial(name: string): THREE.MeshStandardMaterial {
   if (name === 'glass') return (glass ??= track(new THREE.MeshStandardMaterial({ color: PALETTE.canopy, metalness: 1, roughness: 0.06, envMapIntensity: 1.6 })));
-  if (name === 'glow') return (glow ??= new THREE.MeshStandardMaterial({ color: 0x111111, emissive: PALETTE.navLight, emissiveIntensity: 2 }));
+  if (name === 'glow') return (glow ??= new THREE.MeshStandardMaterial({ color: 0x111111, emissive: PALETTE.exhaustSheath, emissiveIntensity: 0.7 }));
   return (dark ??= new THREE.MeshStandardMaterial({ color: 0x060606, metalness: 0.3, roughness: 0.8 }));
 }
 

@@ -62,3 +62,13 @@ interface WorldSystem {
 - `world.rewind(pilot.viewTick)` returns every aircraft's pose at the tick the shooter was looking at, kept for one second, for lag-compensated hit tests.
 - `world.damage(id, amount, by)` applies damage, handles destruction, score and respawn.
 - `world.emit(event)` broadcasts a `GameEvent` to every client. Projectiles should be an event carrying `origin, velocity, seed, tick` that each peer simulates for visuals; missiles are server-owned and belong in the snapshot.
+
+## Combat on the wire
+
+`server/src/CombatSystem.ts` is the `WorldSystem` that runs the shared `CombatSim` (weapons, locks, missiles, flares) and the shared AI (`botInput`). `World` remains the owner of hit points, score and respawn: every sim hit goes through `world.damage`.
+
+- **Cannon rounds** (`S2C.fire`, binary, reliable): `count u8 | count × (slot u8 | shot u32 | tick u32 | seed u16 | origin 3 × f32 | vel 3 × f32)`, 35 bytes a round, batched per server flush. The client turns each record back into a `fire` `GameEvent` and simulates the tracer with `stepBullet`; only the server decides hits.
+- **Lag compensation:** each round remembers how far behind the shooter's view was when it left the gun (`world.tick - pilot.viewTick`) and is tested against `world.rewind()` poses that far in the past for its whole flight. AI rounds are tested against the present.
+- **Missiles** (`S2C.missiles`, binary): `tick u32 | count u8 | count × (mid u32 | owner u8 | target u8 | pos 3 × f32 | vel 3 × i16 at 1/16 m/s)`, 24 bytes a missile, sent with each aircraft snapshot while any are in flight and once, empty, after the last ends. `target` is 255 when unguided. Launch and end also arrive as reliable `missile` / `missileEnd` events; between snapshots the client advances its copy with `stepMissile` and is pulled onto each snapshot.
+- Everything else (`lock`, `hit`, `flare`, `decoyed`, `missileEnd`, `destroyed`, `spawn`) is a JSON `GameEvent` on `S2C.event`.
+- Offline (server unreachable or waking) the client runs the same `CombatSim` and AI itself in `client/src/combat/OfflineCombat.ts` and emits the same events.

@@ -201,6 +201,8 @@ export interface Bullet {
   vel: Vec3;
   life: number;
   damage: number;
+  /** Ticks the shooter's view trailed the authority when this round was fired (lag compensation). */
+  lag?: number;
 }
 
 export interface Missile {
@@ -358,6 +360,10 @@ export interface CombatOptions {
   respawn?: (c: Combatant, sim: CombatSim) => FlightState;
   /** Mid-air collisions between aircraft destroy both. Default true. */
   collisions?: boolean;
+  /** Lag compensation: how many ticks behind the authority the shooter `id` sees other aircraft. */
+  lagOf?: (id: string) => number;
+  /** Lag compensation: where `c` was `lag` ticks ago; rounds fired by a lagging shooter are tested there. */
+  rewind?: (c: Combatant, lag: number) => Vec3 | null | undefined;
 }
 
 export class CombatSim {
@@ -511,7 +517,7 @@ export class CombatSim {
     const origin = v3.add(f.pos, v3.rotate(muzzle, f.quat));
     const vel = v3.add(f.vel, dir, gun.muzzleSpeed);
     const shot = this.nextId++;
-    this.bullets.push({ shot, owner: c.id, pos: origin, vel, life: gun.life, damage: gun.damage });
+    this.bullets.push({ shot, owner: c.id, pos: origin, vel, life: gun.life, damage: gun.damage, lag: this.opts.lagOf?.(c.id) ?? 0 });
     this.events.push({ type: 'fire', id: c.id, shot, tick: this.tick, origin: [...origin], vel: [...vel], seed: (this.rng.seed >>> 0) % 65536 });
   }
 
@@ -596,7 +602,7 @@ export class CombatSim {
       let hitT = 2;
       for (const c of this.combatants.values()) {
         if (!c.alive || c.id === b.owner) continue;
-        const rel = sub(c.flight.pos, b.pos);
+        const rel = sub((b.lag && this.opts.rewind?.(c, b.lag)) || c.flight.pos, b.pos);
         // Cheap reject: rounds cover about 25 m per step.
         if (Math.abs(rel[0]) > 80 || Math.abs(rel[1]) > 80 || Math.abs(rel[2]) > 80) continue;
         const ca = closestApproach(rel, sub(c.flight.vel, b.vel), dt);
