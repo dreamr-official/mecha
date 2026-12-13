@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {
+  AIRCRAFT,
   LOADOUT, SNAPSHOT_RATE, heightAt, stepBullet, stepFlare, stepMissile, v3,
   type CombatSim, type GameEvent, type MissileSpec, type Vec3,
 } from '@mach/shared';
@@ -248,7 +249,10 @@ export class CombatEffects implements System {
         break;
       }
       case 'spawn':
-        if (ent) viewOf(ent.object)?.setDestroyed(false);
+        if (ent) {
+          ent.hp = AIRCRAFT[ent.aircraft].hp;
+          viewOf(ent.object)?.setDestroyed(false);
+        }
         break;
     }
   }
