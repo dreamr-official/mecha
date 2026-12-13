@@ -176,6 +176,7 @@ export class InputSystem implements System {
       (e) => {
         if (!controls.mouseAim) return;
         this.throttle = clamp(this.throttle - Math.sign(e.deltaY) * 0.1, 0, 1);
+        controls.device = 'mouse';
         e.preventDefault();
       },
       { passive: false },
@@ -318,9 +319,12 @@ export class InputSystem implements System {
         v.set(0, 0, -1).applyQuaternion(controls.aim);
         const dir: Vec3 = [v.x, v.y, v.z];
         steerToward(p.flight, AIRCRAFT[p.aircraft], dir, steering);
-        if (kp === 0) pitch = clamp(pitch + steering.pitch, -1, 1);
-        if (kr === 0) roll = clamp(roll + steering.roll, -1, 1);
-        if (ky === 0) yaw = clamp(yaw + steering.yaw, -1, 1);
+        // A gamepad flies by hand: the aim only takes over again once the mouse moves.
+        if (controls.device !== 'gamepad') {
+          if (kp === 0) pitch = clamp(pitch + steering.pitch, -1, 1);
+          if (kr === 0) roll = clamp(roll + steering.roll, -1, 1);
+          if (ky === 0) yaw = clamp(yaw + steering.yaw, -1, 1);
+        }
       }
     }
 
