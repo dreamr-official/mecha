@@ -325,7 +325,8 @@ export class Menu {
 
   private renderFlight() {
     this.plan.room = this.isPrivate ? this.privateCode : OPEN_ROOM;
-    const codeOk = !this.isPrivate || this.privateCode.length >= 3;
+    // 'OPEN' names the public sky, so it cannot be a private code.
+    const codeOk = !this.isPrivate || (this.privateCode.length >= 3 && this.privateCode !== OPEN_ROOM.toUpperCase());
     this.launchBtn.disabled = !codeOk;
     this.copyBtn.style.visibility = codeOk ? 'visible' : 'hidden';
     this.refreshers.forEach((fn) => fn());
