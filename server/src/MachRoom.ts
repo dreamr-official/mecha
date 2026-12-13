@@ -19,6 +19,12 @@ const bytesOf = (m: unknown): Uint8Array | null => (m instanceof Uint8Array ? m 
  * edge: joins, drops, reconnects, input intake, snapshot and event fan-out, clock pongs.
  */
 export class MachRoom extends Room {
+  /** Live rooms, for the /stats endpoint. */
+  static readonly live = new Set<MachRoom>();
+  /** Tick cost over the current and the last full 10 s window. */
+  private load = { ticks: 0, ms: 0, max: 0, skipped: 0, since: performance.now() };
+  private lastLoad = { tickMs: 0, maxTickMs: 0, ticksPerSecond: 0, skippedTicks: 0 };
+
   /** Aircraft state travels in hand-packed snapshots, not Colyseus schema patches. */
   override patchRate = null;
   readonly world = new World();
@@ -64,8 +70,23 @@ export class MachRoom extends Room {
     });
     this.onMessage(C2S.bots, (_client, m: BotsMsg) => this.world.setBots(Number(m?.count) || 0));
 
+    MachRoom.live.add(this);
     this.lastUpdate = performance.now();
     this.setSimulationInterval(() => this.update(), TICK_MS);
+  }
+
+  override onDispose() {
+    MachRoom.live.delete(this);
+  }
+
+  /** Simulation cost over the last full 10 s: mean and worst ms per tick (budget 16.7), ticks run per second, ticks dropped. */
+  stats() {
+    const pilots = [...this.world.pilots.values()];
+    const r = (v: number) => Math.round(v * 1000) / 1000;
+    return {
+      code: this.code, humans: pilots.filter((p) => !p.ai).length, bots: pilots.filter((p) => p.ai).length,
+      tickMs: r(this.lastLoad.tickMs), maxTickMs: r(this.lastLoad.maxTickMs), ticksPerSecond: r(this.lastLoad.ticksPerSecond), skippedTicks: this.lastLoad.skippedTicks,
+    };
   }
 
   /** Milliseconds on the simulation clock: tick N begins at N × 1000 / TICK_RATE. */
@@ -115,13 +136,26 @@ export class MachRoom extends Room {
     this.lastUpdate = now;
     let steps = Math.floor(this.acc / TICK_MS);
     this.acc -= steps * TICK_MS;
-    if (steps > MAX_CATCH_UP) steps = MAX_CATCH_UP;
+    if (steps > MAX_CATCH_UP) {
+      this.load.skipped += steps - MAX_CATCH_UP;
+      steps = MAX_CATCH_UP;
+    }
     for (let i = 0; i < steps; i++) {
+      const t0 = performance.now();
       this.world.step();
       this.tickStart = performance.now();
       if (this.world.tick % SNAPSHOT_EVERY === 0) this.sendSnapshots();
+      const ms = performance.now() - t0;
+      this.load.ticks++;
+      this.load.ms += ms;
+      if (ms > this.load.max) this.load.max = ms;
     }
     this.flush();
+    if (now - this.load.since >= 10_000) {
+      const l = this.load;
+      this.lastLoad = { tickMs: l.ticks ? l.ms / l.ticks : 0, maxTickMs: l.max, ticksPerSecond: (l.ticks * 1000) / (now - l.since), skippedTicks: l.skipped };
+      this.load = { ticks: 0, ms: 0, max: 0, skipped: 0, since: now };
+    }
   }
 
   private sendSnapshots() {

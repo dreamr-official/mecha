@@ -30,6 +30,12 @@ Merging to `main` does not deploy anything until step A below has been done once
 - If the client is hosted elsewhere (section B) it loads at once and `NetClient` reports the state `waking` until the server answers, for up to two minutes, then connects. The menu should call `NetClient.prewarm()` when it opens so the server is already starting while the pilot picks an aircraft.
 - Rooms live in memory. A redeploy or a sleep ends every match in progress; pilots rejoin with the same link.
 - Free plan limits (from Render's docs, not measured): 512 MB RAM, 0.1 CPU, 750 instance hours a month. In Docker locally the server idles at about 36 MB.
+- Load. Measured in Docker with `--cpus=0.1` (the free plan's share), three pilots and three AI aircraft: 0.2 to 0.3 ms per 60 Hz tick (budget 16.7 ms), 60 ticks a second held, 4 to 5 % of one core for the whole process. One full room fits; a second full room at the same time would reach the limit. `npx tsx server/bench/tick.ts` measures the simulation alone.
+- To see the load of a running server (CPU since the previous call, memory, and per room the mean and worst tick time over the last 10 s, ticks per second and ticks dropped):
+
+  ```
+  curl https://mach-xxxx.onrender.com/stats
+  ```
 
 ## B. Optional: client on Cloudflare Pages, server on Render
 
