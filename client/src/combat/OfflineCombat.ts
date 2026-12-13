@@ -74,7 +74,7 @@ export class OfflineCombat implements System {
     const sim = (this.sim = new CombatSim({ seed: (Math.random() * 1e9) | 0 }));
     sim.add({ id: p.id, aircraft: p.aircraft, flight: p.flight, input: ctx.input, team: 1 });
     viewOf(p.object)?.setHostile(false);
-    const picks = ROSTER.filter((r) => (r.team === 1 ? this.wingman : Number(r.id.slice(3)) < this.hostiles));
+    const picks = ROSTER.filter((r) => (r.team === 1 ? this.wingman : Number(r.id.slice('solo-'.length)) < this.hostiles));
     picks.forEach((r, i) => {
       const a = (i / picks.length) * Math.PI * 2 + 0.6;
       const range = r.team === 1 ? 120 : 4200;
