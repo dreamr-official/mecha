@@ -2,7 +2,7 @@ import { Client, type Room } from '@colyseus/sdk';
 import { Quaternion } from 'three';
 import {
   AIRCRAFT, C2S, ERR_ROOM_FULL, ROOM_NAME, S2C, SNAPSHOT_RATE, TICK_RATE, createFlightState, decodeFire, decodeMissiles, decodePong, decodeSnapshot, encodeEcho, encodeInput, encodePing,
-  deriveTelemetry, quantizeInput, spawnState, stepFlight,
+  deriveTelemetry, heightAt, quantizeInput, spawnState, stepFlight,
   type MissileSnapshot,
   type BotsMsg, type GameEvent, type JoinOptions, type PlayerInfo, type RosterMsg, type SnapshotMsg, type WelcomeMsg,
 } from '@mach/shared';
@@ -369,8 +369,10 @@ export class NetClient implements System {
   private onEvent(e: GameEvent) {
     const ctx = this.ctx;
     if (!ctx) return;
-    // LocalFlight already raised the local pilot's own terrain crash.
-    if (e.id === this.selfId && e.type === 'destroyed' && !e.by) return;
+    // LocalFlight already raised the local pilot's own terrain crash (the server may credit it to an attacker).
+    const f = ctx.player?.flight;
+    const wrecked = !!f && f.pos[1] < heightAt(f.pos[0], f.pos[2]) + 3;
+    if (e.id === this.selfId && e.type === 'destroyed' && (!e.by || wrecked)) return;
     const mapped = { ...e, id: this.entityId(e.id) } as GameEvent;
     if ('by' in mapped && mapped.by) mapped.by = this.entityId(mapped.by);
     if ('target' in mapped && mapped.target) mapped.target = this.entityId(mapped.target);
