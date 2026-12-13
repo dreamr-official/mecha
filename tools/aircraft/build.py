@@ -45,6 +45,19 @@ def pylon(af, pos, length=1.6, depth=0.28, name='pylon'):
     return p
 
 
+def pod(af, name, x, y, z0, z1, r, flat=1.0):
+    """Slim pointed body: wingtip rails, tail stingers, sensor pods. Mirrored when off the centreline."""
+    b = Body([(z0, 0.02, 0.02, -0.02, 0, 2, 2), (lerp(z0, z1, 0.18), r, r * flat, -r * flat, 0, 2, 2), (lerp(z0, z1, 0.8), r, r * flat, -r * flat, 0, 2, 2),
+              (z1, r * 0.35, r * 0.35 * flat, -r * 0.35 * flat, 0, 2, 2)], x0=x, y0=y)
+    p = Part(name, 'hull')
+    af.body(b, n=10, per=2, paint=False, part=p)
+    if x:
+        af.both(p)
+    else:
+        af.parts.append(p)
+    return p
+
+
 def lights(af, tip, tail):
     af.empty('light_R', tip, mirror=True)
     af.empty('light_tail', tail)
@@ -131,6 +144,11 @@ def phantom():
     af.both(main)
     for c in ctrls:
         af.both(c)
+    # From behind: wingtip rails, canted ventral fins and a sensor stinger between the engines.
+    pod(af, 'rail_R', 5.52, -0.13, 2.9, 5.9, 0.085)
+    pod(af, 'stinger', 0.0, 0.2, 5.6, 9.3, 0.2, 0.7)
+    vroot, vtip = station((1.3, -0.42, 4.3), 2.5, 0.04), station((1.95, -1.4, 5.7), 0.9, 0.04)
+    af.both(af.wing('ventral_R', [vroot, vtip], spars=(), paint=False)[0])
     cant = math.radians(24)
     froot = station((1.42, 0.46, 2.5), 3.7, 0.045)
     ftip = station((1.42 + 2.55 * math.tan(cant), 0.46 + 2.55, 5.2), 1.25, 0.04)
@@ -201,6 +219,9 @@ def viper():
     fin, rud = af.wing('fin', [froot, f1, f2, ftip], {1: ('rudder_C', 'rudder', 0.68)}, uv='side', spars=(0.2,), mirror=False)
     vroot, vtip = station((0.62, -0.5, 3.6), 2.2, 0.04), station((1.15, -1.3, 4.9), 0.8, 0.04)
     af.both(af.wing('ventral_R', [vroot, vtip], spars=(), paint=False)[0])
+    pod(af, 'rail_R', 4.02, 0.12, -1.3, 1.5, 0.075)
+    # Fairings either side of the nozzle carry the airbrakes and give the tail a broader, layered outline.
+    pod(af, 'fairing_R', 0.86, 0.1, 3.4, 7.2, 0.2, 0.8)
     gun_port(af, (0.0, -0.36, -5.0), 0.1)
     af.empty('muzzle_C', (0.0, -0.36, -5.1))
     af.both(pylon(af, (2.3, -0.2, 1.3), 1.4, name='pylon0_R'))
@@ -263,6 +284,7 @@ def titan():
     for i, x in enumerate((-2.2, -0.75, 0.75, 2.2)):
         nacelle(af, x, 0.62, -2.2, 4.4, 0.5, hull, intake=True)
         af.nozzle_round('nozzle_%d' % i, (x, 0.62, 5.5), 0.44, 1.3, n=16)
+    pod(af, 'tippod_R', 8.55, 0.0, 0.6, 4.4, 0.17)
     for i, (x, y, z) in enumerate(((0.5, -0.72, -8.0), (0.95, -0.8, -7.2))):
         for sx in (1, -1):
             gun_port(af, (sx * x, y, z), 0.085, 1.2)
@@ -311,6 +333,10 @@ def ghost():
     af.both(main)
     for c in ctrls:
         af.both(c)
+    # Tailless, so the outline comes from a beaver tail: two stingers flanking the slot, and low canted fins.
+    pod(af, 'stinger_R', 1.15, 0.04, 3.6, 7.3, 0.17, 0.6)
+    gfr, gft = station((1.3, 0.12, 3.9), 2.3, 0.04), station((2.15, 1.0, 5.6), 0.8, 0.035)
+    af.both(af.wing('fin_R', [gfr, gft], spars=(), paint=False)[0])
     for sx in (1, -1):
         gun_port(af, (sx * 1.1, -0.02, -4.2), 0.07, 0.8)
         af.empty('muzzle_%s' % ('R' if sx > 0 else 'L'), (sx * 1.1, -0.02, -4.3))

@@ -161,7 +161,7 @@ export class AircraftView {
     this.body.add(this.lights);
     this.setHostile(this.hostile);
     this.lastTips = f.tips.map(() => new THREE.Vector3());
-    this.stats = { triangles: f.triangles, drawCalls: f.parts.length + f.surfaces.length + f.engines.length + 1 + (this.shimmer ? 1 : 0) };
+    this.stats = { triangles: f.triangles, drawCalls: f.parts.length + f.surfaces.length + f.engines.length * 2 + 1 + (this.shimmer ? 1 : 0) };
   }
 
   /** Friendly aircraft wear cold paint and lights; hostile ones are the only saturated warm thing in the sky. */
