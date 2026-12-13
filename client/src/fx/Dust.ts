@@ -58,7 +58,8 @@ function streakMaterial(): THREE.ShaderMaterial {
         a *= smoothstep(2.0, 9.0, dist) * (1.0 - smoothstep(0.35 * B, 0.5 * B, dist));
         // A streak spreads the same grain over its length.
         a *= 0.8 / (1.0 + 0.08 * len);
-        vColor = vec4(dustRadiance(centre, -toCam / dist), a);
+        vec4 hz = transparentHaze(centre, cameraPosition);
+        vColor = vec4(dustRadiance(centre, -toCam / dist) * hz.a + hz.rgb, a);
         vAcross = position.y;
         gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
       }`,
@@ -107,7 +108,8 @@ function sheetMaterial(heightTex: THREE.Texture): THREE.ShaderMaterial {
         // Patches of calm air between gust fronts.
         a *= smoothstep(0.42, 0.62, texture2D(uNoiseTex, xz / 5200.0 + uTime * 0.0006).r);
         a *= step(max(abs(xz.x), abs(xz.y)), INNER_HALF - 200.0);
-        vColor = dustRadiance(centre + vec3(0.0, h * 0.5, 0.0), -toCam / dist);
+        vec4 hz = transparentHaze(centre + vec3(0.0, h * 0.5, 0.0), cameraPosition);
+        vColor = dustRadiance(centre + vec3(0.0, h * 0.5, 0.0), -toCam / dist) * hz.a + hz.rgb;
         vUv = position.xy + 0.5;
         vParams = vec3(a, aSeed.x * 7.0 + aSeed.y * 3.0, age);
         gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);

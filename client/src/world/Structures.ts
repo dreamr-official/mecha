@@ -209,6 +209,13 @@ void main() {
   // Perturb the normal with the texture, in the face's tangent frame.
   vec3 T = topFace ? vec3(1.0, 0.0, 0.0) : normalize(cross(vec3(0.0, 1.0, 0.0), N));
   vec3 B = cross(N, T);
+  // Shells are stiffened by vertical ribs every few metres, plating by its seams.
+  float rib = 0.0;
+  if (cyl && !topFace) {
+    float ru = fract(uv.x / 5.0) - 0.5;
+    rib = clamp(0.35 / max(fwidth(uv.x), 1e-3), 0.0, 1.0);
+    nt.x += rib * 1.4 * ru * (1.0 - smoothstep(0.06, 0.12, abs(ru)));
+  }
   vec3 n = normalize(N + (T * nt.x + B * nt.y) * 0.5);
 
   vec3 V = normalize(cameraPosition - vWorld);
@@ -238,6 +245,24 @@ void main() {
   vec3 R = reflect(-V, n);
   float fr = f0 + (1.0 - f0) * pow(1.0 - max(dot(n, V), 0.0), 5.0);
   color += skyRadiance(normalize(vec3(R.x, abs(R.y) + 0.02, R.z))) * fr * (1.0 - rough) * (1.0 - rough) * ao * (mat == 4 ? 0.9 : 0.6);
+
+  // Work lights: warm lamps on the module, a row under the roof line and a row above the ground.
+  if (!topFace && mat <= 2 && vSize.y > 20.0) {
+    float fromRoof = vSize.y - vLocal.y;
+    float fromGround = vLocal.y + vSize.y;
+    float row = fromRoof < fromGround ? fromRoof - 7.0 : fromGround - 13.0;
+    float lit = step(0.5, hash21(vec2(pid.x, fromRoof < fromGround ? 1.0 : 2.0) + seed * 57.0));
+    vec2 d = vec2((fract(uv.x / 30.0) - 0.5) * 30.0, row);
+    float r = length(d);
+    float fw = max(fwidth(uv.x), fwidth(uv.y));
+    // A lamp under a pixel across is spread over that pixel rather than lost.
+    float radius = max(0.45, 0.9 * fw);
+    float core = (1.0 - smoothstep(radius * 0.5, radius, r)) * min(1.0, 0.45 / radius);
+    // The pool it throws down the wall, visible wherever the sun is not.
+    float pool = step(0.0, d.y) * exp(-length(d * vec2(1.0, 0.4)) / 3.5) * (1.0 - smoothstep(4.0, 40.0, fw));
+    vec3 lamp = vec3(1.0, 0.56, 0.22);
+    color += lit * lamp * (core * 26.0 + pool * 1.6 * albedo);
+  }
 
   gl_FragColor = vec4(surfaceOutput(color, vWorld), 1.0);
   ${OUTPUT_GLSL}
@@ -312,6 +337,42 @@ function dress(density: number): Drawn[] {
         }
       }
       return;
+    }
+    // Service runs: ducts along one wall with risers up to the roof, and a railed gallery round the building.
+    if (p.taper === 1 && height >= 60) {
+      const alongX = lx >= lz;
+      const len = alongX ? lx : lz;
+      const side = rand() < 0.5 ? -1 : 1;
+      const runs = 1 + Math.floor(rand() * 3);
+      for (let i = 0; i < runs; i++) {
+        const h = 16 + i * 3.4 + rand() * 0.6;
+        const t = 1.1 - i * 0.25;
+        const material = i === 0 ? StructMaterial.Rust : StructMaterial.Steel;
+        if (alongX) add('box', material, 0, base + h, side * (p.hz + t), p.hx - 4, t, t);
+        else add('box', material, side * (p.hx + t), base + h, 0, t, t, p.hz - 4);
+      }
+      for (let o = -len / 2 + 22; o < len / 2 - 8; o += 60 + Math.floor(rand() * 3) * 30) {
+        const up = (height - 16) / 2;
+        if (alongX) add('box', StructMaterial.Rust, o, base + 16 + up, side * (p.hz + 0.9), 0.9, up, 0.9);
+        else add('box', StructMaterial.Rust, side * (p.hx + 0.9), base + 16 + up, o, 0.9, up, 0.9);
+      }
+      for (let h = 45; h < height - 20; h += 90) {
+        add('box', StructMaterial.Steel, 0, base + h, 0, p.hx + DRESS_REACH, 0.25, p.hz + DRESS_REACH);
+        add('box', StructMaterial.Steel, 0, base + h + 1.3, 0, p.hx + DRESS_REACH, 0.12, p.hz + DRESS_REACH);
+      }
+    }
+    // A broken parapet: upstands on the module along the roof edge.
+    if (height >= 60) {
+      for (const [len, alongX] of [[lx * p.taper, true], [lz * p.taper, false]] as const) {
+        for (let o = -len / 2 + 7.5; o < len / 2 - 4; o += 15) {
+          const h = 1.5 + 3.5 * rand() * rand();
+          if (rand() < 0.35) continue;
+          for (const side of [-1, 1]) {
+            if (alongX) add('box', p.material, o, top + h, side * (p.hz * p.taper - 1.2), 4.5, h, 1.2);
+            else add('box', p.material, side * (p.hx * p.taper - 1.2), top + h, o, 1.2, h, 4.5);
+          }
+        }
+      }
     }
     // Plinth and cornice.
     add('box', StructMaterial.Concrete, 0, base + 5, 0, p.hx + DRESS_REACH, 5, p.hz + DRESS_REACH, at(10));

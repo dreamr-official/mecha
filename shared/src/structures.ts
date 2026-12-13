@@ -248,6 +248,11 @@ function refinery(cx: number, cz: number): void {
           const h = big ? 60 : 36 + 24 * r();
           cyl('refinery', r() < 0.6 ? StructMaterial.Rust : StructMaterial.Ivory, x + ox, g + h / 2 - 3, z + oz, 33, h / 2 + 3);
         }
+        // A manifold tower between the four, with walkways out to the tank roofs.
+        const top = big ? 60 : 36;
+        part('refinery', StructMaterial.Steel, x, z, 0, 0, g - 3, 0, 12, top + 18, 12);
+        part('refinery', StructMaterial.Steel, x, z, Math.PI / 4, 0, g + top - 3, 0, 96, 3, 6);
+        part('refinery', StructMaterial.Steel, x, z, -Math.PI / 4, 0, g + top - 3, 0, 96, 3, 6);
       } else if (kind < 0.44) {
         // Cracking unit: process block with columns.
         const h = 90 + 30 * Math.floor(r() * 4);
@@ -255,11 +260,17 @@ function refinery(cx: number, cz: number): void {
         cyl('refinery', StructMaterial.Steel, x + 45, g + (h + 60) / 2, z - 40, 13, (h + 60) / 2);
         cyl('refinery', StructMaterial.Steel, x + 45, g + h * 0.4, z + 10, 10, h * 0.4);
         cyl('refinery', StructMaterial.Rust, x + 45, g + h * 0.3, z + 48, 16, h * 0.3);
+        // A set-back upper works, and decks from the block out to its columns.
+        part('refinery', StructMaterial.Concrete, x, z, 0, -36, g + h - 3, -15, 36, 45, 60);
+        cyl('refinery', StructMaterial.Soot, x - 36, g + h - 3 + 30, z + 36, 5, 30, 0.7);
+        for (let f = 1; f * 60 < h; f++) part('refinery', StructMaterial.Steel, x, z, 0, 21, g + f * 60 - 3, -15, 48, 3, 78);
       } else if (kind < 0.56) {
         // Stack on a plinth.
         const h = 240 + 30 * Math.floor(r() * 6);
         part('refinery', StructMaterial.Concrete, x, z, 0, 0, g - 3, 0, 90, 33, 90);
         cyl('refinery', StructMaterial.Soot, x, g + 30 + h / 2, z, 15, h / 2, 0.6);
+        // Buttresses bracing the foot of the stack.
+        for (const yaw of [0, Math.PI / 2]) part('refinery', StructMaterial.Concrete, x, z, yaw, 0, g + 30, 0, 66, 60, 9, 0.5);
       } else if (kind < 0.72) {
         // Sphere farm stand-in: squat pressure vessels on a slab.
         part('refinery', StructMaterial.Concrete, x, z, 0, 0, g - 3, 0, 150, 12, 150);
@@ -270,6 +281,8 @@ function refinery(cx: number, cz: number): void {
         const h = 30 + 30 * Math.floor(r() * 2);
         part('refinery', r() < 0.5 ? StructMaterial.Ivory : StructMaterial.Concrete, x, z, 0, 0, g - 3, 0, 150, h, 120);
         part('refinery', StructMaterial.Steel, x, z, 0, 0, g + h - 3, 0, 150, 9, 30);
+        // Vent stacks along the ridge.
+        for (const ox of [-54, -18, 18, 54]) cyl('refinery', StructMaterial.Rust, x + ox, g + h + 6 + 18, z + 39, 4.5, 18);
       } else {
         // Derelict frame: a tower of open floors.
         const floors = 4 + Math.floor(r() * 5);

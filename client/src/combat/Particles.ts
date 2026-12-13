@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { TRANSPARENT_HAZE_GLSL, hazeUniforms } from '../world/atmosphere';
 import { EXPOSURE } from '../fx/PostFX';
 import type { QualityTier } from '../fx/quality';
 
@@ -38,6 +39,7 @@ export const style = (s: Partial<ParticleStyle>): ParticleStyle => ({
 const STRIDE = 20;
 
 const vertex = /* glsl */ `
+${TRANSPARENT_HAZE_GLSL}
 attribute vec4 aStart;
 attribute vec4 aVel;
 attribute vec4 aShape;
@@ -49,6 +51,7 @@ varying vec4 vColor;
 varying vec4 vInfo; // age 0..1, glow, shape, seed
 varying float vDepth;
 varying float vSize;
+varying vec4 vHaze;
 
 void main() {
   float age = uTime - aStart.w;
@@ -87,6 +90,8 @@ void main() {
   vColor = aColor;
   vInfo = vec4(t, aMisc.y, aMisc.w, seed);
   vDepth = -mv.z;
+  // Smoke is drawn after the world's haze pass, so it takes the haze of its own distance here.
+  vHaze = transparentHaze(p, cameraPosition);
 }`;
 
 const fragment = /* glsl */ `
@@ -101,6 +106,7 @@ varying vec4 vColor;
 varying vec4 vInfo;
 varying float vDepth;
 varying float vSize;
+varying vec4 vHaze;
 
 void main() {
   float t = vInfo.x;
@@ -141,6 +147,7 @@ void main() {
   float cover = a * (1.0 - glow * (shape < 0.5 ? 0.45 : 1.0));
   vec3 rgb = col * a;
   rgb = mix(rgb, uFogColor * cover, fog);
+  rgb = rgb * vHaze.a + vHaze.rgb * cover;
   gl_FragColor = vec4(rgb, cover);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -218,7 +225,7 @@ export class Particles {
     this.material = new THREE.ShaderMaterial({
       vertexShader: vertex, fragmentShader: fragment,
       uniforms: {
-        uTime: { value: 0 }, uNoise: { value: getNoise() },
+        ...hazeUniforms, uTime: { value: 0 }, uNoise: { value: getNoise() },
         uSunView: { value: new THREE.Vector3(0, 1, 0) }, uSunColor: { value: new THREE.Color(1.25, 1.12, 0.95) },
         uAmbient: { value: new THREE.Color(0.42, 0.45, 0.5) },
         uFogColor: { value: new THREE.Color(0.8, 0.8, 0.8) }, uFogDensity: { value: 0 },

@@ -325,7 +325,20 @@ void main() {
     // rgb: blend of the flat-lying materials, a: cliff, whose colour depends on height and cannot be baked.
     vec4 m = gridSample(uMacro, uMacroOuter);
     TAP(1)
-    albedo = mix(m.rgb, strataColor(P, 0.0), m.a) * farW;
+    vec3 cliffCol = strataColor(P, 0.0);
+    if (m.a > 0.05) {
+      // One sample of the rock at its coarse scale, on the face's dominant axis: distant walls keep their relief.
+      bool alongX = abs(N.x) > abs(N.z);
+      vec2 cu = alongX ? P.zy : P.xy;
+      vec2 cdx = alongX ? gDx.zy : gDx.xy;
+      vec2 cdy = alongX ? gDy.zy : gDy.xy;
+      vec3 rock = textureGrad(uAlbedo, vec3(cu / 370.0, 1.0), cdx / 370.0, cdy / 370.0).rgb / uMean[1];
+      TAP(1)
+      cliffCol *= rock;
+      // Dark rock is rock in a crevice.
+      ao *= mix(1.0, smoothstep(0.35, 1.0, dot(rock, vec3(0.3333))), m.a * farW * 0.6);
+    }
+    albedo = mix(m.rgb, cliffCol, m.a) * farW;
   }
   if (farW < 1.0) {
     vec4 mask = gridSample(uMask, uMaskOuter);

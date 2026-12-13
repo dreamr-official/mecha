@@ -23,25 +23,7 @@ export const atmosphere = {
 
 export const INNER_HALF = (GRID_SIZE * GRID_SPACING) / 2;
 
-/** Sky lookup, haze and terrain shadow. Needs the uniforms declared by ATMOSPHERE_UNIFORMS_GLSL. */
-export const ATMOSPHERE_GLSL = /* glsl */ `
-#ifndef PI
-#define PI 3.14159265359
-#endif
-uniform vec3 uSunDir;
-uniform vec3 uSunColor;
-uniform vec3 uSkyAmbient;
-uniform vec3 uGroundBounce;
-uniform sampler2D uSkyTex;
-uniform sampler2D uShadowTex;
-uniform sampler2D uShaftTex;
-uniform sampler2D uNoiseTex;
-uniform vec4 uHaze;
-uniform float uTime;
-
-const float INNER_HALF = ${INNER_HALF.toFixed(1)};
-const float GRID_N = ${GRID_SIZE.toFixed(1)};
-
+const SKY_LOOKUP_GLSL = /* glsl */ `
 // The baked sky spends most of its rows near the horizon, where the gradients are.
 vec2 skyUv(vec3 d) {
   float el = asin(clamp(d.y, -1.0, 1.0));
@@ -49,23 +31,9 @@ vec2 skyUv(vec3 d) {
   return vec2(atan(d.z, d.x) / (2.0 * PI) + 0.5, v);
 }
 vec3 skyRadiance(vec3 d) { return textureLod(uSkyTex, skyUv(d), 0.0).rgb; }
+`;
 
-// Height of the terrain's sun-shadow volume above the terrain surface at xz. 0 where sunlit.
-float shadowDepth(vec2 xz) {
-  vec2 uv = (xz + INNER_HALF) / (2.0 * INNER_HALF) + 0.5 / GRID_N;
-  return textureLod(uShadowTex, uv, 0.0).r;
-}
-// Absolute height of the shadow volume (coarse); points below it are in terrain shadow.
-float shadowCeiling(vec2 xz) {
-  vec2 uv = (xz + INNER_HALF) / (2.0 * INNER_HALF);
-  return textureLod(uShaftTex, uv, 0.0).r;
-}
-// Sun visibility for a point 'above' metres over the terrain surface.
-float terrainShadow(vec2 xz, float above) {
-  float d = shadowDepth(xz) - above;
-  return 1.0 - smoothstep(0.4, 5.0, d);
-}
-
+const HAZE_CORE_GLSL = /* glsl */ `
 // Optical depth of an exponential layer (density exp(-y/h)) along a ray of length d.
 float layerDepth(float y0, float dy, float d, float h) {
   float k = dy / h;
@@ -92,7 +60,81 @@ vec4 hazeTransmittance(vec3 cam, vec3 dir, float dist) {
   vec3 tau = dust * vec3(0.94, 1.0, 1.1) + ray * vec3(5.8e-6, 13.6e-6, 33.1e-6);
   return vec4(exp(-tau), 1.0 - exp(-dust));
 }
+`;
 
+/**
+ * Haze for blended effects (smoke, particles, dust), which are drawn after the screen-space haze
+ * pass and so fog themselves. Self-contained: it declares only uSkyTex and uHaze, supplied by
+ * spreading \`hazeUniforms\` into the material. Works in a vertex or a fragment shader:
+ *
+ *   vec4 h = transparentHaze(worldPosition, cameraPosition);
+ *   rgb = rgb * h.a + h.rgb * alpha;   // alpha = the fragment's coverage; rgb premultiplied or not
+ *
+ * Colours are scene-referred, the units the world is lit in.
+ */
+export const TRANSPARENT_HAZE_GLSL = /* glsl */ `
+#ifndef PI
+#define PI 3.14159265359
+#endif
+uniform sampler2D uSkyTex;
+uniform vec4 uHaze;
+${SKY_LOOKUP_GLSL}
+${HAZE_CORE_GLSL}
+// rgb: in-scattered light for a fully covering fragment, a: transmittance of the fragment's own colour.
+vec4 transparentHaze(vec3 P, vec3 cam) {
+  vec3 d = P - cam;
+  float dist = max(length(d), 1e-3);
+  vec3 dir = d / dist;
+  vec3 t = hazeTransmittance(cam, dir, dist).rgb;
+  return vec4(hazeColor(dir) * (1.0 - t), dot(t, vec3(1.0 / 3.0)));
+}
+`;
+
+/** Sky lookup, haze and terrain shadow. Needs the uniforms declared by ATMOSPHERE_UNIFORMS_GLSL. */
+export const ATMOSPHERE_GLSL = /* glsl */ `
+#ifndef PI
+#define PI 3.14159265359
+#endif
+uniform vec3 uSunDir;
+uniform vec3 uSunColor;
+uniform vec3 uSkyAmbient;
+uniform vec3 uGroundBounce;
+uniform sampler2D uSkyTex;
+uniform sampler2D uShadowTex;
+uniform sampler2D uShaftTex;
+uniform sampler2D uNoiseTex;
+uniform vec4 uHaze;
+uniform float uTime;
+
+const float INNER_HALF = ${INNER_HALF.toFixed(1)};
+const float GRID_N = ${GRID_SIZE.toFixed(1)};
+
+${SKY_LOOKUP_GLSL}
+// Height of the terrain's sun-shadow volume above the terrain surface at xz. 0 where sunlit.
+float shadowDepth(vec2 xz) {
+  vec2 uv = (xz + INNER_HALF) / (2.0 * INNER_HALF) + 0.5 / GRID_N;
+  return textureLod(uShadowTex, uv, 0.0).r;
+}
+// Absolute height of the shadow volume (coarse); points below it are in terrain shadow.
+float shadowCeiling(vec2 xz) {
+  vec2 uv = (xz + INNER_HALF) / (2.0 * INNER_HALF);
+  return textureLod(uShaftTex, uv, 0.0).r;
+}
+// Sun visibility for a point 'above' metres over the terrain surface.
+float terrainShadow(vec2 xz, float above) {
+  float d = shadowDepth(xz) - above;
+  return 1.0 - smoothstep(0.4, 5.0, d);
+}
+
+${HAZE_CORE_GLSL}
+// For blended effects: rgb in-scattered light at full coverage, a transmittance. See TRANSPARENT_HAZE_GLSL.
+vec4 transparentHaze(vec3 P, vec3 cam) {
+  vec3 d = P - cam;
+  float dist = max(length(d), 1e-3);
+  vec3 dir = d / dist;
+  vec3 t = hazeTransmittance(cam, dir, dist).rgb;
+  return vec4(hazeColor(dir) * (1.0 - t), dot(t, vec3(1.0 / 3.0)));
+}
 vec3 applyHaze(vec3 color, vec3 cam, vec3 dir, float dist, float lit) {
   vec4 t = hazeTransmittance(cam, dir, dist);
   return color * t.rgb + hazeColor(dir) * (1.0 - t.rgb) * lit;
@@ -137,6 +179,9 @@ export function setForwardHaze(on: boolean): void {
 
 /** Uniform entries every material using ATMOSPHERE_GLSL must spread into its uniforms. */
 export const atmosphereUniforms = atmosphere as unknown as Record<string, THREE.IUniform>;
+
+/** The uniforms TRANSPARENT_HAZE_GLSL needs; the same objects every world material shares. */
+export const hazeUniforms: Record<string, THREE.IUniform> = { uSkyTex: atmosphere.uSkyTex, uHaze: atmosphere.uHaze };
 
 /** Tiling RGBA noise, four independent channels of smooth value noise. */
 export function makeNoiseTexture(size = 256): THREE.DataTexture {
