@@ -1,8 +1,9 @@
 import * as THREE from 'three';
-import { AIRCRAFT, createFlightState, heightAt, stepFlight, type AircraftId } from '@mach/shared';
+import { AIRCRAFT, createFlightState, heightAt, stepFlight, type AircraftId, type FlightState } from '@mach/shared';
 import { createAircraftObject } from '../aircraft/createAircraft';
 import { controls } from '../core/Input';
 import type { AircraftEntity, GameContext, System } from '../core/types';
+import { NetClient } from '../net/NetClient';
 
 export { FlightCamera, FlightCamera as ChaseCamera } from './FlightCamera';
 
@@ -11,11 +12,15 @@ const b = new THREE.Vector3();
 const qa = new THREE.Quaternion();
 const qb = new THREE.Quaternion();
 
+const crashed = (f: FlightState) => f.pos[1] < heightAt(f.pos[0], f.pos[2]) + 3;
+
 /** Spawns the local aircraft and advances it with the shared flight model (client prediction). */
 export class LocalFlight implements System {
   // Pose before the latest fixed step, for render interpolation.
   private prevPos = new THREE.Vector3();
   private prevQuat = new THREE.Quaternion();
+  /** Crashed in a room: held where it hit until the server's respawn arrives. */
+  private wrecked = false;
 
   constructor(private aircraft: AircraftId, private name: string) {}
 
@@ -40,18 +45,36 @@ export class LocalFlight implements System {
   fixedUpdate(ctx: GameContext, dt: number) {
     const p = ctx.player;
     if (!p) return;
+    // In a room the server decides where and when a destroyed aircraft comes back.
+    const net = NetClient.current?.state;
+    const online = net === 'connected' || net === 'reconnecting';
+    if (this.wrecked) {
+      if (!crashed(p.flight)) this.placed(p);
+      else if (!online) this.respawn(p);
+      else return;
+    }
     this.prevPos.fromArray(p.flight.pos);
     this.prevQuat.fromArray(p.flight.quat);
     stepFlight(p.flight, ctx.input, AIRCRAFT[p.aircraft], dt);
-    const [x, y, z] = p.flight.pos;
-    if (y < heightAt(x, z) + 3) {
-      ctx.events.emit('game', { type: 'destroyed', id: p.id, pos: [x, y, z] });
-      p.flight = this.spawn();
-      // Mouse-aim must not steer the new aircraft back to where the old one was pointing.
-      controls.aim.fromArray(p.flight.quat);
-      this.prevPos.fromArray(p.flight.pos);
-      this.prevQuat.fromArray(p.flight.quat);
+    if (crashed(p.flight)) {
+      ctx.events.emit('game', { type: 'destroyed', id: p.id, pos: [...p.flight.pos] });
+      if (online) this.wrecked = true;
+      else this.respawn(p);
     }
+  }
+
+  private respawn(p: AircraftEntity) {
+    p.flight = this.spawn();
+    this.placed(p);
+  }
+
+  /** The aircraft has just been put somewhere new, by a local respawn or by the server. */
+  private placed(p: AircraftEntity) {
+    this.wrecked = false;
+    // Mouse-aim must not steer the new aircraft back to where the old one was pointing.
+    controls.aim.fromArray(p.flight.quat);
+    this.prevPos.fromArray(p.flight.pos);
+    this.prevQuat.fromArray(p.flight.quat);
   }
 
   update(ctx: GameContext, _dt: number, alpha: number) {
