@@ -275,15 +275,16 @@ export class Hud {
     // Central cautions, most urgent first.
     const incoming = combat?.incoming?.length ?? 0;
     let caution = '';
-    if (incoming) caution = 'MISSILE';
+    if (p.hp <= 0) caution = 'DESTROYED';
+    else if (incoming) caution = 'MISSILE';
     else if (terrainAhead(pos.x, pos.y, pos.z, f.vel)) caution = 'PULL UP';
     else if (stalling) caution = 'STALL';
     else if (combat?.lockedBy) caution = 'LOCK';
     if (caution) {
       const y = cy + 236 * s;
-      if (blink || caution === 'LOCK') {
+      if (blink || caution === 'LOCK' || caution === 'DESTROYED') {
         const half = (caution.length * 9 + 22) * s;
-        const tone: Tone = caution === 'MISSILE' || caution === 'LOCK' ? 'signal' : 'caution';
+        const tone: Tone = caution === 'PULL UP' || caution === 'STALL' ? 'caution' : 'signal';
         this.poly([cx - half, y - 13 * s, cx + half, y - 13 * s, cx + half, y + 13 * s, cx - half, y + 13 * s], true, tone);
         this.text(caution, cx, y + 0.5, { size: 13, weight: 700, align: 'center', tone, track: 0.18 });
       }
