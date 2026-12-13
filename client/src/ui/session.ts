@@ -94,9 +94,11 @@ export function planFromQuery(search: string, fallback: FlightPlan): FlightPlan 
   };
 }
 
-export function planToQuery(plan: FlightPlan): string {
-  const q = new URLSearchParams();
+/** `search` is the current query: parameters the plan does not own (bots, netdebug, lag) carry over. */
+export function planToQuery(plan: FlightPlan, search = ''): string {
+  const q = new URLSearchParams(search);
   if (plan.room !== OPEN_ROOM) q.set('room', plan.room);
+  else q.delete('room');
   q.set('name', plan.name);
   q.set('aircraft', plan.aircraft);
   return `?${q}`;
@@ -134,7 +136,7 @@ export class NetSession implements SessionAdapter {
     if (plan.name !== this.plan.name || plan.aircraft !== this.plan.aircraft) this.apply({ name: plan.name, aircraft: plan.aircraft });
     Object.assign(this.plan, plan);
     // Keep the address in step, so a refresh comes back as the same pilot.
-    try { history.replaceState(null, '', `${this.loc.pathname}${planToQuery(plan)}`); } catch { /* not essential */ }
+    try { history.replaceState(null, '', `${this.loc.pathname}${planToQuery(plan, this.loc.search)}`); } catch { /* not essential */ }
   }
 
   connect() {
@@ -157,7 +159,7 @@ export class NetSession implements SessionAdapter {
   }
 
   leave() {
-    const home = `${this.loc.pathname}${planToQuery({ ...this.plan, room: OPEN_ROOM })}`;
+    const home = `${this.loc.pathname}${planToQuery({ ...this.plan, room: OPEN_ROOM }, this.loc.search)}`;
     const go = () => this.loc.assign(home);
     const n = this.net();
     if (n) void Promise.race([n.leave().catch(() => undefined), new Promise((r) => setTimeout(r, 800))]).then(go);
