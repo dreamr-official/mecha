@@ -98,6 +98,24 @@ export interface Shared {
   reverb: AudioNode;
 }
 
+/**
+ * Output ceiling: transparent below -2.5 dBFS, then bends so nothing leaves above -0.5 dBFS.
+ * The curve spans four times full scale because a shaper clamps anything outside its table.
+ */
+export function ceiling(ac: BaseAudioContext): [GainNode, WaveShaperNode] {
+  const RANGE = 4, KNEE = 0.75, TOP = 0.94;
+  const curve = new Float32Array(8193);
+  for (let i = 0; i < curve.length; i++) {
+    const x = ((i / (curve.length - 1)) * 2 - 1) * RANGE;
+    const a = Math.abs(x);
+    curve[i] = Math.sign(x) * (a <= KNEE ? a : KNEE + (TOP - KNEE) * Math.tanh((a - KNEE) / (TOP - KNEE)));
+  }
+  const shaper = ac.createWaveShaper();
+  shaper.curve = curve;
+  shaper.oversample = '4x';
+  return [gain(ac, 1 / RANGE), shaper];
+}
+
 export function loop(ac: BaseAudioContext, buffer: AudioBuffer, rate = 1): AudioBufferSourceNode {
   const src = ac.createBufferSource();
   src.buffer = buffer;

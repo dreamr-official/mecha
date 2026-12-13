@@ -20,6 +20,25 @@ export const SAMPLE_PATHS = {
 
 export type SampleId = keyof typeof SAMPLE_PATHS;
 
+const LOOPS = new Set<SampleId>(['afterburner', 'thrust', 'windStrong', 'windDesert']);
+
+/** Crossfades the last 50 ms of a loop into its first 50 ms and drops the tail, so the wrap is continuous. */
+function blendSeam(ac: BaseAudioContext, b: AudioBuffer): AudioBuffer {
+  const n = Math.min(b.length >> 2, Math.floor(b.sampleRate * 0.05));
+  const out = ac.createBuffer(b.numberOfChannels, b.length - n, b.sampleRate);
+  for (let c = 0; c < b.numberOfChannels; c++) {
+    const d = b.getChannelData(c);
+    const o = out.getChannelData(c);
+    o.set(d.subarray(0, o.length));
+    // Equal-power, because the two ends of a noise recording are uncorrelated.
+    for (let i = 0; i < n; i++) {
+      const t = (i / n) * Math.PI / 2;
+      o[i] = d[i] * Math.sin(t) + d[o.length + i] * Math.cos(t);
+    }
+  }
+  return out;
+}
+
 export class SampleBank {
   private buffers = new Map<SampleId, AudioBuffer>();
   private waiting = new Map<SampleId, ((b: AudioBuffer) => void)[]>();
@@ -36,7 +55,8 @@ export class SampleBank {
       const res = await fetch(this.base + SAMPLE_PATHS[id]);
       // A dev server answers unknown paths with index.html; only accept audio.
       if (!res.ok || !(res.headers.get('content-type') ?? '').includes('audio')) return;
-      const buffer = await this.ac.decodeAudioData(await res.arrayBuffer());
+      const decoded = await this.ac.decodeAudioData(await res.arrayBuffer());
+      const buffer = LOOPS.has(id) ? blendSeam(this.ac, decoded) : decoded;
       this.buffers.set(id, buffer);
       this.waiting.get(id)?.forEach((fn) => fn(buffer));
       this.waiting.delete(id);

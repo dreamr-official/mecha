@@ -155,14 +155,14 @@ export class Hud {
     p.arc(x, y, r, from, to);
   }
 
-  /** Strokes everything queued so far: a dark under-stroke keeps lines legible against bright sky. */
+  /** Strokes everything queued so far: a dark under-stroke keeps lines legible against pale sky and haze. */
   private flush(width = 1.25) {
     const g = this.g;
     g.lineCap = 'butt';
     g.lineJoin = 'miter';
     for (const tone of LINE_TONES) {
-      g.lineWidth = width + 2;
-      g.strokeStyle = `rgba(${HALO}, ${0.42 * this.alpha})`;
+      g.lineWidth = width + 2.5;
+      g.strokeStyle = `rgba(${HALO}, ${Math.min(1, 0.8 * this.alpha)})`;
       g.stroke(this.paths[tone]);
     }
     g.lineWidth = width;
@@ -183,15 +183,22 @@ export class Hud {
     (g as CanvasRenderingContext2D & { fontStretch?: string }).fontStretch = o.sans ? 'condensed' : 'normal';
     (g as CanvasRenderingContext2D & { letterSpacing?: string }).letterSpacing = `${((o.track ?? (o.sans ? 0.14 : 0.02)) * size).toFixed(2)}px`;
     const alpha = this.alpha * (o.dim ?? 1);
-    g.lineWidth = 2.5;
+    // Dimmed text is mixed toward the dark backing, not toward whatever is behind it, so a faint
+    // label over bright haze stays as readable as one over shadow.
+    const back = this.alpha * Math.min(1, (o.dim ?? 1) * 1.6);
+    g.lineWidth = Math.max(2.5, 3 * this.s);
     g.lineJoin = 'round';
-    g.strokeStyle = `rgba(${HALO}, ${0.6 * alpha})`;
+    g.strokeStyle = `rgba(${HALO}, ${Math.min(1, 0.85 * back)})`;
     g.strokeText(str, x, y);
+    g.fillStyle = `rgba(${HALO}, ${Math.min(1, 0.6 * back)})`;
+    g.fillText(str, x, y);
     g.fillStyle = `rgba(${RGB[o.tone ?? (o.sans ? 'bone' : 'ink')]}, ${Math.min(1, alpha)})`;
     g.fillText(str, x, y);
   }
 
   private fill(x: number, y: number, w: number, h: number, tone: Tone = 'ink', dim = 1) {
+    this.g.fillStyle = `rgba(${HALO}, ${Math.min(1, 0.7 * this.alpha * Math.min(1, dim * 4))})`;
+    this.g.fillRect(x - 1, y - 1, w + 2, h + 2);
     this.g.fillStyle = `rgba(${RGB[tone]}, ${Math.min(1, this.alpha * dim)})`;
     this.g.fillRect(x, y, w, h);
   }

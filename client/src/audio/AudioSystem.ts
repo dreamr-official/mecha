@@ -9,7 +9,7 @@ import { EngineVoice, RemoteEngine, type EngineDrive } from './engine';
 import { Music } from './music';
 import * as shots from './oneshots';
 import { SampleBank } from './samples';
-import { chain, clamp01, filter, gain, glide, loop, noiseBuffer, reverbImpulse, type Shared } from './synth';
+import { ceiling, chain, clamp01, filter, gain, glide, loop, noiseBuffer, reverbImpulse, type Shared } from './synth';
 
 const fwd = new THREE.Vector3();
 const up = new THREE.Vector3();
@@ -115,7 +115,8 @@ export class AudioSystem implements System {
     this.master = gain(ac, 0);
     this.analyser = ac.createAnalyser();
     this.analyser.fftSize = 2048;
-    chain(this.master, limiter, ac.destination);
+    // The compressor's attack lets explosion transients through; the ceiling keeps them under full scale.
+    chain(this.master, limiter, ...ceiling(ac), ac.destination);
     limiter.connect(this.analyser);
 
     const convolver = ac.createConvolver();
@@ -203,7 +204,7 @@ export class AudioSystem implements System {
     const now = sh.ac.currentTime;
     const a = s.audio;
     glide(this.master.gain, a.master * a.master * 1.1, now, 0.05);
-    const levels = { engine: a.engine * a.engine * 1.15, fx: a.effects * a.effects, music: a.music * a.music * 2.2, ui: a.interface * a.interface * 1.4 };
+    const levels = { engine: a.engine * a.engine * 1.15, fx: a.effects * a.effects, music: a.music * a.music * 2.2, ui: a.interface * a.interface * 2.8 };
     for (const k of ['engine', 'fx', 'music', 'ui'] as const) {
       glide(this.bus[k].gain, levels[k], now, 0.05);
       glide(this.send[k].gain, levels[k], now, 0.05);

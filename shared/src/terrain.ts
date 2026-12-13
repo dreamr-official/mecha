@@ -467,12 +467,11 @@ export function outerGridHeight(ix: number, iz: number): number {
   return Math.fround(sampleTerrain((ix - OUTER_SIZE / 2) * OUTER_SPACING, (iz - OUTER_SIZE / 2) * OUTER_SPACING));
 }
 
-function tile(key: number, outer: boolean, tx: number, tz: number): Float32Array {
+/** A tile fills in sample by sample (NaN = not sampled yet): filling all 4096 at once stalls a server tick for several ms. */
+function tile(key: number): Float32Array {
   let t = tiles.get(key);
   if (t) return t;
-  t = new Float32Array(TILE * TILE);
-  const fn = outer ? outerGridHeight : gridHeight;
-  for (let j = 0; j < TILE; j++) for (let i = 0; i < TILE; i++) t[j * TILE + i] = fn(tx * TILE + i, tz * TILE + j);
+  t = new Float32Array(TILE * TILE).fill(NaN);
   if (tiles.size >= MAX_CACHED_TILES) tiles.delete(tiles.keys().next().value as number);
   tiles.set(key, t);
   return t;
@@ -482,17 +481,19 @@ function innerTexel(ix: number, iz: number): number {
   ix = ix < 0 ? 0 : ix > GRID_SIZE - 1 ? GRID_SIZE - 1 : ix;
   iz = iz < 0 ? 0 : iz > GRID_SIZE - 1 ? GRID_SIZE - 1 : iz;
   if (innerFull) return innerFull[iz * GRID_SIZE + ix];
-  const tx = ix >> 6;
-  const tz = iz >> 6;
-  return tile(tz * INNER_TILES + tx, false, tx, tz)[(iz & 63) * TILE + (ix & 63)];
+  const t = tile((iz >> 6) * INNER_TILES + (ix >> 6));
+  const i = (iz & 63) * TILE + (ix & 63);
+  const h = t[i];
+  return h === h ? h : (t[i] = gridHeight(ix, iz));
 }
 function outerTexel(ix: number, iz: number): number {
   ix = ix < 0 ? 0 : ix > OUTER_SIZE - 1 ? OUTER_SIZE - 1 : ix;
   iz = iz < 0 ? 0 : iz > OUTER_SIZE - 1 ? OUTER_SIZE - 1 : iz;
   if (outerFull) return outerFull[iz * OUTER_SIZE + ix];
-  const tx = ix >> 6;
-  const tz = iz >> 6;
-  return tile(1e6 + tz * OUTER_TILES + tx, true, tx, tz)[(iz & 63) * TILE + (ix & 63)];
+  const t = tile(1e6 + (iz >> 6) * OUTER_TILES + (ix >> 6));
+  const i = (iz & 63) * TILE + (ix & 63);
+  const h = t[i];
+  return h === h ? h : (t[i] = outerGridHeight(ix, iz));
 }
 
 function bspline(texel: (ix: number, iz: number) => number, gx: number, gz: number): number {

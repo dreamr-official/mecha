@@ -200,7 +200,7 @@ export function uiCue(sh: Shared, out: Out, t: number, cue: UiCue) {
   };
   switch (cue) {
     case 'hover':
-      tone(sh, out, t, 2600, 0.018, 0.035, 'sine');
+      tone(sh, out, t, 2600, 0.018, 0.07, 'sine');
       break;
     case 'toggle':
     case 'adjust':
@@ -217,10 +217,10 @@ export function uiCue(sh: Shared, out: Out, t: number, cue: UiCue) {
       tone(sh, out, t, 147, 0.14, 0.2, 'square');
       break;
     case 'open':
-      air(0.3, 500, 2400, 0.3);
+      air(0.3, 500, 2400, 0.6);
       break;
     case 'close':
-      air(0.26, 2200, 500, 0.26);
+      air(0.26, 2200, 500, 0.52);
       break;
     case 'aircraft':
       // Camera slides to the next bay: a pass of air and a soft locating tone.
