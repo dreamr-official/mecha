@@ -68,7 +68,10 @@ export class MachRoom extends Room {
       const [probe] = open.splice(i, 1);
       this.world.setLatency(client.sessionId, performance.now() - probe.at);
     });
-    this.onMessage(C2S.bots, (_client, m: BotsMsg) => this.world.setBots(Number(m?.count) || 0));
+    this.onMessage(C2S.bots, (client, m: BotsMsg) => {
+      const host = [...this.world.pilots.values()].find((p) => !p.ai);
+      if (host?.id === client.sessionId) this.world.setBots(Number(m?.count) || 0);
+    });
 
     MachRoom.live.add(this);
     this.lastUpdate = performance.now();
