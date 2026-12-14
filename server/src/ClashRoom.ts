@@ -31,12 +31,12 @@ export class ClashRoom extends Room {
         this.interval -= 1000 / TICK_RATE;
         if (!this.seats.size) continue;
         if (this.match.finished) {
-          if (++this.intermission >= 6 * TICK_RATE) {
-            this.intermission = 0;
-            this.match.restart();
-          }
+          // The final frame already went out. Seat changes now belong to the next heat.
+          if (++this.intermission < 6 * TICK_RATE) continue;
+          this.intermission = 0;
+          this.match.restart();
         } else this.match.step(this.sticks, 1 / TICK_RATE);
-        if (++this.ticks % 3 === 0) this.broadcast('frame', this.match.frame());
+        if (++this.ticks % 3 === 0 || this.match.finished) this.broadcast('frame', this.match.frame());
       }
     }, 1000 / TICK_RATE);
   }

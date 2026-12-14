@@ -106,11 +106,9 @@ export class CanyonClash {
         throw new Error('Wrong room');
       }
       this.room = room;
-      room.onMessage<number>('seat', slot => {
-        this.seat(slot);
-        this.status = 'LIVE';
-      });
+      room.onMessage<number>('seat', slot => this.seat(slot));
       room.onMessage<ClashFrame>('frame', frame => {
+        this.status = 'LIVE';
         this.remote.push(frame);
         if (this.remote.length > 5) this.remote.shift();
       });
