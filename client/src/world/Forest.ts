@@ -57,6 +57,8 @@ function canopy(random: () => number) {
 
 const vertex = /* glsl */ `
   attribute vec4 aTree;
+  uniform float uRange;
+  uniform float uTime;
   varying vec2 vUv;
   varying vec3 vWorld;
   varying float vShade;
@@ -70,8 +72,9 @@ const vertex = /* glsl */ `
     vShade = (.65 + .8 * fract(seed * 7.)) * (.36 + .9 * uv.y);
     vec3 toEye = cameraPosition - base;
     vec3 side = normalize(vec3(toEye.z, 0., -toEye.x) + vec3(.0001,0.,0.));
-    float size = aTree.w * (1. - smoothstep(1700., 2650., length(toEye)));
-    vWorld = base + size * (side * position.x * (.32 + .17 * seed + .16*broad) + vec3(0., uv.y, 0.));
+    float size = aTree.w * (1. - smoothstep(.64*uRange, uRange, length(toEye)));
+    float wind = sin(base.z*.046 + base.x*.074 + uTime*1.7 + seed) * .024 * uv.y;
+    vWorld = base + size * (side * position.x * (.32 + .17 * seed + .16*broad) + vec3(wind, uv.y, wind*.34));
     gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.);
   }
 `;
@@ -88,7 +91,9 @@ const fragment = /* glsl */ `
     float frost = smoothstep(19600., 20400., -vWorld.z) * (1.-smoothstep(21100.,21900.,-vWorld.z));
     leaf.rgb = mix(leaf.rgb, vec3(.73,.83,.91), frost * smoothstep(.04,.27,leaf.g) * (.4+.6*vUv.y));
     float lit = terrainShadow(vWorld.xz, 10.);
-    vec3 light = uSkyAmbient + uSunColor * (.11 + lit * .37);
+    float crown = fract(vUv.x*8.);
+    float shape = 1. - abs(crown-.5)*1.45;
+    vec3 light = uSkyAmbient + uSunColor * (.1 + lit * (.19+.26*shape));
     vec3 color = leaf.rgb * light * vShade / PI;
     gl_FragColor = vec4(surfaceOutput(color, vWorld), 1.);
     ${OUTPUT_GLSL}
@@ -106,7 +111,7 @@ export class Forest {
     const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
     this.material = new THREE.ShaderMaterial({
       vertexShader: vertex, fragmentShader: fragment,
-      uniforms: { ...atmosphereUniforms, uTree: { value: canopy(random) } },
+      uniforms: { ...atmosphereUniforms, uTree: { value: canopy(random) }, uRange: { value: 2650 } },
     });
     registerSurfaceMaterial(this.material);
 
@@ -143,6 +148,14 @@ export class Forest {
     this.shade.generateMipmaps = this.shade.needsUpdate = true;
     const plane = new THREE.PlaneGeometry();
     for (const batch of batches.values()) {
+      // Interleave groves so reducing the instance count thins every stand.
+      for (let i = batch.length / 4 - 1; i > 0; i--) {
+        const j = Math.floor(random() * (i + 1));
+        for (let c = 0; c < 4; c++) {
+          const a = i*4+c, b = j*4+c;
+          [batch[a], batch[b]] = [batch[b], batch[a]];
+        }
+      }
       const geo = new THREE.InstancedBufferGeometry();
       geo.setIndex(plane.index);
       geo.setAttribute('position', plane.attributes.position);
@@ -159,8 +172,14 @@ export class Forest {
     }
   }
 
-  update(camera: THREE.Camera) {
-    for (const cell of this.cells) cell.visible = cell.geometry.boundingSphere!.distanceToPoint(camera.position) < 2650;
+  update(camera: THREE.Camera, constrained: boolean) {
+    const range = constrained ? 1850 : 2650;
+    this.material.uniforms.uRange.value = range;
+    for (const cell of this.cells) {
+      cell.visible = cell.geometry.boundingSphere!.distanceToPoint(camera.position) < range;
+      const full = cell.geometry.attributes.aTree.count;
+      cell.geometry.instanceCount = constrained ? Math.ceil(full / 2) : full;
+    }
   }
 
   dispose() {

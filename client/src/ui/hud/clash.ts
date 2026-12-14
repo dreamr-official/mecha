@@ -71,16 +71,24 @@ export function drawClash(g: CanvasRenderingContext2D, width: number, height: nu
   const place = rank.findIndex(p => p.points === me.points) + 1;
   text(`${place} / ${pack.length}    ${me.points} PTS`,26,31,21,white,'left');
   text(`${Math.ceil(HEAT_SECONDS-time)}s`,cx,31,23);
-  if (me.reserve < 1) {
+  const draft = me.drafting && me.reserve < 1 && !me.dead;
+  const boostColor = draft ? '#79dfff' : me.reserve < .2 ? amber : mint;
+  text(draft ? 'DRAFT ×2' : 'BOOST',cx-47,52,11,boostColor,'right');
+  for (let i = 0; i < 4; i++) {
+    const x = cx-40 + 21*i;
     g.fillStyle = '#14212b';
-    g.fillRect(cx-43,49,86,3);
-    g.fillStyle = me.reserve < .2 ? amber : mint;
-    g.fillRect(cx-43,49,86*me.reserve,3);
+    g.fillRect(x,50,18,4);
+    g.fillStyle = boostColor;
+    g.fillRect(x,50,18*clamp(me.reserve*4-i,0,1),4);
   }
+  text(`${Math.round(me.reserve * 100)}%`,cx+47,52,11,boostColor,'left');
   text(battle.status === 'LIVE' ? `LIVE  ${humans}/3 PILOTS` : battle.status,w-26,31,13,mint,'right');
   const distance = station(time, me);
   if (!me.dead && distance >= 11800 && distance < 15000) {
-    text(me.skim > 0 ? 'SKIMMING   +15 / s' : 'DIVE TO SKIM   +15 / s',w-26,55,11,me.skim > 0 ? mint : white,'right');
+    const exit = distance > 14760 && me.lift < -36;
+    const hint = exit ? (pad ? 'STICK UP   /   CLIMB' : 'W   /   CLIMB') :
+      me.skim > 0 ? 'SKIMMING   +15 / s' : `${pad ? 'STICK DOWN' : 'S'}   SKIM   +15 / s`;
+    text(hint,w-26,55,11,exit ? amber : me.skim > 0 ? mint : white,'right');
   }
 
   const target = battle.target;
@@ -99,7 +107,9 @@ export function drawClash(g: CanvasRenderingContext2D, width: number, height: nu
     : danger ? `ROCKFALL   /   BREAK ${danger.side < 0 ? 'RIGHT' : 'LEFT'}`
     : me.hot ? me.heat === 1 ? `RELEASE ${pad ? 'A' : 'SPACE'} TO COOL` : 'COOLING'
     : me.reserve === 0 ? `RELEASE ${pad ? 'RT' : 'SHIFT'} TO RECHARGE` : '';
-  if (alert) text(alert,cx,69,19,me.incoming || danger ? amber : mint);
+  if (alert) text(alert,cx,80,19,me.incoming || danger ? amber : mint);
+  else if (!me.dead && me.reserve < .7 && !draft && leader && leader.ahead > me.ahead + 24 && time < 16)
+    text('Line up behind a rival for 2× recharge',cx,80,12,white);
   if (target < 0 && !me.dead) {
     // One small cue for where to steer when no rival is in the firing lane.
     const chase = pack.filter(f => !f.dead && !f.shield && f.ahead > me.ahead + 12)

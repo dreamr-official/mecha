@@ -1,4 +1,5 @@
 import type { GameContext, System } from '../core/types';
+import { clamp, LAKE_LEVEL, overWater } from '@mach/shared';
 import { quality } from '../fx/quality';
 import { atmosphere, makeNoiseTexture } from './atmosphere';
 import { Sky } from './Sky';
@@ -60,7 +61,7 @@ export class DustWorld implements System {
       if (this.terrain.material.visible && args[2].layers.test(this.terrain.mesh.layers)) {
         this.terrain.update(args[2], quality.constrained);
         this.boulders?.update(args[2]);
-        this.forest.update(args[2]);
+        this.forest.update(args[2], quality.constrained);
         this.cascades.update(args[2], ctx.time);
       }
       const cam = args[2] as THREE.PerspectiveCamera;
@@ -91,6 +92,15 @@ export class DustWorld implements System {
   }
 
   update(ctx: GameContext) {
+    const wake: THREE.Vector4 = this.terrain.material.uniforms.uSkimmer.value;
+    wake.w = 0;
+    if (ctx.player && ctx.player.hp > 0) {
+      const {pos: [x,y,z], vel} = ctx.player.flight;
+      if (y < LAKE_LEVEL + 27 && overWater(x,z)) {
+        const strength = clamp((LAKE_LEVEL + 27 - y) / 18, 0, 1);
+        wake.set(x, z, Math.atan2(vel[0], -vel[2]), strength * clamp(Math.hypot(vel[0],vel[2])/100,0,1));
+      }
+    }
     if (ctx.player && (ctx.clash || ctx.canyon)) {
       this.flocks.update(ctx.clash?.frame.time ?? ctx.canyon!.time, -ctx.player.flight.pos[2]);
     } else this.flocks.mesh.visible = false;

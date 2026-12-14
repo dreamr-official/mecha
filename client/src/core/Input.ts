@@ -212,8 +212,9 @@ export class InputSystem implements System {
     const kp = this.axis(['KeyW', 'ArrowUp'], ['KeyS', 'ArrowDown']) * flip;
     const kr = this.axis(['KeyA', 'ArrowLeft'], ['KeyD', 'ArrowRight']);
     const ky = this.axis(['KeyQ'], ['KeyE']);
-    this.keyPitch = ease(this.keyPitch, kp);
-    this.keyRoll = ease(this.keyRoll, kr);
+    // Clash already smooths these axes in the shared formation model.
+    this.keyPitch = ctx.clash ? kp : ease(this.keyPitch, kp);
+    this.keyRoll = ctx.clash ? kr : ease(this.keyRoll, kr);
     this.keyYaw = ease(this.keyYaw, ky);
     this.throttle = clamp(this.throttle + this.axis(['KeyF'], ['KeyR']) * dt * 0.8, 0, 1);
 

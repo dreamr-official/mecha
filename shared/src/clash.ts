@@ -18,7 +18,7 @@ function fighter(slot: number) {
   return {
     slot, name: names[slot], aircraft: aircraft[slot], human: false, hp: 100, points: 0, kills: 0, dead: 0, shield: 0,
     ahead: slot * 62 - 92, side: [0, -26, 22, 4][slot], lift: [0, 8, -7, 18][slot],
-    dx: 0, dy: 0, thrust: 0, reserve: 1, cooldown: 0, heat: 0, hot: false, skim: 0,
+    dx: 0, dy: 0, thrust: 0, reserve: 1, drafting: false, cooldown: 0, heat: 0, hot: false, skim: 0,
     seeker: 0, flare: 0, incoming: 0, source: -1, mid: 0, brakeTime: 0, inputTick: 0,
   };
 }
@@ -51,12 +51,14 @@ function level(d: number) {
   y += 190 * climb * climb * (3 - 2 * climb);
   return y;
 }
+function lakeFloor(d: number) {
+  return LAKE_LEVEL + 9 - .22 * Math.max(0, 11700 - d, d - 15400);
+}
 export function clashPos(t: number, f: Fighter): Vec3 {
   const d = station(t, f);
   const y = level(d) + f.lift;
   // Cushion the dive over the lake; islands and bridge piers are still solid.
-  const floor = LAKE_LEVEL + 9 - .22 * Math.max(0, 11700 - d, d - 15400);
-  return [trenchLine(d) + f.side, Math.max(floor, y), -d];
+  return [trenchLine(d) + f.side, Math.max(lakeFloor(d), y), -d];
 }
 
 const slides = [8, 39, 73];
@@ -112,28 +114,40 @@ function bot(f: Fighter, time: number): Stick {
   };
 }
 
-// Jets on the same line otherwise converge into a single airframe at cruise.
-export function formationSpacing(f: Fighter, pack: Fighter[]) {
-  return pack.reduce((push, other) => {
-    if (other.slot === f.slot || other.dead) return push;
-    const gap = Math.hypot(f.ahead - other.ahead, f.lift - other.lift, f.side - other.side);
+// Measure the wake along the curved route, before moving any pilots this tick.
+export function formationFlow(f: Fighter, pack: Fighter[]) {
+  let separation = 0, wake = false;
+  for (const other of pack) {
+    if (other.slot === f.slot || other.dead) continue;
+    const lead = other.ahead - f.ahead;
+    const offset2 = (f.lift - other.lift) ** 2 + (f.side - other.side) ** 2;
+    if (lead >= 24 && lead <= 110 && offset2 < 22 ** 2) wake = true;
+    const gap = Math.sqrt(lead * lead + offset2);
     const direction = Math.sign(f.side - other.side || f.slot - other.slot);
-    return push + direction * Math.max(0, 32 - gap) * 2;
-  }, 0);
+    separation += direction * Math.max(0, 32 - gap) * 2;
+  }
+  return { separation, wake };
 }
 
-export function flyFormation(f: Fighter, input: Stick, dt: number, separation: number) {
+export function flyFormation(f: Fighter, input: Stick, dt: number, time: number, { separation, wake }: ReturnType<typeof formationFlow>) {
   f.dx += (input.roll * 94 + separation - 0.6 * f.side - f.dx) * damp(9, dt);
   f.dy += (input.pitch * 76 - 0.65 * f.lift - f.dy) * damp(9, dt);
   // Airbraking is a short manoeuvre, not a way to camp behind the entire pack.
   f.brakeTime = clamp(f.brakeTime + (input.brake ? dt : -dt * 0.6), 0, 1.35);
   const braking = input.brake && f.brakeTime < 1.35;
   const boosting = input.boost && !braking && f.reserve > 0;
-  f.reserve = clamp(f.reserve + dt * (boosting ? -.25 : !input.boost ? .18 : 0), 0, 1);
+  f.drafting = wake && !input.boost && f.reserve < 1;
+  const recharge = f.drafting ? .36 : .18;
+  f.reserve = clamp(f.reserve + dt * (boosting ? -.25 : input.boost ? 0 : recharge), 0, 1);
   f.thrust += ((braking ? -1 : boosting ? 1 : 0) - f.thrust) * damp(5, dt);
   f.side = clamp(f.side + f.dx * dt, -126, 126);
-  f.lift = clamp(f.lift + f.dy * dt, -95, 106);
   f.ahead = clamp(f.ahead + (f.thrust * 81 - f.ahead * 0.42) * dt, -134, 134);
+  const d = station(time, f);
+  const minLift = d > 11300 && d < 15800 ? Math.max(-95, lakeFloor(d) - level(d)) : -95;
+  f.lift = clamp(f.lift + f.dy * dt, minLift, 106);
+  if (f.lift === minLift && f.dy < 0) f.dy = 0;
+  if (f.lift === 106 && f.dy > 0) f.dy = 0;
+  if (Math.abs(f.side) === 126 && f.dx * f.side > 0) f.dx = 0;
 }
 
 export class Clash {
@@ -192,6 +206,7 @@ export class Clash {
       from.points += 100;
     }
     f.dead = 1.6;
+    f.drafting = false;
     if (f.incoming) this.resolve(f, true);
     this.events.push({ type: 'down', slot: f.slot, by: from?.slot ?? -1, pos });
   }
@@ -208,7 +223,7 @@ export class Clash {
     this.time = Math.min(HEAT_SECONDS, this.time + dt);
     const sticks = this.pack.map(f => f.human ? inputs.get(f.slot) ?? idle() : bot(f, this.time));
     const rocks = rockfall(this.time);
-    const spacing = this.pack.map(f => formationSpacing(f, this.pack));
+    const flow = this.pack.map(f => formationFlow(f, this.pack));
     for (const f of this.pack) {
       if (f.dead) {
         f.dead = Math.max(0, f.dead - dt);
@@ -219,7 +234,7 @@ export class Clash {
         continue;
       }
       f.shield = Math.max(0, f.shield - dt);
-      flyFormation(f, sticks[f.slot], dt, spacing[f.slot]);
+      flyFormation(f, sticks[f.slot], dt, this.time, flow[f.slot]);
       const pos = clashPos(this.time, f);
       if (hitsWorld(...pos, 5)) {
         f.shield = 0;

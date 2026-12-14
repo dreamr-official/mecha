@@ -1,11 +1,42 @@
 import { describe, expect, it } from 'vitest';
-import { Clash, HEAT_SECONDS, clashPos, idle, rockfall } from './clash';
+import { Clash, HEAT_SECONDS, clashPos, flyFormation, formationFlow, idle, rockfall } from './clash';
+import { LAKE_LEVEL } from './terrain';
 import { hitsWorld } from './structures';
 import { TICK_RATE } from './protocol';
 
 const dt = 1 / TICK_RATE;
 
 describe('Canyon Clash', () => {
+  it('pulls up on the first tick even after holding a dive at the lake floor', () => {
+    const me = new Clash().pack[0];
+    const flow = formationFlow(me, [me]);
+    let t = 23;
+    for (let i = 0; i < 4 * TICK_RATE; i++) {
+      t += dt;
+      flyFormation(me, { ...idle(), pitch: -1 }, dt, t, flow);
+    }
+    expect(clashPos(t, me)[1]).toBeCloseTo(LAKE_LEVEL + 9);
+    expect(me.dy).toBe(0);
+    flyFormation(me, { ...idle(), pitch: 1 }, dt, t + dt, flow);
+    expect(clashPos(t + dt, me)[1]).toBeGreaterThan(LAKE_LEVEL + 9);
+  });
+
+  it('doubles recharge only when coasting in a live wake, without stacking wakes', () => {
+    const [me, lead] = new Clash().pack;
+    me.reserve = .2;
+    lead.side = lead.lift = 0;
+    const pack = [me, lead, { ...lead, slot: 2 }];
+    flyFormation(me, idle(), dt, dt, formationFlow(me, pack));
+    expect(me.drafting).toBe(true);
+    expect(me.reserve).toBeCloseTo(.2 + .36 * dt, 6);
+    flyFormation(me, { ...idle(), boost: true }, dt, 2 * dt, formationFlow(me, pack));
+    expect(me.drafting).toBe(false);
+    expect(me.reserve).toBeCloseTo(.2 + (.36 - .25) * dt, 6);
+    for (const change of [{ dead: 1 }, { side: 25 }, { lift: -30 }, { ahead: -100 }, { ahead: 60 }]) {
+      expect(formationFlow(me, [me, { ...lead, ...change }]).wake).toBe(false);
+    }
+  });
+
   it('continues a dropped guest locally without resetting points, time or slot', () => {
     const match = new Clash();
     match.seat(0, 'HOST');

@@ -8,7 +8,8 @@ Press **Enter** for a 78-second chase through a sandstone gorge, across a lake a
 
 - **Arrows / WASD / left stick:** steer clear of rockfalls. Up climbs.
 - **Down / S** over the reservoir: skim the water for 15 points per second. Stay between the bridge piers and pull up before the far shore.
-- **Shift / RT:** surge ahead for up to four seconds. Release to recharge the bar below the timer. **X / LT:** brake briefly to slip behind a rival.
+- **Shift / RT:** surge ahead for up to four seconds. Release to recharge. Each bar under the timer is one second of boost. **X / LT:** brake briefly to slip behind a rival.
+- **Draft ×2:** line up 24–110 m behind another jet, matching its altitude and lane. Release boost to recharge twice as fast, then surge past.
 - **Space / left click / A:** fire. **M / right click / B:** missile. **G / gamepad X:** flares on the incoming warning.
 - **Host friends** on the title screen creates an invite-only match. **Esc → Copy invite link**, send it to up to two friends, then resume. They press **Enter** to join. When you see their names, press **Enter** for a three-second countdown. AI fills vacant seats.
 - **Esc → Copy invite link** also works during a public heat. Anyone can match into open seats in that mode.

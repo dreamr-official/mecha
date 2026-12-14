@@ -219,6 +219,8 @@ precision highp sampler2DArray;
 uniform sampler2D uHeight;
 uniform sampler2D uForest;
 uniform vec4 uForestBounds;
+uniform vec4 uSkimmer;
+uniform bool uConstrained;
 uniform sampler2D uSurf;
 uniform sampler2D uSurfOuter;
 uniform sampler2D uMask;
@@ -293,14 +295,26 @@ float reflectedHeight(vec2 xz) {
 
 // Trace the skyline against the existing height field, not a second render of the scene.
 vec3 lakeColor(vec3 P, vec3 V, float coverage, float sun) {
-  vec2 waves = noiseSample(P.xz / vec2(310., 115.) + uTime * vec2(.002, .005), 130.).rg - .5;
-  waves += .45 * (noiseSample(P.zx / 64. - uTime * vec2(.009, .003), 64.).ba - .5);
-  vec3 N = normalize(vec3(.078 * waves.x, 1., .125 * waves.y));
+  float river = smoothstep(16800., 17700., -P.z);
+  vec2 flow = vec2(.002, .005 - .026*river) * uTime;
+  vec4 swell = noiseSample(P.xz / vec2(310., 115.) + flow, 130.) - .5;
+  vec2 waves = swell.rg + .45 * (noiseSample(P.zx / 64. - uTime * vec2(.009, .003), 64.).ba - .5);
+  float wash = 0.;
+  if (uSkimmer.w > 0.) {
+    vec2 delta = P.xz - uSkimmer.xy;
+    vec2 forward = vec2(sin(uSkimmer.z), -cos(uSkimmer.z));
+    float aft = -dot(delta, forward);
+    float across = abs(dot(delta, vec2(-forward.y, forward.x)));
+    float rim = abs(across - 3. - aft * .24 + swell.a * 2.);
+    wash = uSkimmer.w * smoothstep(-4.,5.,aft) * (1. - smoothstep(12.,70.,aft))
+      * (1. - smoothstep(.25, 3. + max(aft,0.) * .09, rim));
+  }
+  vec3 N = normalize(vec3(.078 * waves.x, 1., .125 * waves.y) + vec3(swell.b,0.,swell.a) * (.4*wash + .08*river));
   vec3 R = reflect(-V, N);
   float sky = 1.;
   vec3 ridge = vec3(.075, .145, .16);
   #if SIMPLE
-  const int samples = 6;
+  int samples = uConstrained ? 3 : 6;
   #else
   const int samples = 9;
   #endif
@@ -317,13 +331,19 @@ vec3 lakeColor(vec3 P, vec3 V, float coverage, float sun) {
     if (sky < .01) break;
   }
   vec3 reflection = mix(ridge, skyRadiance(R), .055 + .945 * sky);
-  vec3 body = mix(vec3(.10, .34, .28), vec3(.014, .162, .182), smoothstep(.65, 1., coverage));
+  // A coarser water mask gives a shallow shelf at the foot of islands and cliffs.
+  float depth = textureLod(uMask, gUvI, 1.7).a;
+  float shelf = 1. - smoothstep(.47, .99, depth + .045*swell.b);
+  vec3 body = mix(vec3(.014, .162, .182), vec3(.114,.395,.307), shelf);
   body *= 1. + .25 * waves.y + .18 * waves.x;
   body += vec3(.18,.24,.21) * (1. - smoothstep(.55,.95,coverage + waves.x * .22));
   body *= .56 + .44 * sun;
   float glint = pow(max(dot(R, uSunDir), 0.), 480.);
   float fresnel = .045 + .9 * pow(1. - clamp(dot(N, V), 0., 1.), 4.);
-  return mix(body, reflection, fresnel) + sun * glint * uSunColor * .45;
+  float foam = wash * smoothstep(-.44,.29,swell.b) +
+    (1. - smoothstep(.56,.88,coverage + .24*swell.a)) * smoothstep(-.3,.36,swell.b) * (.44+.36*river);
+  vec3 color = mix(body, reflection, fresnel) + sun * glint * uSunColor * .45;
+  return mix(color, vec3(.71,.93,.98) * (.48+.52*sun), min(.8,foam));
 }
 
 // Thin bedding: 1-D value noise in elevation at two thicknesses. x: bed tone, y: its slope in elevation.
@@ -741,6 +761,8 @@ export class Terrain {
         uHeight: { value: data.heightTex },
         uForest: { value: shade },
         uForestBounds: { value: forestBounds },
+        uSkimmer: { value: new THREE.Vector4(0,0,0,0) },
+        uConstrained: { value: false },
         uHeightOuter: { value: data.outerHeightTex },
         uSurf: { value: data.surfTex },
         uSurfOuter: { value: data.outerSurfTex },
@@ -780,6 +802,7 @@ export class Terrain {
   }
 
   update(camera: THREE.Camera, constrained = false): void {
+    this.material.uniforms.uConstrained.value = constrained;
     this.patch = constrained ? PATCH / 2 : PATCH;
     this.geometry.setDrawRange(0, this.patch * this.patch * 6);
     this.matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);

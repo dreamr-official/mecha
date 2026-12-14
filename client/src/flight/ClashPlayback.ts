@@ -1,5 +1,5 @@
 import {
-  clamp, damp, flyFormation, formationSpacing, HEAT_SECONDS, lerp,
+  clamp, damp, flyFormation, formationFlow, HEAT_SECONDS, lerp,
   type ClashFrame, type Fighter, type Stick,
 } from '@mach/shared';
 
@@ -95,11 +95,14 @@ export class ClashPlayback {
       this.predicted = undefined;
     } else {
       const p = this.predicted ??= { ...me };
-      flyFormation(p, stick, dt, formationSpacing(p, pack));
+      flyFormation(p, stick, dt, this.clock, formationFlow(p, pack));
       if (received) {
         const corrected = { ...base.pack[slot] };
+        let replayTime = base.time;
         for (const input of this.history) {
-          if (input.tick > corrected.inputTick) flyFormation(corrected, input.stick, dt, formationSpacing(corrected, pack));
+          if (input.tick <= corrected.inputTick) continue;
+          replayTime += dt;
+          flyFormation(corrected, input.stick, dt, replayTime, formationFlow(corrected, pack));
         }
         const error = Math.hypot(p.side - corrected.side, p.ahead - corrected.ahead, p.lift - corrected.lift);
         const blend = error > 30 ? 1 : damp(9, .05);
