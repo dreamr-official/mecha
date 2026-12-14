@@ -373,7 +373,7 @@ export class AudioSystem implements System {
 
       alt = f.pos[1];
       agl = Math.max(0, f.pos[1] - heightAt(f.pos[0], f.pos[2]));
-      this.updateWarnings(p, isStalling(f, spec.minSpeed, speed), now);
+      if (!ctx.canyon) this.updateWarnings(p, isStalling(f, spec.minSpeed, speed), now);
     } else {
       this.updateLaunchDrive(dt);
       this.warn.kind = '';

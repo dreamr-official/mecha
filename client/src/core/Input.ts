@@ -205,7 +205,7 @@ export class InputSystem implements System {
     const i = ctx.input;
     const set = controls.settings;
     const look = controls.look;
-    const flip = set.invertPitch ? -1 : 1;
+    const flip = ctx.canyon || set.invertPitch ? -1 : 1;
 
     // Keyboard. Digital keys are eased into analogue axes: quick to answer, quicker to let go.
     const ease = (current: number, target: number) => current + (target - current) * damp(target === 0 ? 16 : 9, dt);
@@ -333,8 +333,8 @@ export class InputSystem implements System {
     i.throttle = throttle;
     i.boost = boost;
     i.brake = brake;
-    i.fire = fire;
-    i.missile = missile;
-    i.flare = flare;
+    i.fire = !ctx.canyon && fire;
+    i.missile = !ctx.canyon && missile;
+    i.flare = !ctx.canyon && flare;
   }
 }

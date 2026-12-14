@@ -1,7 +1,7 @@
 import { AIRCRAFT } from '@mach/shared';
 import type { UiCue } from '../core/types';
 import { CONTROL_BINDINGS } from '../core/Input';
-import { ARROW, CHEVRON_L, CHEVRON_R, flag, h, svg, wordmark } from './dom';
+import { CHEVRON_L, CHEVRON_R, flag, h, svg, wordmark } from './dom';
 import { group, speedIn } from './format';
 import { ROSTER } from './Hangar';
 import {
@@ -17,7 +17,7 @@ export interface MenuHost {
   cue(cue: UiCue): void;
   /** The menu moved between title and hangar, or picked another aircraft. */
   stage(screen: 'title' | 'hangar', aircraftIndex: number): void;
-  launch(plan: FlightPlan): void;
+  launch(plan: FlightPlan, canyon: boolean): void;
   resume(): void;
   leave(): void;
 }
@@ -48,6 +48,7 @@ export class Menu {
   private plan: FlightPlan;
   private privateCode: string;
   private isPrivate: boolean;
+  private canyon = false;
   private refreshers: (() => void)[] = [];
   private craft!: { index: HTMLElement; name: HTMLElement; role: HTMLElement; swap: HTMLElement; rows: { value: HTMLElement; unit: HTMLElement; bar: HTMLElement }[]; picks: HTMLButtonElement[] };
   private nameInput!: HTMLInputElement;
@@ -122,15 +123,15 @@ export class Menu {
   }
 
   private buildTitle(invited: boolean) {
-    const enter = this.button('primary', '', () => this.toHangar());
-    enter.append(h('span', invited ? 'Join flight' : 'Enter hangar'), svg(ARROW));
+    const enter = this.button('primary', '', () => this.startDefault());
+    enter.append(h('span', invited ? 'Join flight' : 'Canyon Run'), h('span.key', 'Enter'));
     const lede = h('p.lede.rise', { style: '--i:6' });
-    if (OFFLINE) lede.append('Fly the canyons of ', h('b', 'DUST'), ' solo or take a wingman into combat. No connection needed.');
-    else if (invited) lede.append('You have been invited to flight ', h('b.num', this.plan.room), '. Pick an aircraft and launch to join.');
-    else lede.append('Aerial combat over the canyons of ', h('b', 'DUST'), '. Fly alone, or share a link and bring two friends into the same sky.');
+    if (invited) lede.append('You have been invited to flight ', h('b.num', this.plan.room), '. Pick an aircraft and launch to join.');
+    else lede.append('Fly through ', h('b', '20 rings'), ' beneath the rock arches of DUST. Your jet follows the bends. Use the ', h('b', 'arrow keys'), ' to line up with each ring.');
     const el = h('section.screen.title',
       this.topbar(false),
-      h('div.block', wordmark(9), lede, h('div.actions.rise', { style: '--i:8' }, enter, h('span.label', 'Press Enter'))),
+      h('div.block', wordmark(9), lede, h('div.actions.rise', { style: '--i:8' }, enter,
+        !invited && this.button('textbtn', OFFLINE ? 'Free flight & combat' : 'Free flight, combat & multiplayer', () => this.toHangar()))),
       h('div.foot.label.rise', { style: '--i:10' }, 'Sound on. Headphones recommended.'),
     );
     this.screens.title = el;
@@ -221,6 +222,11 @@ export class Menu {
 
   /** One line of connection state, shown from launch onwards. */
   private renderLink() {
+    if (this.canyon) {
+      this.link.textContent = 'Canyon Run   /   Arrows to steer   /   Shift to boost';
+      flag(this.link, 'on', this.screen === 'launch');
+      return;
+    }
     const st = this.host.session.status();
     const room = this.host.session.active().room;
     const sky = room === OPEN_ROOM ? 'Open sky' : `Flight ${st.room || room}`;
@@ -251,6 +257,12 @@ export class Menu {
       return b;
     };
     const copy = item('Copy invite link', '', () => void this.copyInvite(copy.firstElementChild as HTMLElement, 'Copy invite link'));
+    const hint = h('p.hint.rise', { style: '--i:2' });
+    this.refreshers.push(() => {
+      copy.hidden = this.canyon;
+      hint.textContent = this.canyon ? 'Run paused. Steer with arrows or WASD. Shift boosts, X slows down. Press R in flight to start over.'
+        : 'The sky does not stop while you are here. Your aircraft holds its last heading.';
+    });
     const el = h('section.screen.pause',
       h('div.col',
         h('h2.rise', 'Holding'),
@@ -260,7 +272,7 @@ export class Menu {
           !OFFLINE && copy,
           item('Return to hangar', '', () => this.host.leave()),
         ),
-        h('p.hint.rise', { style: '--i:2' }, 'The sky does not stop while you are here. Your aircraft holds its last heading.'),
+        hint,
       ),
     );
     this.screens.pause = el;
@@ -368,13 +380,19 @@ export class Menu {
     window.setTimeout(() => { labelEl.textContent = restore; }, ok ? 1800 : 6000);
   }
 
+  private startDefault() {
+    if (this.host.session.invited()) return this.toHangar();
+    this.canyon = true;
+    this.commit();
+  }
+
   private commit() {
     if (this.launchBtn.disabled) return this.host.cue('deny');
     this.plan.name = normalizeCallsign(this.nameInput.value) || 'PILOT';
     this.nameInput.blur();
     this.codeInput.blur();
     this.refreshers.forEach((fn) => fn());
-    this.host.launch({ ...this.plan });
+    this.host.launch({ ...this.plan }, this.canyon);
   }
 
   /** Keyboard for every screen. Returns true when the key was used. */
@@ -388,7 +406,8 @@ export class Menu {
       return false;
     }
     if (this.sheetOpen) return false;
-    if (this.screen === 'title' && (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space')) return this.toHangar(), true;
+    if (this.screen === 'title' && (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space')) return this.startDefault(), true;
+    if (this.screen === 'title' && e.code === 'KeyH') return this.toHangar(), true;
     if (this.screen === 'hangar') {
       if (e.code === 'Enter' || e.code === 'NumpadEnter') return this.commit(), true;
       if (typing) return false;
@@ -431,7 +450,8 @@ export class Menu {
           () => 'Binaural places other aircraft and weapons around your head. Use stereo on speakers.'),
       ),
       Controls: h('div.pane',
-        this.segOpt<boolean>('Pitch keys', [[false, 'Flight stick'], [true, 'Inverted']], (s) => s.controls.invertPitch, (s, v) => { s.controls.invertPitch = v; },
+        h('div.opt', 'Canyon Run: arrows, WASD or left stick to steer. Up always climbs. Shift / RT boosts, X / LT slows. R restarts. Controls below are for free flight and combat.'),
+        this.segOpt<boolean>('Flight stick', [[false, 'Normal'], [true, 'Inverted']], (s) => s.controls.invertPitch, (s, v) => { s.controls.invertPitch = v; },
           (s) => (s.controls.invertPitch ? 'W or stick forward pulls the nose up; S pushes it down.' : 'S or stick back pulls the nose up; W pushes it down.')),
         this.segOpt<boolean>('Mouse aim', [[false, 'Forward is up'], [true, 'Back is up']], (s) => s.controls.invertMouseY, (s, v) => { s.controls.invertMouseY = v; },
           () => 'Click the view in flight to capture the mouse; the aircraft follows the aim point. Esc releases it.'),

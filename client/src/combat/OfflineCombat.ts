@@ -48,7 +48,7 @@ export class OfflineCombat implements System {
 
   init(ctx: GameContext) {
     ctx.events.on('pilot', ({ bots }) => { this.hostiles = bots; });
-    ctx.events.on('phase', (e) => (this.flying = e.phase === 'flight'));
+    ctx.events.on('phase', (e) => (this.flying = e.phase === 'flight' && !ctx.canyon));
     ctx.events.on('game', (e) => {
       // LocalFlight reports the player's own terrain crash and respawns at once; hold the respawn back like any other death.
       if (this.emitting || !this.sim || e.type !== 'destroyed' || e.id !== ctx.player?.id) return;

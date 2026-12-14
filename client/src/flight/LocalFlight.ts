@@ -21,6 +21,7 @@ export class LocalFlight implements System {
   private prevQuat = new THREE.Quaternion();
   /** Crashed in a room: held where it hit until the server's respawn arrives. */
   private wrecked = false;
+  private flying = false;
 
   constructor(private aircraft: AircraftId, private name: string) {}
 
@@ -37,6 +38,10 @@ export class LocalFlight implements System {
     this.prevPos.fromArray(player.flight.pos);
     this.prevQuat.fromArray(player.flight.quat);
     ctx.events.on('pilot', (pilot) => this.setPilot(ctx, pilot.aircraft, pilot.name));
+    ctx.events.on('phase', ({ phase }) => {
+      this.flying = phase === 'flight';
+      if (this.flying && ctx.canyon) this.placed(player);
+    });
   }
 
   /** Swaps the local aircraft and callsign in place; position and motion carry over. */
@@ -66,6 +71,15 @@ export class LocalFlight implements System {
   fixedUpdate(ctx: GameContext, dt: number) {
     const p = ctx.player;
     if (!p) return;
+    if (ctx.canyon) {
+      if (!this.flying) return;
+      this.prevPos.fromArray(p.flight.pos);
+      this.prevQuat.fromArray(p.flight.quat);
+      const result = ctx.canyon.step(p.flight, ctx.input, dt);
+      if (result) ctx.events.emit('ui', { cue: result === 'clear' ? 'select' : 'deny' });
+      if (p.flight.pos[2] > this.prevPos.z) this.placed(p);
+      return;
+    }
     // In a room the server decides where and when a destroyed aircraft comes back.
     const net = NetClient.current?.state;
     const online = net === 'connected' || net === 'reconnecting';
@@ -112,7 +126,10 @@ export class LocalFlight implements System {
     a.copy(this.prevPos);
     b.fromArray(p.flight.pos);
     // A correction or respawn larger than a step could cover is shown at once.
-    if (a.distanceToSquared(b) > 60 * 60) a.copy(b);
+    if (a.distanceToSquared(b) > 60 * 60) {
+      a.copy(b);
+      this.prevQuat.fromArray(p.flight.quat);
+    }
     p.object.position.lerpVectors(a, b, alpha);
     p.object.quaternion.slerpQuaternions(qa.copy(this.prevQuat), qb.fromArray(p.flight.quat), alpha);
   }

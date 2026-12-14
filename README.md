@@ -2,13 +2,23 @@
 
 Cinematic aerial combat over DUST, for one to three pilots in a desktop WebGL 2 browser.
 
-## Fly
+## First flight: Canyon Run
 
-1. Press **Enter** to enter the hangar. Choose your aircraft with **A / D**.
+Press **Enter** on the title screen. The jet follows the canyon; you choose your line through 20 rings. Follow the prompts until the ring turns mint. Climb over pipes and dive under stone arches.
+
+- **Arrows / WASD / left stick:** steer. Up climbs, down dives.
+- **Shift / RT:** boost. **X / LT:** slow down.
+- **Esc:** pause. **R:** restart. Impacts retry the current section; missed rings cost a point, not a restart.
+
+This timed challenge runs solo in both editions. On the results screen, press **Enter** to race again or **Esc** to leave.
+
+## Free flight, combat and multiplayer
+
+1. Click **Free flight & combat** (or press **H**) to enter the hangar. Choose your aircraft with **A / D**. Invite links open the room flow instead of Canyon Run.
 2. Choose **Open sky** or **Private**. For a private flight, copy the invite link and send it to up to two friends. No player accounts required.
 3. Choose **Off** for free flight or **1–3** AI opponents. The first pilot to launch sets the room's AI count. Press **Enter** to launch.
 
-Click to steer with the mouse. Press **Esc** to release it, then **Esc** again for settings. The simulation keeps running in the menu.
+Click to steer with the mouse. **Esc** opens the menu. The simulation keeps running here. This mode uses flight-stick controls, not the assisted canyon controls.
 
 | Action | Keys |
 | --- | --- |

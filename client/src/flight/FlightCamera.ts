@@ -138,10 +138,14 @@ export class FlightCamera implements System {
     }
 
     // The rig frame keeps trailing the aircraft in both views so switching back is seamless.
-    if (controls.mouseAim) this.rig.slerp(controls.aim, damp(14, dt));
+    if (ctx.canyon) {
+      // Keep the route readable while the jet banks underneath the chase camera.
+      this.q.setFromEuler(this.euler.set(0, ctx.canyon.heading, -ctx.canyon.bank * 0.23, 'YXZ'));
+      this.rig.slerp(this.q, damp(10, dt));
+    } else if (controls.mouseAim) this.rig.slerp(controls.aim, damp(14, dt));
     else this.rig.slerp(body, damp(6, dt));
 
-    if (this.view === 'chase') this.chasePose(p, dt, surge, speedT, slowT);
+    if (this.view === 'chase') this.chasePose(p, dt, surge, speedT, slowT, !!ctx.canyon);
     else this.cockpitPose(p, dt, surge, speedT);
 
     // Shake is rotation only in the chase view (translation reads as a wobbling model);
@@ -182,7 +186,7 @@ export class FlightCamera implements System {
     this.reticle.update(ctx, p);
   }
 
-  private chasePose(p: AircraftEntity, dt: number, surge: number, speedT: number, slowT: number) {
+  private chasePose(p: AircraftEntity, dt: number, surge: number, speedT: number, slowT: number, canyon: boolean) {
     const spec = AIRCRAFT[p.aircraft];
     const f = p.flight;
     const look = controls.look;
@@ -218,13 +222,14 @@ export class FlightCamera implements System {
     const ahead = 45 + 15 * speedT;
     this.v.set(0, 0, -1).applyQuaternion(controls.mouseAim ? controls.aim : this.body);
     this.v2.set(0, 0, -1).applyQuaternion(frame);
-    this.v.lerp(this.v2, orbit).normalize().multiplyScalar(ahead * (1 - orbit)).add(pivot);
+    this.v.lerp(this.v2, canyon ? 0.7 + orbit * 0.3 : orbit).normalize().multiplyScalar(ahead * (1 - orbit)).add(pivot);
     this.up.set(0, 1, 0).applyQuaternion(frame);
     this.m.lookAt(this.target.pos, this.v, this.up);
     this.target.quat.setFromRotationMatrix(this.m);
 
     // 52 degrees slow, 58 at cruise, 68 flat out, plus a kick while the afterburner shoves.
     this.target.fov = clamp(58 + 10 * Math.pow(speedT, 0.8) - 6 * slowT + clamp(surge * 0.07, -2, 6), 48, 76);
+    if (canyon) this.target.fov = 64 + 11 * f.boost - 6 * f.surfaces.airbrake;
   }
 
   private cockpitPose(p: AircraftEntity, dt: number, surge: number, speedT: number) {
