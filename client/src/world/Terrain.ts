@@ -263,6 +263,20 @@ vec4 noiseSample(vec2 uv, float scale) {
   return textureGrad(uNoiseTex, uv, gDx.xz / scale, gDy.xz / scale);
 }
 
+// Thin bedding: 1-D value noise in elevation at two thicknesses. x: bed tone, y: its slope in elevation.
+float gBed = 0.0;
+float gBedSlope = 0.0;
+float bedHash(float i) { return fract(sin(i * 12.9898) * 43758.5453); }
+vec2 bedNoise(float y) {
+  float i = floor(y);
+  float f = y - i;
+  float a = bedHash(i);
+  float b = bedHash(i + 1.0);
+  // Hard beds overhang soft ones: the step up is sharp, not a sine.
+  float t = smoothstep(0.55, 0.95, f);
+  return vec2(mix(a, b, t), (b - a) * step(0.55, f) * step(f, 0.95) * 2.5);
+}
+
 vec3 paleRock(vec3 a) {
   float y = dot(a, vec3(0.2126, 0.7152, 0.0722));
   return mix(vec3(1.0), mix(vec3(y), a, 0.3), 0.75);
@@ -276,6 +290,12 @@ void project(float layer, vec2 uv, vec2 dx, vec2 dy, vec3 tu, vec3 tv, float nea
   if (l == 1) a = paleRock(a);
   #if SIMPLE
   // Lowest tier: one colour sample per projection, lit by the baked normal.
+  if (l == 1 && gDist < 220.0) {
+    // The wall beside the wing gets the scan again at 11 m, or it is a blur at speed.
+    float cw = 1.0 - smoothstep(70.0, 220.0, gDist);
+    a *= mix(vec3(1.0), paleRock(textureGrad(uAlbedo, vec3(uv / 11.0, layer), dx / 11.0, dy / 11.0).rgb / uMean[l]) * 1.04, 0.85 * cw);
+    TAP(1)
+  }
   gAlbedo += w * tint * a;
   gRough += w * 0.9;
   gAo += w;
@@ -380,6 +400,18 @@ void main() {
       float streak = textureGrad(uNoiseTex, su, vec2(dot(gDx.xz, vec2(0.7071, 0.7071)) / 90.0, gDx.y / 1400.0), vec2(dot(gDy.xz, vec2(0.7071, 0.7071)) / 90.0, gDy.y / 1400.0)).a;
       TAP(1)
       b.strata *= 1.0 - 0.14 * b.cliff * smoothstep(0.52, 0.8, streak);
+      // Bedding at 2.7 m and 9 m, wavering with the same field as the formations, fading before it aliases.
+      float by = P.y + 14.0 * (noise.y - 0.5) + P.x * 0.004 + 2.5 * (streak - 0.5);
+      float fy = max(abs(gDx.y), abs(gDy.y));
+      float fine = 1.0 - smoothstep(0.25, 0.9, fy / 2.7);
+      float coarse = 1.0 - smoothstep(0.25, 0.9, fy / 9.0);
+      vec2 b1 = bedNoise(by / 2.7);
+      vec2 b2 = bedNoise(by / 9.0 + 17.0);
+      gBed = (b1.x - 0.5) * 0.3 * fine + (b2.x - 0.5) * 0.34 * coarse;
+      gBedSlope = b1.y * 0.55 * fine + b2.y * 0.8 * coarse;
+      // Soft beds weather back and sit in the shade of the hard bed above; joints stain darker.
+      b.strata *= 1.0 + gBed * b.cliff;
+      b.strata *= 1.0 - 0.3 * b.cliff * coarse * smoothstep(0.25, 1.0, -b2.y * 0.4) - 0.16 * b.cliff * fine * smoothstep(0.25, 1.0, -b1.y * 0.4);
     }
     // A material under 4% is not worth its samples; the rest are renormalised, so nothing pops.
     const float CUT = 0.04;
@@ -406,6 +438,8 @@ void main() {
       // Asymmetric: long stoss, short lee.
       float r = cos(6.2832 * ph + 0.8 * sin(6.2832 * ph));
       gBump += vec3(WIND.x, 0.0, WIND.y) * r * 0.2 * amp * wSand;
+      // Coarse grains gather in the troughs, and drifts differ in tone: the floor is not one colour.
+      gAlbedo *= 1.0 - 0.07 * amp * (0.5 - 0.5 * r) - 0.16 * smoothstep(0.35, 0.75, noise.y) * (1.0 - smoothstep(0.0, 0.12, slope)) + 0.06 * (noise.z - 0.5);
       // Big ripples at 40 m hold the pattern from the air.
       float ph2 = (dot(P.xz, WIND) + 0.9 * P.y) / 38.0 + 2.0 * noise.y;
       gBump += vec3(WIND.x, 0.0, WIND.y) * cos(6.2832 * ph2) * 0.06 * wSand * (1.0 - smoothstep(0.1, 0.4, fw * 1.3 / 38.0));
@@ -422,6 +456,8 @@ void main() {
       if (t.x > 0.0) project(1.0, P.zy, gDx.zy, gDy.zy, Z * sign(N.x), Y, 44.0, 370.0, b.strata, wCliff * t.x);
       if (t.z > 0.0) project(1.0, P.xy, gDx.xy, gDy.xy, X * sign(N.z), Y, 44.0, 370.0, b.strata, wCliff * t.z);
       if (t.y > 0.0) project(1.0, P.xz, gDx.xz, gDy.xz, X, Z, 44.0, 370.0, b.strata, wCliff * t.y);
+      // Bed edges tip the normal up or down, so ledges catch sun and sky and undercuts go dark.
+      gBump += Y * gBedSlope * wCliff * 1.6;
     }
     float total = wSand + wGravel + wSlab + wPlaya + wCliff;
     gSandW = wSand / total * (1.0 - farW);
