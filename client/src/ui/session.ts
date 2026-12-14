@@ -125,7 +125,7 @@ export class NetSession implements SessionAdapter {
   constructor(private source: NetSource, private apply: (pilot: Omit<FlightPlan, 'room'>) => void, private loc: Location = window.location) {
     this.plan = planFromQuery(loc.search, { name: 'PILOT', aircraft: 'phantom', bots: 2, room: OPEN_ROOM });
     if (OFFLINE) this.plan.room = OPEN_ROOM;
-    this.wasInvited = this.plan.room !== OPEN_ROOM;
+    this.wasInvited = !OFFLINE && (this.plan.room !== OPEN_ROOM || new URLSearchParams(loc.search).get('room')?.toLowerCase() === OPEN_ROOM);
   }
 
   private net() { return this.source.current; }

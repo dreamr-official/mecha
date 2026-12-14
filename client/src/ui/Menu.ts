@@ -70,7 +70,7 @@ export class Menu {
       room: active.room,
       bots: active.bots,
     };
-    this.isPrivate = invited || active.room !== OPEN_ROOM;
+    this.isPrivate = active.room !== OPEN_ROOM;
     this.privateCode = this.isPrivate ? normalizeRoomCode(active.room) || generateRoomCode() : generateRoomCode();
     this.index = Math.max(0, ROSTER.indexOf(this.plan.aircraft));
 
