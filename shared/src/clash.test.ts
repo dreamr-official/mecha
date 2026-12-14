@@ -6,6 +6,15 @@ import { TICK_RATE } from './protocol';
 const dt = 1 / TICK_RATE;
 
 describe('Canyon Clash', () => {
+  it('awards every pilot tied at the boost limit the advertised lead bonus', () => {
+    const match = new Clash();
+    match.pack.forEach(f => match.seat(f.slot, `PILOT ${f.slot}`));
+    const boosts = new Map([0, 2].map(slot => [slot, { ...idle(), boost: true }]));
+    for (const slot of boosts.keys()) match.pack[slot].ahead = 134;
+    for (let i = 0; i <= 2 * TICK_RATE; i++) match.step(boosts, dt);
+    expect(match.pack.map(f => f.points)).toEqual([45, 0, 45, 0]);
+  });
+
   it('gives the first player a target immediately and scores hits, destruction and respawn', () => {
     const match = new Clash();
     match.seat(0, 'ACE');

@@ -232,8 +232,9 @@ export class Clash {
     }
     if (this.time >= this.bonus) {
       this.bonus += 2;
-      const leader = this.pack.filter(f => !f.dead).sort((a,b) => b.ahead - a.ahead)[0];
-      if (leader) leader.points += 45;
+      const flying = this.pack.filter(f => !f.dead);
+      const lead = Math.max(...flying.map(f => f.ahead));
+      for (const f of flying) if (f.ahead === lead) f.points += 45;
     }
   }
 }
