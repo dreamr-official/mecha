@@ -6,6 +6,7 @@ import { isStalling, terrainAhead } from '../cues';
 import { group, heading3, range, speedIn, SPEED_OF_SOUND } from '../format';
 import type { Settings } from '../settings';
 import { getSettings } from '../settings';
+import { quality } from '../../fx/quality';
 import { drawCanyon } from './canyon';
 import { drawClash } from './clash';
 import '../hud.css';
@@ -88,10 +89,13 @@ export class Hud {
     this.canvas.remove();
   }
 
+  private constrained = false;
   private resize = () => {
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.constrained = quality.constrained;
     this.w = window.innerWidth;
     this.h = window.innerHeight;
+    const limit = this.constrained ? Math.sqrt(1280 * 720 / Math.max(1, this.w * this.h)) : 2;
+    this.dpr = Math.min(window.devicePixelRatio || 1, limit, 2);
     this.canvas.width = Math.round(this.w * this.dpr);
     this.canvas.height = Math.round(this.h * this.dpr);
     // The floor keeps symbology legible on small windows, but gives way on narrow ones so the tapes stay on screen.
@@ -218,6 +222,7 @@ export class Hud {
 
   update(ctx: GameContext, dt: number, visible: boolean) {
     if (!this.bound) this.bind(ctx);
+    if (this.constrained !== quality.constrained) this.resize();
     const g = this.g;
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     g.clearRect(0, 0, this.w, this.h);

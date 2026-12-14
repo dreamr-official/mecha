@@ -405,6 +405,7 @@ export class PostFX implements System {
   private cooldown = 2;
   private lastFrame = performance.now();
   private starved = 0;
+  private pendingDraw: WebGLSync | null = null;
   private worldLayer = new THREE.Layers();
 
   init(ctx: GameContext): void {
@@ -519,6 +520,14 @@ export class PostFX implements System {
     const { renderer, scene, camera, time } = this.ctx;
     // Menus draw their own set on another layer, lit for a plain exposure of 1 and without outdoor haze.
     const world = camera.layers.test(this.worldLayer);
+    // Poll rather than queueing more work behind a slow frame. Input and room updates
+    // keep running, and adaptation measures time between submitted frames.
+    const gl = renderer.getContext() as WebGL2RenderingContext;
+    if (this.pendingDraw) {
+      if (world && quality.constrained && gl.clientWaitSync(this.pendingDraw, 0, 0) === gl.TIMEOUT_EXPIRED) return;
+      gl.deleteSync(this.pendingDraw);
+      this.pendingDraw = null;
+    }
     this.adapt(world);
     atmosphere.uTime.value = time;
     renderer.info.reset();
@@ -527,6 +536,7 @@ export class PostFX implements System {
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = world ? EXPOSURE : 1;
       renderer.render(scene, camera);
+      if (world && quality.constrained) this.pendingDraw = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
       this.blur?.setCamera(camera, 0);
       return;
     }
@@ -540,6 +550,7 @@ export class PostFX implements System {
   }
 
   dispose(): void {
+    if (this.pendingDraw) (this.ctx.renderer.getContext() as WebGL2RenderingContext).deleteSync(this.pendingDraw);
     this.composer?.dispose();
   }
 }
