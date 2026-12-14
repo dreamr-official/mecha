@@ -2,6 +2,12 @@
 
 npm workspaces, TypeScript everywhere.
 
+## Design decisions
+
+- [Technology and hosting research](research/tech.md): WebGL 2 with three.js `WebGLRenderer`, GLSL and `postprocessing`. The client and authoritative WebSocket server ship together to avoid protocol drift. The offline build reuses the flight model and AI without joining a server.
+- [DUST art direction](research/visual-board.md): pale terrain, blue-grey haze and warm sunlight contrast with blue exhaust and mint instruments. Haze also applies to transparent effects. The renderer adapts resolution before reducing the graphics tier.
+- [Asset research](research/assets.md): original aircraft from `tools/aircraft`, CC0 terrain and recorded audio, and locally hosted OFL fonts. The offline build embeds assets and ships the licence notices alongside the game.
+
 | Package | Role |
 | --- | --- |
 | `shared/` | Deterministic, render-free code used by both sides: math, aircraft specs, `stepFlight`, `heightAt` terrain, network protocol. No three.js, no DOM, no Node APIs. |

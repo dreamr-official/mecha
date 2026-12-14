@@ -5,7 +5,7 @@ import { ARROW, CHEVRON_L, CHEVRON_R, flag, h, svg, wordmark } from './dom';
 import { group, speedIn } from './format';
 import { ROSTER } from './Hangar';
 import {
-  OPEN_ROOM, generateRoomCode, normalizeCallsign, normalizeRoomCode, recallPilot,
+  OFFLINE, OPEN_ROOM, generateRoomCode, normalizeCallsign, normalizeRoomCode, recallPilot,
   type FlightPlan, type SessionAdapter,
 } from './session';
 import { getSettings, onSettings, updateSettings, type QualityLevel, type Settings, type SpeedUnit } from './settings';
@@ -67,6 +67,7 @@ export class Menu {
       name: normalizeCallsign(active.name === 'PILOT' ? recalled.name ?? '' : active.name),
       aircraft: active.aircraft === 'phantom' && recalled.aircraft ? recalled.aircraft : active.aircraft,
       room: active.room,
+      bots: active.bots,
     };
     this.isPrivate = invited || active.room !== OPEN_ROOM;
     this.privateCode = this.isPrivate ? normalizeRoomCode(active.room) || generateRoomCode() : generateRoomCode();
@@ -124,7 +125,8 @@ export class Menu {
     const enter = this.button('primary', '', () => this.toHangar());
     enter.append(h('span', invited ? 'Join flight' : 'Enter hangar'), svg(ARROW));
     const lede = h('p.lede.rise', { style: '--i:6' });
-    if (invited) lede.append('You have been invited to flight ', h('b.num', this.plan.room), '. Pick an aircraft and launch to join.');
+    if (OFFLINE) lede.append('Fly the canyons of ', h('b', 'DUST'), ' solo or take a wingman into combat. No connection needed.');
+    else if (invited) lede.append('You have been invited to flight ', h('b.num', this.plan.room), '. Pick an aircraft and launch to join.');
     else lede.append('Aerial combat over the canyons of ', h('b', 'DUST'), '. Fly alone, or share a link and bring two friends into the same sky.');
     const el = h('section.screen.title',
       this.topbar(false),
@@ -177,21 +179,30 @@ export class Menu {
     });
     this.copyBtn = this.button('textbtn', 'Copy invite link', () => void this.copyInvite(this.copyBtn));
     const priv = h('div.private', h('span.label', 'Flight code'), h('div.code-row', this.codeInput, this.copyBtn));
+    const opponents = [0, 1, 2, 3].map((count) => this.button('', count ? String(count) : 'Off', () => {
+      this.plan.bots = count;
+      this.host.cue('toggle');
+      this.renderFlight();
+    }));
+    const botLabel = OFFLINE ? 'AI opponents' : 'AI opponents · new rooms';
     this.launchBtn = this.button('primary', '', () => this.commit());
     this.launchBtn.append(h('span', 'Launch'), h('span.key', 'Enter'));
     const flight = h('div.flight',
       h('label.field.rise', { style: '--i:3' }, h('span.label', 'Callsign'), this.nameInput),
-      h('div.field.rise', { style: '--i:4' }, h('span.label', invited ? 'Flight' : 'Sky'), seg, hint, priv),
+      !OFFLINE && h('div.field.rise', { style: '--i:4' }, h('span.label', invited ? 'Flight' : 'Sky'), seg, hint, priv),
+      h('div.field.rise', { style: '--i:4' }, h('span.label', botLabel),
+        h('div.seg', { role: 'group', 'aria-label': botLabel }, ...opponents)),
       h('div.rise', { style: '--i:5' }, this.launchBtn),
     );
     this.refreshers.push(() => {
+      opponents.forEach((b, i) => b.setAttribute('aria-pressed', String(this.plan.bots === i)));
       const [open, closed] = Array.from(seg.children);
       open.setAttribute('aria-pressed', String(!this.isPrivate));
       closed.setAttribute('aria-pressed', String(this.isPrivate));
       flag(priv, 'on', this.isPrivate);
       hint.textContent = this.isPrivate
-        ? 'Up to three pilots. Send the link, or have friends type this code. Editing it joins another flight.'
-        : 'Launch into the public sky with whoever is flying. No account, no lobby.';
+        ? 'Share the link or enter a friend’s code. Up to three pilots.'
+        : 'Join whoever is flying. The first pilot sets the AI count.';
     });
 
     const el = h('section.screen.hangar', this.topbar(true), craft, flight);
@@ -222,7 +233,7 @@ export class Menu {
       : st.state === 'reconnecting' ? 'Link lost. Reconnecting'
       : st.error ? `${st.error}. Flying solo`
       : this.screen === 'launch' ? `${sky}  /  joins at take-off` : 'Flying solo';
-    this.link.textContent = text;
+    this.link.textContent = OFFLINE ? (this.plan.bots ? 'Offline  /  Wingman HALO' : 'Offline  /  Free flight') : text;
     flag(this.link, 'warn', st.state === 'waking' || st.state === 'reconnecting' || (st.state === 'offline' && st.error !== ''));
     flag(this.link, 'on', this.screen === 'launch' || this.screen === 'flight' || this.screen === 'pause');
   }
@@ -246,7 +257,7 @@ export class Menu {
         h('div.list.rise', { style: '--i:1' },
           item('Resume', 'Esc', () => this.host.resume()),
           item('Settings', '', () => this.openSettings()),
-          copy,
+          !OFFLINE && copy,
           item('Return to hangar', '', () => this.host.leave()),
         ),
         h('p.hint.rise', { style: '--i:2' }, 'The sky does not stop while you are here. Your aircraft holds its last heading.'),
@@ -338,7 +349,8 @@ export class Menu {
 
   private async copyInvite(labelEl: HTMLElement, restore = 'Copy invite link') {
     // In the hangar nothing is joined yet, so the link is built from the code on screen.
-    const url = this.screen === 'pause' ? this.host.session.inviteUrl(this.host.session.active().room) : `${location.origin}${location.pathname}?room=${encodeURIComponent(this.plan.room)}`;
+    const url = this.screen === 'pause' ? this.host.session.inviteUrl(this.host.session.active().room)
+      : `${location.origin}${location.pathname}?room=${encodeURIComponent(this.plan.room)}&bots=${this.plan.bots}`;
     let ok = false;
     try {
       await navigator.clipboard.writeText(url);
@@ -443,7 +455,7 @@ export class Menu {
       About: h('div.pane', h('div.credits.opt',
         h('p', 'MACH is free and open source. Everything in it is original or under a free licence.'),
         h('p', 'Type: Archivo and Saira by Omnibus-Type, and B612 Mono, the cockpit typeface commissioned by Airbus. All SIL Open Font License 1.1. Sound: synthesised in the browser, layered with CC0 recordings from Freesound.'),
-        h('p', 'Sound is synthesised in your browser. Full asset credits and licences are listed in assets/manifest.json.'),
+        h('p', OFFLINE ? 'Asset credits and licences are included with the offline edition.' : 'Asset credits and licences are listed in assets/manifest.json.'),
       )),
     };
     const tabs = Object.keys(panes).map((name, i) => {

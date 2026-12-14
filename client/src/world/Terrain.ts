@@ -15,7 +15,7 @@ export const TERRAIN_LAYERS = ['aerial_beach_01', 'cliff_side', 'sandstone_crack
 const TEX = 1024;
 
 async function loadPixels(url: string): Promise<Uint8ClampedArray> {
-  const res = await fetch(url);
+  const res = await fetch(THREE.DefaultLoadingManager.resolveURL(url));
   if (!res.ok) throw new Error(`failed to load ${url}`);
   const bmp = await createImageBitmap(await res.blob(), { colorSpaceConversion: 'none' });
   const canvas = new OffscreenCanvas(TEX, TEX);

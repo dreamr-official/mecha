@@ -3,6 +3,8 @@
  * Every sound in the game has a synthesised version; a sample, when its file is present, is
  * layered over or used instead of it. A missing or undecodable file is simply skipped.
  */
+import { DefaultLoadingManager } from 'three';
+
 export const SAMPLE_PATHS = {
   afterburner: 'engine/afterburner_loop.ogg',
   thrust: 'engine/engine_thrust_loop.ogg',
@@ -83,7 +85,7 @@ export class SampleBank {
 
   private async fetch(id: SampleId) {
     try {
-      const res = await fetch(this.base + SAMPLE_PATHS[id]);
+      const res = await fetch(DefaultLoadingManager.resolveURL(this.base + SAMPLE_PATHS[id]));
       // A dev server answers unknown paths with index.html; only accept audio.
       if (!res.ok || !(res.headers.get('content-type') ?? '').includes('audio')) return;
       const decoded = await this.ac.decodeAudioData(await res.arrayBuffer());

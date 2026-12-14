@@ -45,7 +45,7 @@
 
 /* ---------- Hangar ---------- */
 .hangar .craft { position: absolute; left: var(--pad); bottom: var(--pad); width: min(430px, 34vw); }
-.hangar .flight { position: absolute; right: var(--pad); bottom: var(--pad); width: min(340px, 30vw); }
+.hangar .flight { position: absolute; right: var(--pad); bottom: var(--pad); width: min(340px, 30vw); max-height: calc(100% - 2 * var(--pad) - 36px); overflow-y: auto; }
 .craft .index { display: flex; gap: 10px; align-items: baseline; }
 .craft .index .num { font-size: 11px; color: var(--ink); }
 .craft h2 { margin: 10px 0 0 -0.04em; font-size: clamp(44px, 5.2vw, 84px); line-height: 0.95; font-weight: 250; font-stretch: 125%; letter-spacing: 0.02em; text-transform: uppercase; white-space: nowrap; }
@@ -147,6 +147,8 @@
   .specs li:nth-child(n + 3) { display: none; }
 }
 @media (max-height: 720px) {
+  .flight .field { padding-bottom: 7px; }
+  .flight .field + .field { padding-top: 8px; }
   .craft h2 { font-size: 44px; }
   .specs { margin-top: 14px; }
   .specs li { padding: 7px 0 6px; }

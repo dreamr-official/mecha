@@ -59,7 +59,7 @@ export interface ClientEvents {
   /** Player settings, emitted once after init and on every change. */
   settings: Settings;
   /** The pilot chose a callsign and aircraft in the menus; applies to the local aircraft and to the next room joined. */
-  pilot: { name: string; aircraft: AircraftId };
+  pilot: { name: string; aircraft: AircraftId; bots: number };
   /** Interface moments that other systems (audio) may want to score. */
   ui: { cue: UiCue; value?: number };
   /** Long-running start-up work, for a loading screen. */

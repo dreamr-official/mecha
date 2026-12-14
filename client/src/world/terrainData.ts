@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GRID_SIZE, GRID_SPACING, OUTER_SIZE, OUTER_SPACING, SUN_DIR, installHeightGrids } from '@mach/shared';
 import type { TerrainJob, TerrainJobResult } from './terrainWorker';
+import TerrainWorker from './terrainWorker?worker&inline';
 
 /** Leaf node of the LOD quadtree: 16 grid cells. */
 export const LEAF_SIZE = 256;
@@ -48,7 +49,7 @@ function runJobs(onProgress: (f: number) => void): Promise<{ inner: Float32Array
       if (job) w.postMessage(job);
     };
     for (let i = 0; i < count; i++) {
-      const w = new Worker(new URL('./terrainWorker.ts', import.meta.url), { type: 'module' });
+      const w = new TerrainWorker();
       workers.push(w);
       w.onerror = (e) => reject(new Error(`terrain worker failed: ${e.message}`));
       w.onmessage = (e: MessageEvent<TerrainJobResult>) => {

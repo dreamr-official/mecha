@@ -4,6 +4,7 @@ import { AIRCRAFT, type AircraftId } from '@mach/shared';
 export interface FlightPlan {
   name: string;
   aircraft: AircraftId;
+  bots: number;
   /** Invite code; pilots with the same code share a sky. `open` is the public one. */
   room: string;
 }
@@ -65,6 +66,7 @@ export interface NetSource {
 }
 
 export const OPEN_ROOM = 'open';
+export const OFFLINE = import.meta.env.MODE === 'offline';
 const CODE_ALPHABET = 'ACDEFGHJKLMNPQRTUVWXY34679'; // no look-alikes (0/O, 1/I, 5/S, 8/B, 2/Z)
 const PLAN_KEY = 'mach.pilot.v1';
 
@@ -83,28 +85,31 @@ export function normalizeCallsign(raw: string): string {
   return raw.replace(/[^\p{L}\p{N} _.\-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 14).toUpperCase();
 }
 
-const isAircraft = (v: unknown): v is AircraftId => typeof v === 'string' && v in AIRCRAFT;
+const isAircraft = (v: unknown): v is AircraftId => typeof v === 'string' && Object.hasOwn(AIRCRAFT, v);
 
 /** Reads a plan from a query string, falling back to `fallback` for anything missing or invalid. */
 export function planFromQuery(search: string, fallback: FlightPlan): FlightPlan {
   const q = new URLSearchParams(search);
   const aircraft = q.get('aircraft');
   const room = q.get('room');
+  const bots = q.get('bots');
   const code = room === null ? '' : room.toLowerCase() === OPEN_ROOM ? OPEN_ROOM : normalizeRoomCode(room);
   return {
     name: normalizeCallsign(q.get('name') ?? '') || fallback.name,
     aircraft: isAircraft(aircraft) ? aircraft : fallback.aircraft,
+    bots: bots !== null && /^[0-3]$/.test(bots) ? Number(bots) : fallback.bots,
     room: code || fallback.room,
   };
 }
 
-/** `search` is the current query: parameters the plan does not own (bots, netdebug, lag) carry over. */
+/** Keep unrelated options (netdebug, lag) across launches. */
 export function planToQuery(plan: FlightPlan, search = ''): string {
   const q = new URLSearchParams(search);
   if (plan.room !== OPEN_ROOM) q.set('room', plan.room);
   else q.delete('room');
   q.set('name', plan.name);
   q.set('aircraft', plan.aircraft);
+  q.set('bots', String(plan.bots));
   return `?${q}`;
 }
 
@@ -117,16 +122,9 @@ export class NetSession implements SessionAdapter {
   private readonly wasInvited: boolean;
 
   /** `apply` hands a changed callsign or aircraft to the running game. */
-  constructor(private source: NetSource, private apply: (pilot: { name: string; aircraft: AircraftId }) => void, private loc: Location = window.location) {
-    // Must mirror main.ts: these are the values the running game started with.
-    const q = new URLSearchParams(loc.search);
-    const aircraft = q.get('aircraft');
-    const room = q.get('room');
-    this.plan = {
-      name: q.get('name') ?? 'PILOT',
-      aircraft: isAircraft(aircraft) ? aircraft : 'phantom',
-      room: room === null || room.toLowerCase() === OPEN_ROOM ? OPEN_ROOM : normalizeRoomCode(room) || OPEN_ROOM,
-    };
+  constructor(private source: NetSource, private apply: (pilot: Omit<FlightPlan, 'room'>) => void, private loc: Location = window.location) {
+    this.plan = planFromQuery(loc.search, { name: 'PILOT', aircraft: 'phantom', bots: 2, room: OPEN_ROOM });
+    if (OFFLINE) this.plan.room = OPEN_ROOM;
     this.wasInvited = this.plan.room !== OPEN_ROOM;
   }
 
@@ -137,8 +135,9 @@ export class NetSession implements SessionAdapter {
 
   commit(plan: FlightPlan) {
     rememberPilot(plan);
-    if (plan.name !== this.plan.name || plan.aircraft !== this.plan.aircraft) this.apply({ name: plan.name, aircraft: plan.aircraft });
+    this.apply({ name: plan.name, aircraft: plan.aircraft, bots: plan.bots });
     Object.assign(this.plan, plan);
+    if (OFFLINE) return;
     // Keep the address in step, so a refresh comes back as the same pilot.
     try { history.replaceState(null, '', `${this.loc.pathname}${planToQuery(plan, this.loc.search)}`); } catch { /* not essential */ }
   }
@@ -146,10 +145,11 @@ export class NetSession implements SessionAdapter {
   connect() {
     // A failure leaves the pilot flying solo; status() carries the reason.
     this.net()?.launch();
+    if (OFFLINE) return;
     this.net()?.enterRoom(this.plan.room).catch(() => undefined);
   }
 
-  prewarm() { this.source.prewarm(); }
+  prewarm() { if (!OFFLINE) this.source.prewarm(); }
 
   status(): LinkStatus {
     const n = this.net();
@@ -160,10 +160,11 @@ export class NetSession implements SessionAdapter {
   onChange(fn: () => void) { return this.net()?.onChange(fn) ?? (() => undefined); }
 
   inviteUrl(room: string) {
-    return this.net()?.inviteLink || `${this.loc.origin}${this.loc.pathname}?room=${encodeURIComponent(room)}`;
+    return this.net()?.inviteLink || `${this.loc.origin}${this.loc.pathname}?room=${encodeURIComponent(room)}&bots=${this.plan.bots}`;
   }
 
   leave() {
+    if (OFFLINE) return this.loc.reload();
     const home = `${this.loc.pathname}${planToQuery({ ...this.plan, room: OPEN_ROOM }, this.loc.search)}`;
     const go = () => this.loc.assign(home);
     const n = this.net();

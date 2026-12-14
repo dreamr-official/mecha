@@ -9,11 +9,16 @@
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23060607'/%3E%3Cpath d='M7 24L16 7L25 24' fill='none' stroke='%23ece7dc' stroke-width='3'/%3E%3C/svg%3E" />
     <link rel="preload" href="/assets/fonts/archivo-var.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="/assets/fonts/b612-mono-400.woff2" as="font" type="font/woff2" crossorigin />
-    <style>html,body{margin:0;background:#000}</style>
+    <style>
+      html,body{margin:0;background:#000}
+      #boot{position:fixed;inset:0;z-index:10;display:grid;place-content:center;gap:20px;text-align:center;background:#060607;color:#ece7dc;font:12px monospace;letter-spacing:.14em;text-transform:uppercase;padding:32px}
+      #boot strong{font:300 28px sans-serif;letter-spacing:.42em}
+    </style>
   </head>
   <body>
     <canvas id="view"></canvas>
     <div id="ui"></div>
+    <div id="boot" role="status"><strong>MACH</strong><span>Loading hangar</span></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

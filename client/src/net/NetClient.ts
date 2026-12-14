@@ -96,6 +96,7 @@ export class NetClient implements System {
     const url = new URL(location.href);
     url.search = '';
     url.searchParams.set('room', this.roomCode);
+    if (this.options.bots !== undefined) url.searchParams.set('bots', String(this.players.filter((p) => p.ai).length));
     return url.toString();
   }
 

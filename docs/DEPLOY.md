@@ -2,9 +2,11 @@
 
 MACH is one Node process: it serves the built client and the game WebSockets on a single port (`$PORT`, default 2567). The repository ships a `Dockerfile` and a Render Blueprint (`render.yaml`) for it.
 
-**Can it be deployed without an account of yours? No.** Every free host that keeps a WebSocket server running needs its own account, and nothing in this repo deploys by itself. GitHub Pages (which needs no extra account) can only host the static client, not the server. What you need is one free Render account; no card is asked for on the free plan according to Render's published terms ([free tier docs](https://render.com/docs/free)). I have not signed up to confirm that in practice.
+Only the host needs a Render account. Players use a browser link. GitHub Pages can host solo play, but cannot run the multiplayer server. Check [Render's free limits](https://render.com/docs/free) before deploying: free hours, bandwidth and builds are shared across the workspace. For a strict zero-cost setup, do not add a payment method or enable paid upgrades. Stop if signup requires a card.
 
-Merging to `main` does not deploy anything until step A below has been done once. After that, every push to `main` redeploys automatically.
+**Before the game is merged into `main`**, deploy `integration` instead. In [Render](https://dashboard.render.com/) choose **New → Web Service → Public Git Repository**. Paste `https://github.com/dreamr-official/mecha`, select branch `integration`, runtime **Docker**, plan **Free**, health check `/healthz`, and deploy. With a public Git URL, use **Manual Deploy → Deploy latest commit** for updates. After merging, change **Settings → Branch** to `main` and redeploy.
+
+If using the GitHub-connected Blueprint below, merging to `main` does not deploy anything until step A has been done once. After that, pushes to the connected branch redeploy automatically.
 
 ## A. Recommended: everything on Render (one service, about 5 minutes)
 
