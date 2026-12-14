@@ -193,7 +193,7 @@ All four games that were flown default to the same thing, and MACH should too:
 | W / S | Throttle up / down (persistent) | Skyknife, Sky Warriors 2, XETODUS |
 | Shift | Afterburner / boost | MACHFURY, Sky Warriors 2, XETODUS |
 | A / D | Roll (overrides mouse-aim while held) | Skyknife |
-| Q / E | Rudder | recommendation (not copied from a specific game) |
+| Q / E | Rudder | Skyknife |
 | Tab or T | Cycle target | MACHFURY / Skyknife |
 | C or X | Flares | MACHFURY / Skyknife |
 | V | Camera | Skyknife |
