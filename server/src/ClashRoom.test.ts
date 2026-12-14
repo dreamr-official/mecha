@@ -18,7 +18,15 @@ it('publishes one final result even when a seat changes before the next heat', (
     const result = frames.at(-1)!;
     expect(result.time).toBe(HEAT_SECONDS);
     room.onLeave(first);
-    room.onJoin(pilot('three'), { name: 'NEXT' });
+    const next = pilot('three');
+    room.onJoin(next, { name: 'NEXT' });
+    expect(next.send).toHaveBeenCalledWith('seat', 0);
+    expect(next.send).not.toHaveBeenCalledWith('frame', expect.anything());
+    room.onReconnect(next);
+    expect(next.send).not.toHaveBeenCalledWith('frame', expect.anything());
+    const returning = pilot('two');
+    room.onReconnect(returning);
+    expect(returning.send).toHaveBeenCalledWith('frame', { ...result, events: [] });
     vi.advanceTimersByTime(5000);
     expect(frames.at(-1)).toBe(result);
     expect(result.pack[0].name).toBe('ACE');

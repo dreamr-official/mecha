@@ -16,7 +16,7 @@ export class ClashRoom extends Room {
   private waiting = false;
   private countdown = 0;
   private connected = new Set<number>();
-  private result?: ReturnType<Clash['frame']>;
+  private results = new Map<string, ReturnType<Clash['frame']>>();
   private load = { since: performance.now(), ticks: 0, ms: 0, max: 0, skipped: 0 };
   private lastLoad = { tickMs: 0, maxTickMs: 0, ticksPerSecond: 0, skippedTicks: 0 };
 
@@ -84,13 +84,15 @@ export class ClashRoom extends Room {
       // The final frame already went out. Seat changes now belong to the next heat.
       if (++this.intermission < 6 * TICK_RATE) return;
       this.intermission = 0;
-      this.result = undefined;
+      this.results.clear();
       this.sticks.clear();
       this.match.restart();
     } else this.match.step(this.sticks, 1 / TICK_RATE);
     if (this.match.finished) {
-      this.result = this.match.frame();
-      this.broadcast('frame', this.result);
+      const result = this.match.frame();
+      this.broadcast('frame', result);
+      const replay = { ...result, events: [] };
+      for (const id of this.seats.keys()) this.results.set(id, replay);
     } else if (++this.ticks % 3 === 0) this.broadcast('frame', this.match.frame());
   }
 
@@ -104,7 +106,6 @@ export class ClashRoom extends Room {
     this.connected.add(slot);
     client.send('seat', slot);
     if (this.waiting) client.send('frame', this.lobby());
-    if (this.result) client.send('frame', { ...this.result, events: [] });
   }
 
   override onJoin(client: Client, options: { name?: string; aircraft?: AircraftId }) {
@@ -126,6 +127,8 @@ export class ClashRoom extends Room {
   }
   override onReconnect(client: Client) {
     this.welcome(client, this.seats.get(client.sessionId)!);
+    const result = this.results.get(client.sessionId);
+    if (result) client.send('frame', result);
   }
   override onLeave(client: Client) {
     const slot = this.seats.get(client.sessionId);
@@ -133,6 +136,7 @@ export class ClashRoom extends Room {
     this.connected.delete(slot);
     this.sticks.delete(slot);
     this.seats.delete(client.sessionId);
+    this.results.delete(client.sessionId);
     this.match.seat(slot);
   }
 }
