@@ -203,6 +203,67 @@ export function trenchLine(d: number) {
 }
 
 export const LAKE_LEVEL = 22;
+export const CASCADES = [
+  { x: 668, d: 11980, side: 1, drop: 174, width: 90 },
+  { x: -94, d: 13720, side: -1, drop: 248, width: 126 },
+] as const;
+
+export function cliffEdge(fall: typeof CASCADES[number], d: number) {
+  const t = d - fall.d;
+  return fall.x - fall.side * (.52 * t + 3 * Math.sin(t / 17));
+}
+
+const islands = [
+  [471, 12940, 110, 197, 59], [373, 13060, 60, 85, 27],
+  [25, 14300, 155, 207, 74], [161, 14360, 74, 110, 38],
+  [988, 15070, 128, 240, 87],
+];
+
+// Asymmetric granite horns rise on alternating sides of the last bend.
+const horns = [
+  [550, 20150, 590, 880, 1820], [2390, 20550, 510, 760, 1690],
+  [1350, 21500, 640, 850, 2190], [3320, 21720, 440, 620, 1620],
+];
+
+function summits(x: number, d: number, h: number, offset: number, warp: number, detail: number) {
+  if (d < 19100 || d > 22500 || offset < 260 || offset > 2200) return h;
+  for (const [cx, cd, rx, rz, peak] of horns) {
+    if (Math.abs(d - cd) > rz + 130 || Math.abs(x - cx) > rx + 130) continue;
+    const dx = (x - cx + 85 * warp) / rx, dz = (d - cd + 65 * detail) / rz;
+    const radius = Math.max(Math.abs(dx + .31*dz), Math.abs(dz - .32*dx), Math.abs(.73*dx + .78*dz));
+    const spur = Math.abs(Math.sin(Math.atan2(dz,dx) * 5 + warp * 3));
+    const rock = peak * (1 - radius * (.84 + .17*spur + .1*detail));
+    h += Math.max(0,rock-h) * smoothstep(260,540,offset);
+  }
+  return h;
+}
+
+function reservoir(x: number, d: number, h: number, detail: number) {
+  for (const [cx, cd, rx, rz, rise] of islands) {
+    if (Math.abs(d - cd) > rz * 1.3) continue;
+    const r = ((x - cx) / rx) ** 2 + ((d - cd) / rz) ** 2;
+    h = Math.max(h, LAKE_LEVEL + rise * (1 - smoothstep(.04, 1 + .4 * detail, r)) * (1 + .32 * detail));
+  }
+  for (const fall of CASCADES) {
+    const along = Math.abs(d - fall.d);
+    if (along > 420) continue;
+    const inland = (x - cliffEdge(fall, d)) * fall.side;
+    if (inland < -60 || inland > 640) continue;
+    const lip = smoothstep(-18, 24, inland + detail * smoothstep(70, 175, along) * 44);
+    const ledge = (1 - smoothstep(91, 410, along)) * (1 - smoothstep(270, 640, inland));
+    const bluff = fall.drop * (1 + .32 * detail * smoothstep(60, 145, along)) + Math.max(0, inland - 36) * .31;
+    h = Math.max(h, LAKE_LEVEL + lip * ledge * bluff);
+  }
+  return h;
+}
+
+export function overWater(x: number, z: number) {
+  return z < -9900 && z > -21600 && lakeSample(x, z, LAKE_LEVEL) && Math.abs(heightAt(x, z) - LAKE_LEVEL) < .35;
+}
+
+export function riverX(z: number) {
+  return trenchX(z) + 61 * Math.sin(z / 230) + 31 * Math.sin(z / 97 + .7);
+}
 
 /** The valley widens south of the stone span, then climbs into a folded mountain range.
  * Water is part of the flight surface, so the server and the rendered shore agree. */
@@ -228,15 +289,27 @@ function highlands(x: number, z: number, h: number, warp: number, detail: number
   const warped = radius + (145 * warp + 90 * detail) * smoothstep(90, 380, radius);
   const bank = Math.max(0, warped - width);
   const rises = smoothstep(0, 950, bank);
-  const slope = bank * (0.15 + 0.24 * folds) + rises * (250 + 950 * folds);
+  const crags = 155 * Math.abs(gnoise(x / 310 + warp, z / 510, 453))
+    + 67 * Math.abs(gnoise(x / 127, z / 195, 454));
+  const slope = bank * (0.15 + 0.24 * folds) + rises * (335 + 1040 * folds - crags);
   const floor = 29 + 15 * detail + 9 * warp - 38 * basin;
-  const valley = Math.max(basin > 0 ? LAKE_LEVEL : 12, floor + slope);
+  let valley = Math.max(basin > 0 ? LAKE_LEVEL : 12, floor + slope);
+  if (basin && radius < 1300) valley = reservoir(x, d, valley, detail);
+  if (d > 17100 && d < 21600) {
+    const river = smoothstep(17100, 17800, d) * (1 - smoothstep(20900, 21600, d));
+    const shore = Math.abs(x - riverX(z)) - (52 + 14 * Math.sin(z / 169) + 12 * detail);
+    const bar = LAKE_LEVEL + Math.max(0, shore) * (.16 + .09 * warp);
+    const floodplain = Math.max(LAKE_LEVEL + 6, valley + 8);
+    const bed = bar + (floodplain - bar) * smoothstep(8, 108, shore);
+    valley += (bed - valley) * river * (1 - smoothstep(240, 510, radius));
+  }
   const blend = smoothstep(0, 0.65, opening) * (1 - smoothstep(1400, 2800, radius));
-  return blend === 1 ? valley : h + (valley - h) * blend;
+  return summits(x, d, blend === 1 ? valley : h + (valley - h) * blend, radius, warp, detail);
 }
 
 export function lakeSample(x: number, z: number, height: number) {
-  return z < -9900 && z > -16000 && Math.abs(x) < 1900 && height === LAKE_LEVEL;
+  return height === LAKE_LEVEL && ((z < -9900 && z > -16000 && Math.abs(x) < 1900)
+    || (z < -17100 && z > -21600 && Math.abs(x - riverX(z)) < 120));
 }
 /** Centreline of the east-west canyon (the Cut): z as a function of x. */
 export function cutZ(x: number): number {
@@ -514,6 +587,12 @@ export function sampleTerrain(x: number, z: number, out: TerrainSample = scratch
     out.sand = Math.max(clamp01(duneAmount * 4) * (1 - exposed), bedSand);
     out.playa = playaMask * (1 - exposed);
     out.works = works;
+    if (z < -11000 && z > -24400 && h > 40) {
+      const alpine = smoothstep(40,185,h) * smoothstep(11000,12900,-z) * (1-smoothstep(22300,24400,-z))
+        * (1-smoothstep(2100,4200,Math.abs(x-trenchX(z))));
+      out.rock += alpine * (1 - out.rock);
+      out.sand *= 1 - alpine;
+    }
   }
   return h;
 }

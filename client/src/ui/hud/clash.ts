@@ -24,8 +24,12 @@ export function drawClash(g: CanvasRenderingContext2D, width: number, height: nu
   shade.addColorStop(0.17, '#060d1600');
   shade.addColorStop(0.86, '#060d1600');
   shade.addColorStop(1, '#060d16ea');
-  g.fillStyle = finished ? '#06111ee6' : shade;
-  g.fillRect(0, 0, w, h);
+  g.fillStyle = finished ? '#06111ee6' : battle.lobby ? '#06111ebd' : shade;
+  if (finished || battle.lobby) g.fillRect(0, 0, w, h);
+  else {
+    g.fillRect(0, 0, w, h*.17);
+    g.fillRect(0, h*.86, w, h*.14);
+  }
   if (battle.hurt && !finished) {
     const glow = g.createRadialGradient(cx,h/2,h*0.3,cx,h/2,w*0.52);
     glow.addColorStop(0,'#fc3e0900');
@@ -41,6 +45,20 @@ export function drawClash(g: CanvasRenderingContext2D, width: number, height: nu
     g.fillStyle = color;
     g.fillText(label,x,y,max);
   }
+  if (battle.lobby) {
+    const { host, countdown } = battle.lobby;
+    text('PRIVATE CLASH   /   ' + (battle.status === 'LIVE' ? `${humans} OF 3 PILOTS` : battle.status), cx, h/2-174, 15, mint);
+    text(countdown ? `START IN   ${countdown}` : 'FLIGHT LINE', cx, h/2-124, 46);
+    pack.filter(p => p.human).forEach((p,i) => text(
+      `${p.name}${p === me ? '   / YOU' : ''}${p.slot === host ? '   / HOST' : ''}`,
+      cx,h/2-38+i*34,17,p === me ? mint : white));
+    if (!countdown) {
+      text('ESC   →   Copy invite link', cx,h/2+110,16,white);
+      text(host === me.slot ? 'ENTER   Start heat' : 'Waiting for host to start', cx,h/2+151,20,mint);
+    }
+    g.restore();
+    return;
+  }
   if (finished) {
     const tie = rank[0].points === rank[1].points;
     text(`CANYON CLASH    /    HEAT ${round}`, cx, h/2-180, 15, mint);
@@ -53,9 +71,24 @@ export function drawClash(g: CanvasRenderingContext2D, width: number, height: nu
   const place = rank.findIndex(p => p.points === me.points) + 1;
   text(`${place} / ${pack.length}    ${me.points} PTS`,26,31,21,white,'left');
   text(`${Math.ceil(HEAT_SECONDS-time)}s`,cx,31,23);
+  if (me.reserve < 1) {
+    g.fillStyle = '#14212b';
+    g.fillRect(cx-43,49,86,3);
+    g.fillStyle = me.reserve < .2 ? amber : mint;
+    g.fillRect(cx-43,49,86*me.reserve,3);
+  }
   text(battle.status === 'LIVE' ? `LIVE  ${humans}/3 PILOTS` : battle.status,w-26,31,13,mint,'right');
+  const distance = station(time, me);
+  if (!me.dead && distance >= 11800 && distance < 15000) {
+    text(me.skim > 0 ? 'SKIMMING   +15 / s' : 'DIVE TO SKIM   +15 / s',w-26,55,11,me.skim > 0 ? mint : white,'right');
+  }
 
   const target = battle.target;
+  const leader = pack.filter(p => !p.dead).sort((a,b) => b.ahead - a.ahead)[0];
+  if (!me.dead && leader) {
+    const gap = Math.ceil(leader.ahead - me.ahead);
+    text(gap ? `${gap} M TO LEAD` : 'LEADING   +45 / 2s',26,55,11,gap ? white : mint,'left');
+  }
   const hazards = rockfall(time);
   const danger = hazards.find(r => {
     const gap = -r.pos[2] - station(time, me);
@@ -64,8 +97,26 @@ export function drawClash(g: CanvasRenderingContext2D, width: number, height: nu
   const alert = me.dead ? `REJOINING  ${me.dead.toFixed(1)}`
     : me.incoming ? me.flare ? 'INCOMING' : `${pad ? 'X' : 'G'}   FLARES NOW`
     : danger ? `ROCKFALL   /   BREAK ${danger.side < 0 ? 'RIGHT' : 'LEFT'}`
-    : me.hot ? 'COOLING' : '';
+    : me.hot ? me.heat === 1 ? `RELEASE ${pad ? 'A' : 'SPACE'} TO COOL` : 'COOLING'
+    : me.reserve === 0 ? `RELEASE ${pad ? 'RT' : 'SHIFT'} TO RECHARGE` : '';
   if (alert) text(alert,cx,69,19,me.incoming || danger ? amber : mint);
+  if (target < 0 && !me.dead) {
+    // One small cue for where to steer when no rival is in the firing lane.
+    const chase = pack.filter(f => !f.dead && !f.shield && f.ahead > me.ahead + 12)
+      .sort((a,b) => a.ahead - b.ahead)[0];
+    if (chase) {
+      point.fromArray(clashPos(time, chase)).project(camera);
+      const x = clamp((1 + point.x) * cx, 35, w-35);
+      const y = clamp((1 - point.y) * h/2 - 22, 94, h-102);
+      g.beginPath();
+      g.moveTo(x-6,y-4);
+      g.lineTo(x,y);
+      g.lineTo(x+6,y-4);
+      g.lineWidth = 2;
+      g.strokeStyle = white;
+      g.stroke();
+    }
+  }
   for (const f of pack) {
     if (f.slot !== target || me.dead) continue;
     point.fromArray(clashPos(time, f)).project(camera);

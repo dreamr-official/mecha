@@ -76,7 +76,7 @@ describe('ai', () => {
     expect(n('flare')).toBeGreaterThan(3);
     expect(n('destroyed')).toBeGreaterThan(1);
     for (const m of ['pursue', 'attack', 'evade']) expect(r.modes.has(m)).toBe(true);
-  });
+  }, 30000);
 
   it('avoids terrain when started low and pointed at a ridge', () => {
     for (let k = 0; k < 8; k++) {

@@ -405,6 +405,7 @@ export class PostFX implements System {
   private cooldown = 2;
   private lastFrame = performance.now();
   private starved = 0;
+  private pixelBudget = Infinity;
   private worldLayer = new THREE.Layers();
 
   init(ctx: GameContext): void {
@@ -431,7 +432,7 @@ export class PostFX implements System {
     this.clouds = null;
     this.blur = null;
     setForwardHaze(!s.post);
-    quality.scale = 1;
+    quality.scale = this.starved ? s.minScale : 1;
     if (!s.post) {
       this.passes = 0;
       this.applySize();
@@ -467,7 +468,8 @@ export class PostFX implements System {
 
   private applySize(): void {
     const { renderer } = this.ctx;
-    const ratio = Math.min(window.devicePixelRatio, quality.settings.maxPixelRatio) * quality.renderScale * quality.scale;
+    const requested = Math.min(window.devicePixelRatio, quality.settings.maxPixelRatio) * quality.renderScale * quality.scale;
+    const ratio = Math.min(requested, Math.sqrt(this.pixelBudget / Math.max(1, this.width * this.height)));
     renderer.setPixelRatio(ratio);
     this.composer?.setSize(this.width, this.height);
   }
@@ -478,20 +480,30 @@ export class PostFX implements System {
     const now = performance.now();
     const dt = Math.min((now - this.lastFrame) / 1000, 1);
     this.lastFrame = now;
+    if (document.hidden) return;
     this.frameAvg += (dt - this.frameAvg) * (dt > this.frameAvg ? 0.25 : 0.05);
     this.cooldown -= dt;
     if (!quality.dynamicResolution || this.cooldown > 0) return;
     this.cooldown = 0.5;
     const s = quality.settings;
     const ms = this.frameAvg * 1000;
+    if (s.tier === 'low' && ms > 115 && quality.scale <= s.minScale && !Number.isFinite(this.pixelBudget)) {
+      // On large displays even minimum scale can starve socket and input callbacks.
+      this.pixelBudget = 320 * 480;
+      this.applySize();
+    } else if (Number.isFinite(this.pixelBudget) && (s.tier !== 'low' || (world && ms < 16))) {
+      this.pixelBudget = Infinity;
+      this.applySize();
+    }
     let scale = quality.scale;
     // Fill cost goes with the square of the scale, so aim straight for the budget instead of stepping.
     if (ms > 19.5) scale = Math.max(s.minScale, scale * Math.max(0.6, Math.sqrt(17 / ms)));
     else if (ms < 15.2) scale = Math.min(1, scale + 0.05);
-    // Resolution alone cannot rescue this machine: after three seconds under 20 FPS at the floor, drop a tier.
-    this.starved = ms > 50 && quality.scale <= s.minScale && world ? this.starved + 1 : 0;
-    if (this.starved >= 6 && quality.degrade()) {
+    // At minimum resolution, a consistently slow hangar already predicts a costly launch.
+    this.starved = ms > (world ? 34 : 80) && quality.scale <= s.minScale ? this.starved + 1 : 0;
+    if (this.starved >= (ms > 80 ? 2 : 5) && quality.degrade()) {
       this.starved = 0;
+      this.frameAvg = 1 / 60;
       return;
     }
     if (scale !== quality.scale) {

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   AIRCRAFT,
-  LOADOUT, SNAPSHOT_RATE, heightAt, hitsWorld, stepBullet, stepFlare, stepMissile, v3,
+  LOADOUT, SNAPSHOT_RATE, LAKE_LEVEL, heightAt, hitsWorld, overWater, stepFlare, stepMissile, v3,
   type CombatSim, type GameEvent, type MissileSpec, type Vec3,
 } from '@mach/shared';
 import { NetClient } from '../net';
@@ -9,6 +9,7 @@ import { TRANSPARENT_HAZE_GLSL, hazeUniforms } from '../world/atmosphere';
 import { viewOf } from '../aircraft/createAircraft';
 import type { AircraftEntity, GameContext, System } from '../core/types';
 import { GLOW_GAIN, fx, style, type Particles } from './Particles';
+import { advanceTracer, Ripples, surfaceKind } from './Surface';
 
 // Colour rule from the visual board: what the player owns is cold, what threatens them is warm.
 const COOL_TRACER = new THREE.Color(0.75, 0.95, 1.0).multiplyScalar(3);
@@ -31,6 +32,10 @@ const S = {
   debrisSmoke: style({ life: 2.2, size0: 0.5, size1: 3.2, r: 0.28, g: 0.255, b: 0.23, alpha: 0.35, drag: 1.5, lift: 1.5 }),
   debrisFire: style({ life: 0.3, size0: 1.1, size1: 0.4, r: 1, g: 0.5, b: 0.15, alpha: 0.9, glow: 1 }),
   dust: style({ life: 3.2, size0: 3, size1: 16, r: 0.62, g: 0.55, b: 0.45, alpha: 0.55, drag: 1.8, lift: 1.2 }),
+  mist: style({ life: 1.25, size0: 2, size1: 10, r: .74, g: .9, b: 1, alpha: .71, drag: 1.3, lift: -12 }),
+  spray: style({ life: 1.6, size0: .83, size1: .13, r: .82, g: .96, b: 1, streak: .065, lift: -36, shape: 2 }),
+  chip: style({ life: 1.3, size0: .53, size1: .16, r: .22, g: .14, b: .09, lift: -27, shape: 2 }),
+  leaf: style({ life: 1.9, size0: .57, size1: .31, r: .35, g: .46, b: .08, lift: -11, drag: .86, shape: 2 }),
 };
 
 const rnd = (a = 1) => (Math.random() - 0.5) * 2 * a;
@@ -156,6 +161,8 @@ export class CombatEffects implements System {
   private served: unknown = null;
 
   private tracers: Tracer[] = [];
+  private ripples = new Ripples();
+  private nextWake = 0;
   private flares: FlareFx[] = [];
   private debris: Debris[] = [];
   private tracerMesh!: THREE.Mesh;
@@ -207,7 +214,7 @@ export class CombatEffects implements System {
     this.debrisMesh.count = 0;
     this.debrisMesh.frustumCulled = false;
 
-    ctx.scene.add(this.tracerMesh, this.missileMesh, this.debrisMesh, this.light);
+    ctx.scene.add(this.tracerMesh, this.missileMesh, this.debrisMesh, this.light, this.ripples.mesh);
     this.off.push(ctx.events.on('game', (e) => this.onEvent(e)));
   }
 
@@ -265,9 +272,8 @@ export class CombatEffects implements System {
         const vel = i >= 0 ? this.missiles[i]!.vel : ([0, 0, 0] as Vec3);
         if (i >= 0) this.missiles.splice(i, 1);
         if (e.reason !== 'expired') {
-          // 'ground' covers structures too: only a strike on the sand kicks up dust.
-          const sand = e.reason === 'ground' && e.pos[1] < heightAt(e.pos[0], e.pos[2]) + 12;
-          this.explode(e.pos, e.reason === 'ground' ? [0, 0, 0] : v3.scale(vel, 0.15), 0.42, sand);
+          const ground = e.reason === 'ground';
+          this.explode(e.pos, ground ? [0, 0, 0] : v3.scale(vel, 0.15), 0.42, ground);
           // For audio and the interface (ui/combat.ts).
           ctx.events.emit('game', { type: 'explosion', id: e.id, pos: e.pos });
         }
@@ -281,7 +287,7 @@ export class CombatEffects implements System {
           ent.hp = 0;
           viewOf(ent.object)?.setDestroyed(true);
         }
-        const ground = e.pos[1] < heightAt(e.pos[0], e.pos[2]) + 12;
+        const ground = hitsWorld(...e.pos, 6);
         this.explode(e.pos, e.vel ?? ent?.flight.vel ?? [0, 0, 0], 1, ground, true);
         break;
       }
@@ -300,6 +306,26 @@ export class CombatEffects implements System {
     p.spawn(pos[0], pos[1], pos[2], vel[0], vel[1], vel[2], S.hitFlash);
     p.spawn(pos[0], pos[1], pos[2], vel[0] * 0.5, vel[1] * 0.5, vel[2] * 0.5, S.hitSmoke);
     for (let i = 0; i < 9; i++) p.spawn(pos[0], pos[1], pos[2], vel[0] * 0.6 + rnd(45), vel[1] * 0.6 + rnd(45), vel[2] * 0.6 + rnd(45), S.spark);
+  }
+
+  private impact(pos: Vec3, scale: number) {
+    const p = this.particles;
+    if (!p) return;
+    const kind = surfaceKind(pos);
+    const [x,y,z] = pos;
+    const water = kind === 'water', metal = kind === 'metal';
+    const ground = water ? LAKE_LEVEL : y;
+    if (water) this.ripples.add(x,z,scale);
+    this.ctx.events.emit('surface', {pos, kind, scale});
+    if (metal) p.spawn(x,y,z,0,0,0,S.hitFlash,scale);
+    const bits = water ? S.spray : metal ? S.spark : kind === 'forest' ? S.leaf : S.chip;
+    const puff = water ? S.mist : metal ? S.hitSmoke : S.dust;
+    const count = Math.ceil((fx.quality === 'low' ? 7 : 14) * scale);
+    for (let i = 0; i < count; i++) {
+      const speed = (metal ? 48 : 19) * scale;
+      p.spawn(x,ground+1,z,rnd(speed), (water ? 26 : 11) * scale + rnd(speed),rnd(speed),bits,scale);
+      if (i % 3 === 0) p.spawn(x,ground+1,z,rnd(8),water ? 22*scale : 7,rnd(8),puff,scale);
+    }
   }
 
   /** A fireball with smoke, embers, a shock ring and (for aircraft) burning wreckage. `scale` 1 = an aircraft. */
@@ -322,7 +348,7 @@ export class CombatEffects implements System {
       const s = 130 * Math.sqrt(scale);
       p.spawn(x, y, z, drift[0] + rnd(s), drift[1] + rnd(s) + (ground ? s * 0.4 : 0), drift[2] + rnd(s), S.ember);
     }
-    if (ground) for (let i = 0; i < 14 * few; i++) p.spawn(x + rnd(8 * scale), y + 2, z + rnd(8 * scale), rnd(18 * scale), 10 + Math.random() * 30 * scale, rnd(18 * scale), S.dust, scale * (0.7 + Math.random()));
+    if (ground) this.impact(pos, 2.2 * scale);
     if (wreck) {
       const count = 44 * few;
       for (let i = 0; i < count; i++) {
@@ -352,22 +378,25 @@ export class CombatEffects implements System {
     const cam = ctx.camera.position;
     this.light.intensity *= Math.exp(-9 * dt);
     if (this.light.intensity < 1) this.light.intensity = 0;
+    this.ripples.update(dt);
+    if (p && ctx.time >= this.nextWake && ctx.clash && !ctx.clash.lobby && !ctx.clash.finished && !ctx.clash.paused) {
+      this.nextWake = ctx.time + .065;
+      for (const {flight, hp} of ctx.entities.values()) {
+        const [x,y,z] = flight.pos;
+        if (hp <= 0 || y > LAKE_LEVEL + 27 || !overWater(x,z)) continue;
+        const strength = 1 - (y - LAKE_LEVEL) / 32;
+        for (const side of [-1,1]) p.spawn(x+side*4,LAKE_LEVEL+1,z,side*24,16*strength,8,S.mist,strength);
+      }
+    }
 
     // Tracers.
     let n = 0;
     for (let i = this.tracers.length - 1; i >= 0; i--) {
       const t = this.tracers[i]!;
       t.age += dt;
-      if (!stepBullet(t, dt)) {
-        // Spent rounds vanish; rounds that reached the ground kick up dust.
-        if (t.life > 0 && p) {
-          if (t.pos[1] <= heightAt(t.pos[0], t.pos[2]) + 12) p.spawn(t.pos[0], t.pos[1] + 1, t.pos[2], rnd(3), 9 + Math.random() * 6, rnd(3), S.dust, 0.3);
-          else {
-            // Struck a structure: a flash and a puff where it stopped.
-            p.spawn(t.pos[0], t.pos[1], t.pos[2], 0, 0, 0, S.hitFlash, 0.6);
-            p.spawn(t.pos[0], t.pos[1], t.pos[2], rnd(3), rnd(3), rnd(3), S.hitSmoke, 0.6);
-          }
-        }
+      const impact = advanceTracer(t, dt);
+      if (impact || t.life <= 0) {
+        if (impact && p) this.impact(impact, .85);
         this.tracers.splice(i, 1);
         continue;
       }
@@ -479,9 +508,10 @@ export class CombatEffects implements System {
       if (d.life > 0 && hitsWorld(d.pos.x, d.pos.y, d.pos.z, 0.3)) {
         const ground = heightAt(d.pos.x, d.pos.z);
         const onGround = d.pos.y <= ground + 0.3;
-        if (onGround && p) p.spawn(d.pos.x, ground + 0.5, d.pos.z, rnd(3), 3 + Math.random() * 4, rnd(3), S.dust, 0.25);
+        const wet = onGround && overWater(d.pos.x, d.pos.z);
+        if (onGround && p) p.spawn(d.pos.x, ground + 0.5, d.pos.z, rnd(3), 3 + Math.random() * 4, rnd(3), wet ? S.mist : S.dust, 0.25);
         // One skip off the sand, then it stays down; pieces that strike a structure just stop.
-        if (onGround && !d.bounced && d.vel.y < -6) {
+        if (onGround && !wet && !d.bounced && d.vel.y < -6) {
           d.bounced = true;
           d.pos.y = ground + 0.35;
           d.vel.set(d.vel.x * 0.5, -d.vel.y * 0.3, d.vel.z * 0.5);
@@ -511,10 +541,16 @@ export class CombatEffects implements System {
     this.tracers.length = 0;
     this.missiles.length = 0;
     this.flares.length = 0;
+    this.debris.length = 0;
+    this.ripples.update(2);
   }
 
   dispose() {
     this.off.forEach((f) => f());
+    this.ripples.mesh.removeFromParent();
+    this.ripples.mesh.geometry.dispose();
+    this.ripples.mesh.material.dispose();
+    this.ripples.mesh.dispose();
     if (CombatEffects.current === this) CombatEffects.current = null;
   }
 }

@@ -6,6 +6,71 @@ import { TICK_RATE } from './protocol';
 const dt = 1 / TICK_RATE;
 
 describe('Canyon Clash', () => {
+  it('continues a dropped guest locally without resetting points, time or slot', () => {
+    const match = new Clash();
+    match.seat(0, 'HOST');
+    match.seat(2, 'GUEST', 'ghost');
+    for (let i = 0; i < 11 * TICK_RATE; i++) match.step(new Map(), dt);
+    const frame = match.frame();
+    const solo = new Clash();
+    solo.continueSolo(frame,2);
+    expect(solo.pack.filter(f => f.human)).toEqual([frame.pack[2]]);
+    expect(solo.events).toHaveLength(0);
+    expect(solo.time).toBe(frame.time);
+    solo.step(new Map([[2, { ...idle(), boost: true }]]),dt);
+    expect(solo.pack[2].thrust).toBeGreaterThan(frame.pack[2].thrust);
+    expect(solo.pack.map(f => f.points)).toEqual(frame.pack.map(f => f.points));
+  });
+
+  it('awards continuous low flight only over the reservoir, not at cruise or after climbing', () => {
+    const match = new Clash();
+    match.time = 24;
+    match.seat(0, 'SKIM');
+    match.seat(1, 'CRUISE');
+    const me = match.pack[0];
+    me.lift = -74;
+    const controls = new Map([[0, { ...idle(), pitch: -1 }]]);
+    for (let i = 0; i < TICK_RATE + 1; i++) match.step(controls,dt);
+    expect(me.points).toBe(15);
+    expect(me.hp).toBe(100);
+    expect(match.pack[1].points).toBe(0);
+    controls.get(0)!.pitch = 1;
+    for (let i = 0; i < TICK_RATE; i++) match.step(controls,dt);
+    expect(me.skim).toBe(0);
+    expect(me.points).toBe(15);
+  });
+
+  it('rewards timed bursts over holding a single button for an entire heat', () => {
+    function fly(fire: boolean, boost: boolean, manage = false) {
+      const match = new Clash();
+      match.seat(0, 'ACE');
+      const me = match.pack[0];
+      const stick = { ...idle(), fire, boost };
+      const input = new Map([[0, stick]]);
+      while (!match.finished) {
+        if (manage) stick.fire = !me.hot;
+        match.step(input, dt);
+      }
+      return me.points - Math.max(...match.pack.slice(1).map(f => f.points));
+    }
+    expect(fly(true, false)).toBeLessThan(0);
+    expect(fly(false, true)).toBeLessThan(0);
+    expect(fly(true, false, true)).toBeGreaterThan(0);
+  });
+
+  it('recharges boost only after release', () => {
+    const match = new Clash();
+    match.seat(0, 'ACE');
+    const stick = { ...idle(), boost: true };
+    const inputs = new Map([[0, stick]]);
+    for (let i = 0; i < 6 * TICK_RATE; i++) match.step(inputs, dt);
+    expect(match.pack[0].reserve).toBe(0);
+    expect(match.pack[0].thrust).toBeLessThan(.01);
+    stick.boost = false;
+    for (let i = 0; i < 3 * TICK_RATE; i++) match.step(inputs, dt);
+    expect(match.pack[0].reserve).toBeCloseTo(.54);
+  });
+
   it('awards every pilot tied at the boost limit the advertised lead bonus', () => {
     const match = new Clash();
     match.pack.forEach(f => match.seat(f.slot, `PILOT ${f.slot}`));

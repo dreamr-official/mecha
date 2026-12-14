@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { AIRCRAFT, heightAt } from '@mach/shared';
-import type { AircraftEntity, GameContext, GamePhase, System, UiCue } from '../core/types';
+import { AIRCRAFT, CASCADES, heightAt, overWater, trenchX, VIADUCT } from '@mach/shared';
+import type { AircraftEntity, ClientEvents, GameContext, GamePhase, System, UiCue } from '../core/types';
 import { combatOf, readEvent, type CombatEvent } from '../ui/combat';
 import { isStalling, terrainAhead } from '../ui/cues';
 import { SPEED_OF_SOUND } from '../ui/format';
@@ -9,7 +9,7 @@ import { EngineVoice, RemoteEngine, type EngineDrive } from './engine';
 import { Music } from './music';
 import * as shots from './oneshots';
 import { SampleBank } from './samples';
-import { ceiling, chain, clamp01, filter, gain, glide, loop, noiseBuffer, reverbImpulse, type Shared } from './synth';
+import { ceiling, chain, clamp01, envelope, filter, gain, glide, loop, noiseBuffer, reverbImpulse, type Shared } from './synth';
 
 const fwd = new THREE.Vector3();
 const up = new THREE.Vector3();
@@ -43,6 +43,11 @@ export class AudioSystem implements System {
   private echo!: { delay: DelayNode; wet: GainNode };
   private hangar!: GainNode;
   private desert!: GainNode;
+  private falls!: GainNode;
+  private current!: GainNode;
+  private canopy!: GainNode;
+  private nextImpact = 0;
+  private lastStation = 0;
   private layers: { burn?: GainNode; thrust?: GainNode; wind?: GainNode } = {};
   private music!: Music;
   private remotes = new Map<string, RemoteEngine>();
@@ -98,6 +103,7 @@ export class AudioSystem implements System {
     ctx.events.on('phase', ({ phase }) => this.setPhase(phase));
     ctx.events.on('ui', ({ cue }) => this.onCue(cue));
     ctx.events.on('game', (e) => this.onGame(readEvent(e)));
+    ctx.events.on('surface', e => this.surface(e));
     ctx.events.on('entityAdded', (e) => this.addRemote(e));
     ctx.events.on('entityRemoved', (e) => {
       this.remotes.get(e.id)?.dispose();
@@ -182,6 +188,17 @@ export class AudioSystem implements System {
     chain(loop(ac, sh.white, 0.0008), filter(ac, 'lowpass', 6), gain(ac, 2.5)).connect(gust.gain);
     chain(loop(ac, sh.pink, 0.6), filter(ac, 'bandpass', 420, 0.5), gust, gain(ac, 0.3), this.desert);
 
+    this.falls = gain(ac, 0);
+    this.current = gain(ac, 0);
+    this.canopy = gain(ac, 0);
+    for (const out of [this.falls, this.current, this.canopy]) out.connect(this.bus.fx);
+    chain(loop(ac, sh.pink, .8), filter(ac, 'bandpass', 320, .55), gain(ac, .68), this.falls);
+    chain(loop(ac, sh.white), filter(ac, 'bandpass', 1250, .64), gain(ac, .21), this.falls);
+    chain(loop(ac, sh.white, .86), filter(ac, 'bandpass', 2900, .55), gain(ac, .13), this.current);
+    const rustle = gain(ac, .24);
+    chain(loop(ac, sh.pink, .004), filter(ac, 'lowpass', 4), gain(ac, .5)).connect(rustle.gain);
+    chain(loop(ac, sh.pink, 1.35), filter(ac, 'bandpass', 2150, .92), rustle, this.canopy);
+
     this.music = new Music({ ...sh, reverb: this.send.music }, this.bus.music);
 
     // Recorded layers join the synthesised beds when (and if) they load.
@@ -263,6 +280,31 @@ export class AudioSystem implements System {
     if (e.pos) return [e.pos[0], e.pos[1], e.pos[2]];
     const o = e.id ? this.ctx.entities.get(e.id)?.object.position : undefined;
     return o ? [o.x, o.y, o.z] : undefined;
+  }
+
+  private surface({pos, kind, scale}: ClientEvents['surface']) {
+    const sh = this.sh;
+    if (!sh || sh.ac.state !== 'running' || this.phase !== 'flight') return;
+    const ac = sh.ac, now = ac.currentTime;
+    const dist = this.ctx.camera.position.distanceTo(tmp.fromArray(pos));
+    if (dist > 640 || (scale < 1 && now < this.nextImpact)) return;
+    this.nextImpact = now + .11;
+    const out = this.at(pos, 165, 3);
+    const t = now + dist / (SPEED_OF_SOUND + this.drive.mach * SPEED_OF_SOUND);
+    if (kind === 'metal') {
+      this.samples.play('impact', out, t, .48 * scale, 1.14);
+      return;
+    }
+    const water = kind === 'water';
+    const src = ac.createBufferSource();
+    src.buffer = water ? sh.white : sh.pink;
+    const tone = filter(ac, 'bandpass', 800, .62);
+    const g = gain(ac, 0);
+    envelope(tone.frequency, t, [[0, water ? 370 : 2650], [.08, water ? 2400 : 760], [.48, 290]]);
+    envelope(g.gain, t, [[0, .0001], [.011, scale * (water ? .49 : 1.3)], [.125, .14], [water ? .65 : .35, .0001]]);
+    chain(src, tone, g, out);
+    src.start(t);
+    src.stop(t+.7);
   }
 
   private onGame(e: CombatEvent) {
@@ -394,9 +436,17 @@ export class AudioSystem implements System {
     const thin = flying ? smooth(4000, 9000, alt) : 0;
     const load = flying ? smooth(6, 9.5, Math.abs(d.g)) : 0;
     glide(this.strain.frequency, 20000 * Math.pow(0.07, Math.max(load, thin * 0.45)), now, 0.25);
-    glide(this.desert.gain, flying ? (1 - smooth(300, 2500, agl)) * (1 - 0.7 * d.speed) * 0.8 : 0, now, 0.5);
+    const [x,,z] = p?.flight.pos ?? [0,0,0];
+    const valley = near * (1 - smooth(600,1600,Math.abs(x - trenchX(z)))) * smooth(11000,12000,-z) * (1-smooth(21200,22600,-z));
+    const water = valley && overWater(x,z) ? valley : 0;
+    const falls = CASCADES.reduce((v,f) => Math.max(v, 1-smooth(100,670,Math.hypot(x-f.x,z+f.d))),0);
+    const span = 1-smooth(0,135,Math.hypot(z-VIADUCT.z,alt-VIADUCT.y));
+    glide(this.falls.gain, near * falls, now, .19);
+    glide(this.current.gain, water * (1 - smooth(10,145,agl)), now, .12);
+    glide(this.canopy.gain, valley * smooth(13900,15700,-z) * (1 - .63*water), now, .32);
+    glide(this.desert.gain, flying ? (1 - valley) * (1 - smooth(300, 2500, agl)) * Math.max(0,1 - 0.7 * d.speed) * 0.8 : 0, now, 0.5);
     glide(this.hangar.gain, flying ? 0 : 1, now, 0.4);
-    glide(this.engineReverb.gain, flying ? 0.04 : 0.5, now, 0.3);
+    glide(this.engineReverb.gain, flying ? .04 + .19 * near * (1-valley) + .42 * span : .5, now, .16);
 
     if (flying && p) this.updateRemotes(ctx, p, now);
 
@@ -406,6 +456,10 @@ export class AudioSystem implements System {
     else if (flying) target = 0.42 + 0.14 * d.boost + 0.44 * clamp01(this.combatT / 6);
     this.intensity += (target - this.intensity) * Math.min(1, dt * (target > this.intensity ? 1.2 : 0.25));
     this.music.update(this.intensity, this.phase === 'menu' ? 'menu' : 'flight');
+    if (flying && (ctx.clash || ctx.canyon)) {
+      if (-z - this.lastStation < 500 && [11200,20150].some(d => this.lastStation < d && -z >= d)) this.music.vista();
+      this.lastStation = -z;
+    }
 
     // Fade in from silence once unlocked; avoids a click on the first frame.
     if (!this.faded) {

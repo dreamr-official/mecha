@@ -209,8 +209,11 @@ export class FlightCamera implements System {
     const orbit = clamp((Math.abs(look.yaw) + Math.abs(look.pitch)) / 0.6, 0, 1);
 
     // Close and tight when slow, further back and higher at speed.
-    const d = distance * (1 + 0.19 * speedT - 0.19 * slowT);
-    const h = height * (1 + 0.18 * speedT - 0.09 * slowT) * (1 - 0.6 * orbit);
+    const station = -pivot.z;
+    const vista = canyon ? smoothstep(10900,11800,station) * (1-smoothstep(13200,14500,station))
+      + smoothstep(19400,20500,station) * (1-smoothstep(20800,21900,station)) : 0;
+    const d = distance * (1 + 0.19 * speedT - 0.19 * slowT + .16 * vista);
+    const h = height * (1 + 0.18 * speedT - 0.09 * slowT + .42 * vista) * (1 - 0.6 * orbit);
     this.target.pos.set(this.sway.x * (1 - orbit), h + this.sway.y * (1 - orbit), d + this.sway.z * (1 - orbit)).applyQuaternion(frame).add(pivot);
 
     // Never under the terrain.
@@ -230,7 +233,7 @@ export class FlightCamera implements System {
 
     // 52 degrees slow, 58 at cruise, 68 flat out, plus a kick while the afterburner shoves.
     this.target.fov = clamp(58 + 10 * Math.pow(speedT, 0.8) - 6 * slowT + clamp(surge * 0.07, -2, 6), 48, 76);
-    if (canyon) this.target.fov = 64 + 11 * f.boost - 6 * f.surfaces.airbrake;
+    if (canyon) this.target.fov = 64 + 11 * f.boost - 6 * f.surfaces.airbrake + 6 * vista;
   }
 
   private cockpitPose(p: AircraftEntity, dt: number, surge: number, speedT: number) {

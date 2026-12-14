@@ -145,8 +145,10 @@ export const RESPAWN_DELAY = 4;
 /** Seconds of invulnerability after a respawn. */
 export const SPAWN_SHIELD = 2.5;
 const RESUME_HEAT = 0.45;
-/** Terrain never rises above this, so anything higher skips the ground test. */
-const TERRAIN_TOP = 1250;
+/** The northern mountain range rises above the desert plateau. */
+function belowGround(x: number, y: number, z: number) {
+  return (y < 1250 || (z < -9800 && z > -25000 && Math.abs(x) < 11100)) && y <= heightAt(x,z);
+}
 
 // ---------------------------------------------------------------------------------------------
 // State.
@@ -239,7 +241,7 @@ const newWeapons = (l: Loadout): WeaponState => ({
 
 /** True when a point is under the ground or inside a megastructure. */
 export function blocked(x: number, y: number, z: number): boolean {
-  return (y < TERRAIN_TOP && y <= heightAt(x, z)) || structureAt(x, y, z) >= 0;
+  return belowGround(x,y,z) || structureAt(x, y, z) >= 0;
 }
 
 /**
@@ -254,7 +256,7 @@ export function sweepBlocked(pos: Vec3, vel: Vec3, t: number): boolean {
   for (let i = 0; i < n; i++) {
     const k = (t * (i + 0.5)) / n;
     const x = pos[0] + vel[0] * k, y = pos[1] + vel[1] * k, z = pos[2] + vel[2] * k;
-    if ((y < TERRAIN_TOP && y <= heightAt(x, z)) || structureAt(x, y, z, r) >= 0) return true;
+    if (belowGround(x,y,z) || structureAt(x, y, z, r) >= 0) return true;
   }
   return blocked(pos[0] + vel[0] * Math.max(t, 0), pos[1] + vel[1] * Math.max(t, 0), pos[2] + vel[2] * Math.max(t, 0));
 }
@@ -342,7 +344,7 @@ export function lineOfSight(a: Vec3, b: Vec3): boolean {
   for (let i = 1; i < steps; i++) {
     const t = i / steps;
     const x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t, z = a[2] + (b[2] - a[2]) * t;
-    if ((y < TERRAIN_TOP && y <= heightAt(x, z)) || structureAt(x, y, z, r) >= 0) return false;
+    if (belowGround(x,y,z) || structureAt(x, y, z, r) >= 0) return false;
   }
   return true;
 }

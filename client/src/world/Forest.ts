@@ -5,10 +5,10 @@ import { ATMOSPHERE_GLSL, atmosphereUniforms, OUTPUT_GLSL, registerSurfaceMateri
 const WIDTH = 1024, HEIGHT = 2048, STEP = 6;
 export const forestBounds = new THREE.Vector4(-1700, -23000, WIDTH * STEP, HEIGHT * STEP);
 
-// Four spruce silhouettes. Each bough has its own droop, gaps and sunlit tips.
+// Spruces and deciduous crowns share an atlas and the same draw calls.
 function canopy(random: () => number) {
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
+  canvas.width = 1024;
   canvas.height = 256;
   const g = canvas.getContext('2d')!;
   for (let tree = 0; tree < 4; tree++) {
@@ -34,6 +34,22 @@ function canopy(random: () => number) {
       g.stroke();
     }
   }
+  for (let tree = 4; tree < 8; tree++) {
+    const x = tree * 128 + 64;
+    g.fillStyle = '#a1886a';
+    g.fillRect(x - 2, 64, 4, 192);
+    for (let i = 0; i < 510; i++) {
+      const angle = random() * Math.PI * 2;
+      const r = Math.sqrt(random()) * (.87 + .13 * Math.sin(9 * angle + tree));
+      const px = x + Math.cos(angle) * r * 55;
+      const py = 105 + Math.sin(angle) * r * 94;
+      const light = (.45 + random() * .48) * (1.25 - py / 360);
+      g.fillStyle = `rgb(${250 * light},${(108 + 23 * (tree-4)) * light},${38 * light})`;
+      g.beginPath();
+      g.arc(px, py, 2 + 7 * random(), 0, 2 * Math.PI);
+      g.fill();
+    }
+  }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -47,12 +63,15 @@ const vertex = /* glsl */ `
   void main() {
     vec3 base = aTree.xyz;
     float seed = fract(aTree.w * 41.);
-    vUv = vec2((uv.x + floor(seed * 4.)) * .25, uv.y);
+    float autumn = smoothstep(14300., 15700., -base.z) * (1. - smoothstep(18100., 19300., -base.z));
+    float grove = .47 + .21*sin(base.x*.023 + base.z*.015) + .2*cos(base.z*.037);
+    float broad = step(fract(seed*11.), autumn * grove);
+    vUv = vec2((uv.x + floor(seed * 4.) + broad * 4.) * .125, uv.y);
     vShade = (.65 + .8 * fract(seed * 7.)) * (.36 + .9 * uv.y);
     vec3 toEye = cameraPosition - base;
     vec3 side = normalize(vec3(toEye.z, 0., -toEye.x) + vec3(.0001,0.,0.));
     float size = aTree.w * (1. - smoothstep(1700., 2650., length(toEye)));
-    vWorld = base + size * (side * position.x * (.32 + .17 * seed) + vec3(0., uv.y, 0.));
+    vWorld = base + size * (side * position.x * (.32 + .17 * seed + .16*broad) + vec3(0., uv.y, 0.));
     gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.);
   }
 `;
@@ -66,6 +85,8 @@ const fragment = /* glsl */ `
   void main() {
     vec4 leaf = texture2D(uTree, vUv);
     if (leaf.a < .43) discard;
+    float frost = smoothstep(19600., 20400., -vWorld.z) * (1.-smoothstep(21100.,21900.,-vWorld.z));
+    leaf.rgb = mix(leaf.rgb, vec3(.73,.83,.91), frost * smoothstep(.04,.27,leaf.g) * (.4+.6*vUv.y));
     float lit = terrainShadow(vWorld.xz, 10.);
     vec3 light = uSkyAmbient + uSunColor * (.11 + lit * .37);
     vec3 color = leaf.rgb * light * vShade / PI;
@@ -98,7 +119,8 @@ export class Forest {
       for (let i = 0; i < 80; i++) {
         const x = x0 + (random() - .5) * 165, z = z0 + (random() - .5) * 255;
         const y = heightAt(x, z);
-        if (y < 27 || y > 550 || Math.abs(x - trenchX(z)) < 85) continue;
+        const clearing = 55 + 20 * Math.sin(z / 131) + 16 * Math.sin(z / 49);
+        if (y < 27 || y > 550 || Math.abs(x - trenchX(z)) < clearing) continue;
         const slope = Math.hypot(heightAt(x + 5, z) - y, heightAt(x, z + 5) - y);
         if (slope > 4.3) continue;
         const h = scale * (.58 + .68 * random());

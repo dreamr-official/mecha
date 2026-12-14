@@ -24,7 +24,7 @@ export const enum StructMaterial {
   Lining = 9,
 }
 
-export type StructFamily = 'spine' | 'comb' | 'anvil' | 'well' | 'monolith' | 'refinery' | 'gate' | 'gallery' | 'bridge' | 'hall' | 'remnant';
+export type StructFamily = 'spine' | 'comb' | 'anvil' | 'well' | 'monolith' | 'refinery' | 'gate' | 'gallery' | 'bridge' | 'hall' | 'remnant' | 'viaduct';
 
 /**
  * A box or an upright cylinder. Boxes may taper: the top face is the base scaled by `taper`
@@ -476,6 +476,18 @@ function refinery(cx: number, cz: number): void {
 
 // --- Layout --------------------------------------------------------------------------------------------
 
+export const VIADUCT = { x: 575, z: -14740, y: 144 };
+
+function viaduct() {
+  const { x, y, z } = VIADUCT;
+  box('viaduct', StructMaterial.Rust, x, y, z, 920, 6, 12);
+  for (const offset of [-405, -178, 178, 405, 632]) {
+    box('viaduct', StructMaterial.Concrete, x + offset, 60, z, 14, 71, 17, 0, .56);
+    box('viaduct', StructMaterial.Steel, x + offset, 133, z, 31, 5, 13, 0, 1.55);
+  }
+  sites.push({ family: 'viaduct', name: 'RED SPAN', x, y, z, radius: 925 });
+}
+
 function trenchYaw(z: number): number {
   // Direction of the canyon in (x, z) is (dx/dz, 1); a gate spans the perpendicular.
   const d = (trenchX(z + 30) - trenchX(z - 30)) / 60;
@@ -506,6 +518,7 @@ function build(): void {
   monolith(-6500, -9500, 1.2, 760);
   monolith(7000, -6000, 2.2, 680);
   for (const z of [-7000, -12500, -19000]) gate(trenchX(z), z, trenchYaw(z), 170, 200);
+  viaduct();
   // Natural bridges left across the canyons, high above the floor.
   for (const z of [-9800, -16200, -22500]) bridge(trenchX(z), z, trenchYaw(z), 330);
   for (const x of [-2500, 14500]) bridge(x, cutZ(x), cutYaw(x) + Math.PI / 2, 300);

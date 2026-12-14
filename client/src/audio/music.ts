@@ -69,6 +69,14 @@ export class Music {
     }
   }
 
+  vista() {
+    const t = this.sh.ac.currentTime + .02;
+    const chord = FLIGHT[Math.floor(Math.max(0,this.beat-1)/BEATS_PER_CHORD) % FLIGHT.length];
+    this.horn(chord.root + 24, t, 3.8, .68);
+    this.horn(chord.root + 31, t+.64, 3.4, .57);
+    this.drum(t+.66,.33);
+  }
+
   private schedule(beat: number, t: number) {
     const chords = this.mode === 'menu' ? MENU : FLIGHT;
     const index = Math.floor(beat / BEATS_PER_CHORD) % chords.length;

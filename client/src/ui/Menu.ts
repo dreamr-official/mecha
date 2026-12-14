@@ -18,8 +18,9 @@ export interface MenuHost {
   cue(cue: UiCue): void;
   /** The menu moved between title and hangar, or picked another aircraft. */
   stage(screen: 'title' | 'hangar', aircraftIndex: number): void;
-  launch(plan: FlightPlan, mode: FlightMode): void;
+  launch(plan: FlightPlan, mode: FlightMode, friends: boolean): void;
   clashInvite(): string;
+  inLobby(): boolean;
   resume(): void;
   leave(): void;
 }
@@ -131,10 +132,11 @@ export class Menu {
     const lede = h('p.lede.rise', { style: '--i:6' });
     if (invited) lede.append('You have been invited to flight ', h('b.num', this.plan.room), '. Pick an aircraft and launch to join.');
     else lede.append(OFFLINE ? 'You against three AI rivals. ' : clashInvite ? 'Your squad is already in the canyon. ' : 'Up to three pilots. AI fills the formation. ',
-      'Outscore your rivals by landing hits and taking the lead. ', h('b', 'Arrows'), ' steer. Hold ', h('b', 'Space'), ' to fire.');
+      'Steer with the ', h('b', 'arrows'), '. Hold ', h('b', 'Space'), ' on amber brackets, release to cool. Boost into the lead with ', h('b', 'Shift'), ' to earn points.');
     const el = h('section.screen.title',
       this.topbar(false),
       h('div.block', wordmark(9), lede, h('div.actions.rise', { style: '--i:8' }, enter,
+        !OFFLINE && !invited && this.button('textbtn', 'Host friends', () => { this.mode = 'clash'; this.commit(true); }),
         !invited && this.button('textbtn', 'Ring practice', () => { this.mode = 'practice'; this.commit(); }),
         !invited && this.button('textbtn', 'Free flight & combat', () => this.toHangar()))),
       h('div.foot.label.rise', { style: '--i:10' }, 'Sound on. Headphones recommended.'),
@@ -268,7 +270,8 @@ export class Menu {
     const hint = h('p.hint.rise', { style: '--i:2' });
     this.refreshInvite = () => {
       copy.hidden = this.mode === 'practice' || (this.mode === 'clash' && !this.host.clashInvite());
-      hint.textContent = this.mode === 'practice' ? 'Run paused. Steer with arrows or WASD. Shift boosts, X slows down. Press R in flight to start over.'
+      hint.textContent = this.host.inLobby() ? 'Send this link to up to two friends. Resume to see who joined. The host presses Enter to begin.'
+        : this.mode === 'practice' ? 'Run paused. Steer with arrows or WASD. Shift boosts, X slows down. Press R in flight to start over.'
         : this.mode === 'clash' ? `${this.host.clashInvite() ? 'Live match continues.' : 'Canyon Clash.'} +10 per hit, +100 per takedown, +45 every two seconds in front.`
         : 'The sky does not stop while you are here. Your aircraft holds its last heading.';
     };
@@ -397,13 +400,13 @@ export class Menu {
     this.commit();
   }
 
-  private commit() {
+  private commit(friends = false) {
     if (this.launchBtn.disabled) return this.host.cue('deny');
     this.plan.name = normalizeCallsign(this.nameInput.value) || 'PILOT';
     this.nameInput.blur();
     this.codeInput.blur();
     this.refreshers.forEach((fn) => fn());
-    this.host.launch({ ...this.plan }, this.mode);
+    this.host.launch({ ...this.plan }, this.mode, friends);
   }
 
   /** Keyboard for every screen. Returns true when the key was used. */

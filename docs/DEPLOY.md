@@ -21,16 +21,16 @@ If using the GitHub-connected Blueprint below, merging to `main` does not deploy
    ```
 
    It prints `ok`.
-6. To fly with friends, open the game, then send them the address with the room code, for example `https://mach-xxxx.onrender.com/?room=ALPHA`. Up to three pilots share a room; a fourth is told the room is full.
+6. For a private Canyon Clash, choose **Host friends**, then **Esc → Copy invite link**. Send that link to up to two friends and resume. They press **Enter** to join. Once they're listed, press **Enter** to start. A fourth player gets a full-room notice and solo play. Use `?room=ALPHA` only for the separate free-flight hangar.
 
 **Redeploying.** Automatic on every push to `main`. To redeploy by hand: Render dashboard → `mach` → **Manual Deploy** → **Deploy latest commit**. To deploy another branch (for example `integration`) change **Settings → Branch**.
 
 ### Cold start
 
-- A free Render service is stopped after 15 minutes with no HTTP request and no WebSocket message. A room with a pilot in it sends 60 messages a second, so a match in progress never sleeps.
+- A free Render service is stopped after 15 minutes with no HTTP request and no WebSocket message. Active matches exchange WebSocket messages throughout play.
 - The first visit after a sleep takes about one minute while Render starts the container. The page itself comes from the same service, so the browser simply waits on a Render loading page.
 - If the client is hosted elsewhere (section B) it loads at once and `NetClient` reports the state `waking` until the server answers, for up to two minutes, then connects. The menu should call `NetClient.prewarm()` when it opens so the server is already starting while the pilot picks an aircraft.
-- Rooms live in memory. A redeploy or a sleep ends every match in progress; pilots rejoin with the same link.
+- Rooms live in memory. A redeploy or a sleep ends every match in progress. Create a new Clash invite after that or when everyone has left. Free-flight room codes can be reused.
 - Free plan limits (from Render's docs, not measured): 512 MB RAM, 0.1 CPU, 750 instance hours a month. In Docker locally the server idles at about 36 MB.
 - Load. Measured in Docker with `--cpus=0.1` (the free plan's share), three pilots and three AI aircraft: 0.2 to 0.3 ms per 60 Hz tick (budget 16.7 ms), 60 ticks a second held, 4 to 5 % of one core for the whole process. One full room fits; a second full room at the same time would reach the limit. `npx tsx server/bench/tick.ts` measures the simulation alone.
 - To see the load of a running server (CPU since the previous call, memory, and per room the mean and worst tick time over the last 10 s, ticks per second and ticks dropped):

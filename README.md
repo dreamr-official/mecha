@@ -7,9 +7,11 @@ Cinematic aerial combat over DUST, for one to three pilots in a desktop WebGL 2 
 Press **Enter** for a 78-second chase through a sandstone gorge, across a lake and into a forested mountain pass. Your jet follows the bends. Move into a rival's lane until amber brackets appear, then hold **Space**. Let go to cool down. Every hit scores 10, a takedown adds 100, and the pilot in front earns 45 every two seconds. Highest score wins.
 
 - **Arrows / WASD / left stick:** steer clear of rockfalls. Up climbs.
-- **Shift / RT:** surge ahead. **X / LT:** brake briefly to slip behind a rival.
+- **Down / S** over the reservoir: skim the water for 15 points per second. Stay between the bridge piers and pull up before the far shore.
+- **Shift / RT:** surge ahead for up to four seconds. Release to recharge the bar below the timer. **X / LT:** brake briefly to slip behind a rival.
 - **Space / left click / A:** fire. **M / right click / B:** missile. **G / gamepad X:** flares on the incoming warning.
-- **Esc → Copy invite link:** send the live match to friends. They'll press **Enter** to join. Up to three humans share a four-jet formation with AI filling vacant seats.
+- **Host friends** on the title screen creates an invite-only match. **Esc → Copy invite link**, send it to up to two friends, then resume. They press **Enter** to join. When you see their names, press **Enter** for a three-second countdown. AI fills vacant seats.
+- **Esc → Copy invite link** also works during a public heat. Anyone can match into open seats in that mode.
 
 Online heats restart automatically. The match continues during the menu. A full or expired invitation is labelled and falls back to solo. In the offline edition you're up against three bots; **Esc** pauses and **Enter** plays again after the results.
 

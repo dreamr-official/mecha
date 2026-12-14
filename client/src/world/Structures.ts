@@ -198,6 +198,13 @@ void main() {
   albedo *= 1.0 - 0.55 * seam - 0.2 * sub;
   // Ancient stone: thick beds of differing colour, worn by sand; one great niche carved in each tall face, a seam of light inlaid down it.
   float glow = 0.0;
+  if (mat == 3 && vSize.x > 900. && abs(vFace.z) > .5) {
+    float web = abs(abs(fract(vLocal.x / 26.) - .5) * 20. - 5. - vLocal.y);
+    float rim = abs(vLocal.y) - 4.7;
+    float steel = max(smoothstep(-.25,.25,rim), 1. - smoothstep(.5,1.5,web));
+    albedo = mix(vec3(.035,.026,.022), albedo * 2.3, steel);
+    glow = (1. - smoothstep(.4,1.3,abs(mod(vLocal.x+40.,80.)-40.))) * smoothstep(4.,5.,vLocal.y);
+  }
   if (mat == 4 || mat == 8) {
     float bed = texture2D(uNoiseTex, vec2(0.37, vWorld.y / (mat == 8 ? 700.0 : 2600.0) + (mat == 8 ? 0.0 : seed))).r;
     float fine = texture2D(uNoiseTex, vec2(uv.x / 4000.0, vWorld.y / 260.0)).g;

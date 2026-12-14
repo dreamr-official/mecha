@@ -5,6 +5,8 @@ import { Sky } from './Sky';
 import * as THREE from 'three';
 import { Boulders } from './Boulders';
 import { Forest } from './Forest';
+import { Cascades } from './Cascades';
+import { Flocks } from './Flocks';
 import { PIXEL_ANGLE, Structures, castStructureShadows, loadStructureTextures } from './Structures';
 import { Terrain, loadTerrainTextures } from './Terrain';
 import { buildTerrainData, shadowTexture, type TerrainData } from './terrainData';
@@ -18,6 +20,8 @@ export class DustWorld implements System {
   private structures!: Structures;
   private boulders!: Boulders;
   private forest!: Forest;
+  private cascades = new Cascades();
+  private flocks = new Flocks();
   private data!: TerrainData;
   private shadowTex: import('three').Texture | null = null;
 
@@ -46,17 +50,18 @@ export class DustWorld implements System {
     scene.add(this.sky.dome, this.sky.sun);
 
     this.forest = new Forest();
-    scene.add(this.forest.group);
+    scene.add(this.forest.group, ...this.cascades.meshes, this.flocks.mesh);
     this.terrain = new Terrain(renderer, data, textures, this.forest.shade, { lodRange: q.terrainLodRange, detail: q.terrainDetail, simple: q.terrainSimple, far: q.terrainFar, drawDistance: q.drawDistance });
     // LOD selection has to run before three.js uploads instance buffers, so hook the scene rather than the mesh.
     const before = scene.onBeforeRender;
     scene.onBeforeRender = (...args) => {
       before.apply(scene, args);
       // Menus look at another layer and draw none of the world.
-      if (args[2].layers.test(this.terrain.mesh.layers)) {
+      if (this.terrain.material.visible && args[2].layers.test(this.terrain.mesh.layers)) {
         this.terrain.update(args[2]);
         this.boulders?.update(args[2]);
         this.forest.update(args[2]);
+        this.cascades.update(args[2], ctx.time);
       }
       const cam = args[2] as THREE.PerspectiveCamera;
       if (cam.isPerspectiveCamera) PIXEL_ANGLE.value = (2 * Math.tan((cam.fov * Math.PI) / 360)) / args[0].getDrawingBufferSize(size).y;
@@ -85,6 +90,12 @@ export class DustWorld implements System {
     });
   }
 
+  update(ctx: GameContext) {
+    if (ctx.player && (ctx.clash || ctx.canyon)) {
+      this.flocks.update(ctx.clash?.frame.time ?? ctx.canyon!.time, -ctx.player.flight.pos[2]);
+    } else this.flocks.mesh.visible = false;
+  }
+
   private setShadowResolution(size: number): void {
     const tex = shadowTexture(this.data, size);
     if (tex === atmosphere.uShadowTex.value) return;
@@ -98,6 +109,8 @@ export class DustWorld implements System {
     this.structures.dispose();
     this.boulders.dispose();
     this.forest.dispose();
+    this.cascades.dispose();
+    this.flocks.dispose();
     this.sky.dispose();
   }
 }

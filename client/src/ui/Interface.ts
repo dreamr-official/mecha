@@ -55,8 +55,9 @@ export class Interface implements System {
         this.hangar.setView(screen === 'title' ? 'title' : 'select');
         if (screen === 'hangar') this.session.prewarm();
       },
-      launch: (plan, mode) => this.launch(plan, mode),
+      launch: (plan, mode, friends) => this.launch(plan, mode, friends),
       clashInvite: () => ctx.clash?.invite ?? '',
+      inLobby: () => !!ctx.clash?.lobby,
       resume: () => this.setPaused(false),
       leave: () => {
         this.fadeTo(1, 4, '#000');
@@ -100,10 +101,12 @@ export class Interface implements System {
 
   // ---------------------------------------------------------------- launch
 
-  private launch(plan: FlightPlan, mode: FlightMode) {
+  private friends = false;
+  private launch(plan: FlightPlan, mode: FlightMode, friends: boolean) {
     if (this.pendingLaunch || this.phase !== 'menu') return;
     this.pendingLaunch = true;
     this.mode = mode;
+    this.friends = friends;
     if (mode === 'practice') this.ctx.canyon = new CanyonRun();
     this.cue('select');
     this.session.commit(plan);
@@ -140,7 +143,7 @@ export class Interface implements System {
     // The session places the aircraft at its launch point (fast, level, afterburner) and joins as it
     // leaves the hangar, so the server spawns it now and not mid-sequence.
     // The pilot flies solo until, or unless, the room answers.
-    if (this.mode === 'clash') ctx.clash = new CanyonClash(ctx);
+    if (this.mode === 'clash') ctx.clash = new CanyonClash(ctx, this.friends);
     else if (ctx.canyon) ctx.canyon.place(ctx.player!.flight);
     else this.session.connect();
     this.fade.color = WHITE;
@@ -175,6 +178,12 @@ export class Interface implements System {
       const flying = this.phase === 'flight' && !this.paused;
       if (e.type === 'keydown') {
         const run = this.ctx.canyon;
+        if (flying && this.ctx.clash?.lobby && (e.code === 'Enter' || e.code === 'NumpadEnter')) {
+          if (!e.repeat) this.ctx.clash.startHeat();
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
         if (flying && this.ctx.clash?.finished && e.code === 'Enter') {
           this.ctx.clash.restart();
           e.preventDefault();
@@ -260,7 +269,7 @@ export class Interface implements System {
     // Ease the linear ramp so fades do not start or end abruptly.
     this.veil.style.opacity = (f.value * f.value * (3 - 2 * f.value)).toFixed(3);
 
-    this.hud.update(ctx, dt, this.phase === 'flight');
+    this.hud.update(ctx, dt, this.phase === 'flight' && this.airborneAt < 0);
   }
 
   dispose() {

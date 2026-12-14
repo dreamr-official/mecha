@@ -55,6 +55,7 @@ export interface System {
 export interface ClientEvents {
   /** Gameplay events relayed from the server (or generated locally offline). */
   game: GameEvent;
+  surface: { pos: import('@mach/shared').Vec3; kind: 'water' | 'metal' | 'stone' | 'forest'; scale: number };
   entityAdded: AircraftEntity;
   entityRemoved: AircraftEntity;
   resize: { width: number; height: number };

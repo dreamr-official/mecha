@@ -1,8 +1,33 @@
 import { describe, expect, it } from 'vitest';
-import { GRID_SPACING, LAKE_LEVEL, LANDMARKS, WORLD_SIZE, gridHeight, heightAt, lakeSample, sampleTerrain, trenchLine } from './terrain';
-import { STRUCTURES, STRUCTURE_SITES, hitsWorld, structureAt } from './structures';
+import { CASCADES, GRID_SPACING, LAKE_LEVEL, LANDMARKS, WORLD_SIZE, gridHeight, heightAt, lakeSample, overWater, riverX, sampleTerrain, trenchLine } from './terrain';
+import { STRUCTURES, STRUCTURE_SITES, VIADUCT, hitsWorld, structureAt } from './structures';
+import { blocked } from './combat';
 
 describe('terrain', () => {
+  it('separates islands, waterfall ledges and high granite peaks from the water', () => {
+    for (const [x,d] of [[471,12940],[25,14300],[988,15070]]) {
+      expect(overWater(x,-d)).toBe(false);
+      expect(heightAt(x,-d)).toBeGreaterThan(LAKE_LEVEL + 35);
+      expect(overWater(trenchLine(d),-d)).toBe(true);
+    }
+    for (const f of CASCADES) {
+      expect(heightAt(f.x + 55*f.side,-f.d)).toBeGreaterThan(LAKE_LEVEL + f.drop - 1);
+      expect(overWater(f.x - 55*f.side,-f.d)).toBe(true);
+    }
+    expect(heightAt(1350,-21500)).toBeGreaterThan(1900);
+    expect(blocked(1350,1850,-21500)).toBe(true);
+  });
+
+  it('keeps water and collision together through the winding mountain river', () => {
+    for (let d = 17800; d <= 20900; d += 50) {
+      const x = riverX(-d);
+      expect(lakeSample(x, -d, sampleTerrain(x, -d))).toBe(true);
+      expect(heightAt(x, -d)).toBeLessThan(LAKE_LEVEL + 1);
+      expect(hitsWorld(x, LAKE_LEVEL + 2, -d, 3)).toBe(true);
+      expect(heightAt(x + 160, -d)).toBeGreaterThan(LAKE_LEVEL);
+    }
+  });
+
   it('opens out into a level lake and rises to mountain ridges beyond the narrows', () => {
     for (let d = 12000; d <= 15000; d += 100) {
       const x = trenchLine(d);
@@ -67,7 +92,7 @@ describe('terrain', () => {
 describe('structures', () => {
   it('has every family and stays inside the world', () => {
     const families = new Set(STRUCTURE_SITES.map((s) => s.family));
-    for (const f of ['spine', 'comb', 'anvil', 'well', 'monolith', 'refinery', 'gate', 'gallery']) expect(families.has(f as never)).toBe(true);
+    for (const f of ['spine', 'comb', 'anvil', 'well', 'monolith', 'refinery', 'gate', 'gallery', 'viaduct']) expect(families.has(f as never)).toBe(true);
     for (const p of STRUCTURES) {
       expect(Math.abs(p.x)).toBeLessThan(WORLD_SIZE / 2);
       expect(Math.abs(p.z)).toBeLessThan(WORLD_SIZE / 2);
@@ -76,6 +101,12 @@ describe('structures', () => {
   });
 
   it('hits solid parts and leaves the openings clear', () => {
+    const {x,y,z} = VIADUCT;
+    expect(hitsWorld(x,y,z)).toBe(true);
+    expect(hitsWorld(x+178,80,z)).toBe(true);
+    for (let lane = -126; lane <= 126; lane += 7) {
+      expect(hitsWorld(x+lane,95,z,10)).toBe(false);
+    }
     const gate = STRUCTURE_SITES.find((s) => s.family === 'gate')!;
     // The lintel is solid; 90 m below it, mid-span, is open air.
     expect(structureAt(gate.x, gate.y + 30, gate.z)).toBeGreaterThanOrEqual(0);

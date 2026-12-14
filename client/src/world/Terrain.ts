@@ -115,7 +115,8 @@ attribute vec4 aNode; // x0, z0, cell size, lod range
 varying vec3 vWorld;
 varying vec3 vNormal;
 
-float spline(sampler2D t, vec2 g, int n) {
+// Height and analytic x/z slopes share the same 16 control points.
+vec3 spline(sampler2D t, vec2 g, int n, float spacing) {
   vec2 i = floor(g);
   vec2 f = g - i;
   vec2 f2 = f * f;
@@ -124,29 +125,38 @@ float spline(sampler2D t, vec2 g, int n) {
   vec2 w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0;
   vec2 w2 = (1.0 + 3.0 * f + 3.0 * f2 - 3.0 * f3) / 6.0;
   vec2 w3 = f3 / 6.0;
+  vec2 d0 = (-.5 + f - .5 * f2);
+  vec2 d1 = -2. * f + 1.5 * f2;
+  vec2 d2 = .5 + f - 1.5 * f2;
+  vec2 d3 = .5 * f2;
+  vec4 wx = vec4(w0.x, w1.x, w2.x, w3.x);
+  vec4 dx = vec4(d0.x, d1.x, d2.x, d3.x);
   ivec2 b = ivec2(i) - 1;
   ivec2 lo = ivec2(0);
   ivec2 hi = ivec2(n - 1);
-  float h = 0.0;
+  vec3 h = vec3(0.);
   for (int j = 0; j < 4; j++) {
     float wz = j == 0 ? w0.y : j == 1 ? w1.y : j == 2 ? w2.y : w3.y;
-    float row =
-      w0.x * texelFetch(t, clamp(b + ivec2(0, j), lo, hi), 0).r +
-      w1.x * texelFetch(t, clamp(b + ivec2(1, j), lo, hi), 0).r +
-      w2.x * texelFetch(t, clamp(b + ivec2(2, j), lo, hi), 0).r +
-      w3.x * texelFetch(t, clamp(b + ivec2(3, j), lo, hi), 0).r;
-    h += wz * row;
+    float dz = j == 0 ? d0.y : j == 1 ? d1.y : j == 2 ? d2.y : d3.y;
+    vec4 heights = vec4(
+      texelFetch(t, clamp(b + ivec2(0, j), lo, hi), 0).r,
+      texelFetch(t, clamp(b + ivec2(1, j), lo, hi), 0).r,
+      texelFetch(t, clamp(b + ivec2(2, j), lo, hi), 0).r,
+      texelFetch(t, clamp(b + ivec2(3, j), lo, hi), 0).r);
+    float row = dot(heights, wx);
+    h += vec3(wz * row, wz * dot(heights, dx), dz * row);
   }
+  h.yz /= spacing;
   return h;
 }
 
 // Mirrors heightAt() in shared/src/terrain.ts.
-float terrainHeight(vec2 xz) {
+vec3 terrainHeight(vec2 xz) {
   float edge = max(abs(xz.x), abs(xz.y));
   float w = smoothstep(${BLEND_START.toFixed(1)}, ${BLEND_END.toFixed(1)}, edge);
-  float h = 0.0;
-  if (w < 1.0) h = (1.0 - w) * spline(uHeight, xz / ${GRID_SPACING.toFixed(1)} + ${(GRID_SIZE / 2).toFixed(1)}, ${GRID_SIZE});
-  if (w > 0.0) h += w * spline(uHeightOuter, xz / ${OUTER_SPACING.toFixed(1)} + ${(OUTER_SIZE / 2).toFixed(1)}, ${OUTER_SIZE});
+  vec3 h = vec3(0.);
+  if (w < 1.0) h = (1.0 - w) * spline(uHeight, xz / ${GRID_SPACING.toFixed(1)} + ${(GRID_SIZE / 2).toFixed(1)}, ${GRID_SIZE}, ${GRID_SPACING.toFixed(1)});
+  if (w > 0.0) h += w * spline(uHeightOuter, xz / ${OUTER_SPACING.toFixed(1)} + ${(OUTER_SIZE / 2).toFixed(1)}, ${OUTER_SIZE}, ${OUTER_SPACING.toFixed(1)});
   return h;
 }
 
@@ -157,10 +167,9 @@ void main() {
   // so it matches the next coarser level exactly where the two meet.
   float m = clamp((length(vec3(xz - uLodCenter.xy, uLodCenter.z)) - 0.80 * aNode.w) / (0.15 * aNode.w), 0.0, 1.0);
   xz -= fract(g * 0.5) * 2.0 * aNode.z * m;
-  vWorld = vec3(xz.x, terrainHeight(xz), xz.y);
-  // The surface's own normal: the 8-bit normal texture cannot resolve near-vertical walls.
-  float e = 6.0;
-  vNormal = vec3(terrainHeight(xz - vec2(e, 0.0)) - terrainHeight(xz + vec2(e, 0.0)), 2.0 * e, terrainHeight(xz - vec2(0.0, e)) - terrainHeight(xz + vec2(0.0, e)));
+  vec3 field = terrainHeight(xz);
+  vWorld = vec3(xz.x, field.x, xz.y);
+  vNormal = vec3(-field.y, 1., -field.z);
   gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
 }
 `;
@@ -267,15 +276,19 @@ vec4 noiseSample(vec2 uv, float scale) {
   return textureGrad(uNoiseTex, uv, gDx.xz / scale, gDy.xz / scale);
 }
 
-// Float height textures are nearest-filtered. Interpolate so reflected ridges don't step by 16 m.
+// Fall back to explicit interpolation on devices without filtered float textures.
 float reflectedHeight(vec2 xz) {
   vec2 grid = xz / ${GRID_SPACING.toFixed(1)} + .5 * GRID_N;
+  #if FILTERED_HEIGHT
+  return textureLod(uHeight, (grid + .5) / GRID_N, 0.).r;
+  #else
   ivec2 p = ivec2(floor(grid));
   vec2 f = fract(grid);
   return mix(
     mix(texelFetch(uHeight, p, 0).r, texelFetch(uHeight, p + ivec2(1,0), 0).r, f.x),
     mix(texelFetch(uHeight, p + ivec2(0,1), 0).r, texelFetch(uHeight, p + ivec2(1,1), 0).r, f.x),
     f.y);
+  #endif
 }
 
 // Trace the skyline against the existing height field, not a second render of the scene.
@@ -285,15 +298,28 @@ vec3 lakeColor(vec3 P, vec3 V, float coverage, float sun) {
   vec3 N = normalize(vec3(.078 * waves.x, 1., .125 * waves.y));
   vec3 R = reflect(-V, N);
   float sky = 1.;
-  for (int i = 1; i <= 9; i++) {
-    vec3 q = P + R * (float(i * i) * 31.);
+  vec3 ridge = vec3(.075, .145, .16);
+  #if SIMPLE
+  const int samples = 6;
+  #else
+  const int samples = 9;
+  #endif
+  for (int i = 1; i <= samples; i++) {
+    float stepIndex = 9. * float(i) / float(samples);
+    vec3 q = P + R * (stepIndex * stepIndex * 31.);
     float ground = reflectedHeight(q.xz);
-    sky = min(sky, smoothstep(-68., 44., q.y - ground));
+    float clear = smoothstep(-68., 44., q.y - ground);
+    if (clear < sky) {
+      vec3 rock = mix(vec3(.033,.086,.068), vec3(.23,.255,.265), smoothstep(80., 630., q.y));
+      ridge = mix(rock, vec3(.18,.27,.34), stepIndex * .052);
+      sky = clear;
+    }
     if (sky < .01) break;
   }
-  vec3 reflection = mix(vec3(.075, .145, .16), skyRadiance(R), .055 + .945 * sky);
+  vec3 reflection = mix(ridge, skyRadiance(R), .055 + .945 * sky);
   vec3 body = mix(vec3(.10, .34, .28), vec3(.014, .162, .182), smoothstep(.65, 1., coverage));
-  body *= 1. + .25 * waves.y;
+  body *= 1. + .25 * waves.y + .18 * waves.x;
+  body += vec3(.18,.24,.21) * (1. - smoothstep(.55,.95,coverage + waves.x * .22));
   body *= .56 + .44 * sun;
   float glint = pow(max(dot(R, uSunDir), 0.), 480.);
   float fresnel = .045 + .9 * pow(1. - clamp(dot(N, V), 0., 1.), 4.);
@@ -324,7 +350,14 @@ void project(float layer, vec2 uv, vec2 dx, vec2 dy, vec3 tu, vec3 tv, float nea
   vec3 a = textureGrad(uAlbedo, vec3(uv / far, layer), dx / far, dy / far).rgb / uMean[l];
   TAP(1)
   // The cliff scan is strongly stained; the beds carry the colour, the scan only its relief.
-  if (l == 1) a = paleRock(a);
+  if (l == 1) {
+    a = paleRock(a);
+    if (gDist < 380.) {
+      vec3 grain = textureGrad(uAlbedo, vec3(uv / 27., 2.), dx / 27., dy / 27.).rgb / uMean[2];
+      a *= mix(vec3(1.), clamp(grain, .42, 1.58), .62 * (1. - smoothstep(155.,380.,gDist)));
+      TAP(1)
+    }
+  }
   #if SIMPLE
   // Lowest tier: one colour sample per projection, lit by the baked normal.
   if (l == 1 && gDist < 220.0) {
@@ -386,6 +419,18 @@ void main() {
   gOuter = smoothstep(${BLEND_START.toFixed(1)}, ${BLEND_END.toFixed(1)}, edge);
   gUvI = P.xz / (2.0 * INNER_HALF) + 0.5 + 0.5 / GRID_N;
   gUvO = P.xz / (2.0 * OUTER_HALF) + 0.5 + 0.5 / OUTER_N;
+  vec3 V = normalize(cameraPosition - P);
+  float wet = valleyWeight(P.xz);
+  float water = 0.;
+  if (abs(P.y - ${LAKE_LEVEL.toFixed(1)}) < 1.0 && wet > 0.) {
+    water = textureLod(uMask, gUvI, 0.).a;
+    // Open water needs no strata, ground textures or terrain BRDF.
+    if (water >= .81) {
+      gl_FragColor = vec4(surfaceOutput(lakeColor(P, V, water, terrainShadow(P.xz, 0.)), P), 1.);
+      ${OUTPUT_GLSL}
+      return;
+    }
+  }
   vec4 surf = gridSample(uSurf, uSurfOuter);
   vec2 nxz = surf.rg * 2.0 - 1.0;
   vec3 N = normalize(vec3(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y));
@@ -506,19 +551,21 @@ void main() {
     n = normalize(N + (gBump / total) * bump);
   }
 
-  vec3 V = normalize(cameraPosition - P);
   float dNorth = -P.z;
-  float wet = valleyWeight(P.xz);
   if (wet > 0.) {
     float mottling = noiseSample(P.xz / 36000., 36000.).r * .62 + noiseSample(P.xz / 5400., 5400.).g * .38;
     float granite = smoothstep(12700., 17300., dNorth);
     vec3 stone = mix(albedo, dot(albedo, vec3(.3,.54,.16)) * vec3(.62,.66,.68), granite);
     float growth = (1. - smoothstep(.12, .41, slope)) * (1. - smoothstep(460., 820., P.y + 220. * mottling));
-    growth *= smoothstep(23., 42., P.y) * smoothstep(.12, .44, mottling);
-    vec3 meadow = mix(vec3(.083,.13,.052), vec3(.39,.405,.15), mottling);
+    growth *= smoothstep(23., 32., P.y) * smoothstep(.12, .44, mottling);
+    vec3 meadow = mix(vec3(.042,.081,.026), vec3(.29,.32,.109), mottling);
     vec3 bed = mix(stone, meadow * (.5 + albedo), growth);
-    float snow = smoothstep(830., 1050., P.y + 330. * (mottling - .5) - 360. * slope);
-    bed = mix(bed, vec3(.84, .9, .95), snow * granite);
+    float pass = smoothstep(19400., 20400., dNorth) * (1. - smoothstep(21000., 22100., dNorth));
+    float grain = noiseSample(P.xz / 850., 850.).r;
+    float snow = smoothstep(760., 970., P.y + pass * 907. + 330. * (mottling - .5) - 490. * slope + 85.*(grain-.5));
+    bed *= .83 + .34 * grain;
+    bed *= mix(vec3(1.), vec3(.42,.59,.63), (1.-smoothstep(22.,27.,P.y)) * (1.-slope));
+    bed = mix(bed, vec3(.84, .9, .95) * (.79 + .35 * mottling), snow * granite);
     vec2 groveUv = (P.xz - uForestBounds.xy) / uForestBounds.zw;
     float shade = textureGrad(uForest, groveUv, gDx.xz / uForestBounds.zw, gDy.xz / uForestBounds.zw).r;
     bed *= 1. - .68 * shade;
@@ -555,10 +602,7 @@ void main() {
   color += uSunColor * shadow * max(nl, 0.0) * fres * a2 / (PI * d * d) * 0.25 * ao;
   #endif
 
-  if (abs(P.y - ${LAKE_LEVEL.toFixed(1)}) < 1.0 && wet > 0.) {
-    float water = textureLod(uMask, gUvI, 0.).a;
-    if (water > .45) color = mix(color, lakeColor(P, V, water, shadow), smoothstep(.45, .81, water));
-  }
+  if (water > .45) color = mix(color, lakeColor(P, V, water, shadow), smoothstep(.45, .81, water));
   gl_FragColor = vec4(surfaceOutput(color, P), 1.0);
   ${OUTPUT_GLSL}
   #if TAPS
@@ -680,6 +724,8 @@ export class Terrain {
     this.geometry = geo;
 
     const strata = strataTexture();
+    const filtered = renderer.extensions.has('OES_texture_float_linear');
+    if (filtered) data.heightTex.minFilter = data.heightTex.magFilter = THREE.LinearFilter;
     const half = (GRID_SIZE * GRID_SPACING) / 2;
     const outerHalf = (OUTER_SIZE * OUTER_SPACING) / 2;
     this.material = new THREE.ShaderMaterial({
@@ -702,7 +748,7 @@ export class Terrain {
         uMean: { value: tex.means },
         uLodCenter: { value: new THREE.Vector3() },
       },
-      defines: { TAPS: new URLSearchParams(location.search).has('taps') ? 1 : 0, DETAIL: opts.detail, SIMPLE: opts.simple ? 1 : 0, FAR: opts.far.toFixed(1) },
+      defines: { FILTERED_HEIGHT: filtered ? 1 : 0, TAPS: new URLSearchParams(location.search).has('taps') ? 1 : 0, DETAIL: opts.detail, SIMPLE: opts.simple ? 1 : 0, FAR: opts.far.toFixed(1) },
       vertexShader: VERT,
       fragmentShader: FRAG,
     });

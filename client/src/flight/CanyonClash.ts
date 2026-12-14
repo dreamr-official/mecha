@@ -2,7 +2,7 @@ import { Client, type Room } from '@colyseus/sdk';
 import * as THREE from 'three';
 import {
   AIRCRAFT, CLASH_ROOM, Clash, HEAT_SECONDS, PACE, clamp, clashPos, createFlightState, heightAt, idle,
-  lerp, rival, v3, type ClashEvent, type ClashFrame, type Stick,
+  rival, v3, type ClashEvent, type ClashFrame, type Stick,
 } from '@mach/shared';
 import { createAircraftObject, viewOf } from '../aircraft/createAircraft';
 import { CombatEffects } from '../combat/Effects';
@@ -10,19 +10,20 @@ import type { AircraftEntity, GameContext } from '../core/types';
 import { serverUrl, waitForServer } from '../net/server';
 import { OFFLINE } from '../ui/session';
 import { BattleScene } from './BattleScene';
+import { ClashPlayback } from './ClashPlayback';
 
 export class CanyonClash {
   private sim = new Clash();
   private input = new Map<number, Stick>();
-  private remote: ClashFrame[] = [];
+  private remote = new ClashPlayback();
   private room?: Room;
-  private sendIn = 0;
   private planes: AircraftEntity[] = [];
   private scene: BattleScene;
   private euler = new THREE.Euler(0, 0, 0, 'YXZ');
   private rotation = new THREE.Quaternion();
   private offline = OFFLINE;
   private joining = false;
+  lobby?: ClashFrame['lobby'];
   frame = this.sim.frame();
   slot = 0;
   paused = false;
@@ -41,17 +42,22 @@ export class CanyonClash {
     return this.room ? `${location.origin}${location.pathname}?clash=${encodeURIComponent(this.room.roomId)}` : '';
   }
 
-  constructor(private ctx: GameContext) {
+  constructor(private ctx: GameContext, private friends = false) {
     this.scene = new BattleScene(ctx);
-    this.sim.seat(0, ctx.player!.name);
+    this.sim.seat(0, ctx.player!.name, ctx.player!.aircraft);
     this.frame = this.sim.frame();
     this.seat(0);
     this.pose();
   }
 
+  startHeat() {
+    if (this.lobby?.host === this.slot && !this.lobby.countdown) this.room?.send('start', {});
+  }
+
   // Let the first scene compile before reserving a seat. Keep the last canvas
   // frame during the handshake so rendering can't starve the socket callbacks.
   holdFrame() {
+    if (this.status === 'RECONNECTING') return true;
     if (this.status === 'LOADING') {
       this.status = 'JOINING';
       return false;
@@ -76,7 +82,7 @@ export class CanyonClash {
     this.slot = slot;
     this.planes = this.frame.pack.map(f => {
       if (f.slot === slot) return ctx.player!;
-      const aircraft = (['phantom', 'viper', 'ghost', 'titan'] as const)[f.slot];
+      const aircraft = f.aircraft;
       const object = createAircraftObject(aircraft);
       const p: AircraftEntity = {
         id: `clash-${f.slot}`, aircraft, object, local: false, ai: !f.human, name: f.name,
@@ -98,10 +104,11 @@ export class CanyonClash {
     }
     const id = new URLSearchParams(location.search).get('clash');
     const client = new Client(serverUrl());
-    const options = { name: this.ctx.player!.name };
+    const options = { name: this.ctx.player!.name, aircraft: this.ctx.player!.aircraft };
     const timeout = window.setTimeout(() => this.fallback('JOIN TIMED OUT'), 15000);
     try {
-      const room = id ? await client.joinById(id, options) : await client.joinOrCreate(CLASH_ROOM, options);
+      const room = this.friends ? await client.create(CLASH_ROOM, { ...options, friends: true })
+        : id ? await client.joinById(id, options) : await client.joinOrCreate(CLASH_ROOM, options);
       if (this.offline) {
         void room.leave();
         return;
@@ -111,14 +118,20 @@ export class CanyonClash {
         throw new Error('Wrong room');
       }
       this.room = room;
+      room.reconnection.minUptime = 0;
       room.onMessage<number>('seat', slot => this.seat(slot));
       room.onMessage<ClashFrame>('frame', frame => {
         this.status = 'LIVE';
+        this.lobby = frame.lobby;
+        if (this.lobby) {
+          this.frame = frame;
+          this.pose();
+          return;
+        }
         this.remote.push(frame);
-        if (this.remote.length > 5) this.remote.shift();
       });
       room.onDrop(() => {
-        this.remote = [];
+        this.remote.reset();
         this.status = 'RECONNECTING';
       });
       room.onLeave(() => this.fallback('DISCONNECTED'));
@@ -135,10 +148,12 @@ export class CanyonClash {
 
   private fallback(reason: string) {
     this.room = undefined;
-    this.remote = [];
+    this.lobby = undefined;
+    this.remote.reset();
     this.status = `${reason} · SOLO`;
     this.offline = true;
-    this.seat(0);
+    if (this.frame.time > 0) this.sim.continueSolo(this.frame, this.slot);
+    else this.seat(0);
     this.frame = this.sim.frame();
     CombatEffects.current?.clear();
     this.pose();
@@ -164,52 +179,34 @@ export class CanyonClash {
     this.flash = Math.max(0, this.flash - dt);
     this.hurt = Math.max(0, this.hurt - dt);
     if (this.offline) {
-      this.input.set(0, stick);
+      this.input.set(this.slot, stick);
       this.sim.step(this.input, dt);
       this.frame = this.sim.frame();
       this.pose();
       this.frame.events.forEach(e => this.effect(e));
-    } else if (this.room && this.status === 'LIVE') {
-      this.sendIn -= dt;
-      if (this.sendIn <= 0) {
-        this.room.send('stick', stick);
-        this.sendIn = 1 / 30;
-      }
-      this.playback(dt);
+    } else if (this.room && this.status === 'LIVE' && !this.lobby) {
+      const frame = this.remote.advance(this.slot, stick, dt, inputTick => this.room!.send('stick', { ...stick, inputTick }));
+      if (!frame) return;
+      if (frame.round !== this.frame.round) this.resetEffects();
+      this.frame = frame;
+      this.pose();
+      frame.events.forEach(e => this.effect(e));
     }
-  }
-
-  // Keep one snapshot in hand for interpolation. Snap instead of flying across a respawn or a new heat.
-  private playback(dt: number) {
-    const latest = this.remote.at(-1);
-    if (!latest) return;
-    let time = clamp(this.frame.time + dt, latest.time - 0.1, latest.time);
-    if (latest.round !== this.frame.round) {
-      this.resetEffects();
-      this.remote = this.remote.filter(f => f.round === latest.round);
-      time = this.remote[0].time;
-    }
-    while (this.remote.length && this.remote[0].time <= time + 0.0001) {
-      this.frame = this.remote.shift()!;
-      this.frame.events.forEach(e => this.effect(e));
-    }
-    const next = this.remote[0];
-    if (next && next.time > this.frame.time) {
-      const t = clamp((time - this.frame.time) / (next.time - this.frame.time), 0, 1);
-      for (const f of this.frame.pack) {
-        const b = next.pack[f.slot];
-        if (!!f.dead !== !!b.dead) continue;
-        for (const k of ['side', 'lift', 'ahead', 'dx', 'dy', 'thrust'] as const) f[k] = lerp(f[k], b[k], t);
-      }
-      this.frame.time = time;
-    }
-    this.pose();
   }
 
   private pose() {
     const { time, pack } = this.frame;
     for (const f of pack) {
       const p = this.planes[f.slot];
+      if (!p.local && p.aircraft !== f.aircraft) {
+        this.ctx.scene.remove(p.object);
+        this.ctx.events.emit('entityRemoved', p);
+        p.aircraft = f.aircraft;
+        p.object = createAircraftObject(f.aircraft);
+        viewOf(p.object)?.setHostile(true);
+        this.ctx.scene.add(p.object);
+        this.ctx.events.emit('entityAdded', p);
+      }
       p.ai = !f.human;
       p.name = f.name;
       p.hp = AIRCRAFT[p.aircraft].hp * f.hp / 100;
@@ -266,7 +263,7 @@ export class CanyonClash {
     } else if (e.type === 'return') {
       events.emit('game', { type: 'spawn', id });
     } else if (e.type === 'rock') {
-      CombatEffects.current?.explode(e.pos, [0, -30, 0], 0.48, true);
+      CombatEffects.current?.explode(e.pos, [0, -30, 0], 0.48);
       if (p.local) { this.hurt = 0.6; this.notice('ROCK IMPACT', 1); }
     } else if (e.type === 'launch') {
       events.emit('game', { type: 'missile', mid: e.mid, id, pos: e.pos, vel: p.flight.vel, target: this.planes[e.target].id });

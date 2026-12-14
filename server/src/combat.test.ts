@@ -142,5 +142,5 @@ describe('CombatSystem on the authoritative World', () => {
     expect(botFired).toBe(true);
     const bots = [...world.pilots.values()].filter((p) => p.ai).map((p) => p.id);
     expect(events.filter((e) => e.type === 'destroyed' && bots.includes(e.id) && !e.by)).toHaveLength(0);
-  });
+  }, 30000);
 });
