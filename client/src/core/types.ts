@@ -2,6 +2,7 @@ import type * as THREE from 'three';
 import type { AircraftId, EntitySnapshot, FlightState, GameEvent, PilotInput } from '@mach/shared';
 import type { Settings } from '../ui/settings';
 import type { CanyonRun } from '../flight/CanyonRun';
+import type { CanyonClash } from '../flight/CanyonClash';
 
 /** An aircraft known to the client: the local player, a remote pilot or an AI. */
 export interface AircraftEntity {
@@ -33,6 +34,7 @@ export interface GameContext {
   /** The local player's aircraft, once spawned. */
   player: AircraftEntity | null;
   canyon?: CanyonRun;
+  clash?: CanyonClash;
   entities: Map<string, AircraftEntity>;
   events: EventBus;
 }

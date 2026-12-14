@@ -138,14 +138,15 @@ export class FlightCamera implements System {
     }
 
     // The rig frame keeps trailing the aircraft in both views so switching back is seamless.
-    if (ctx.canyon) {
+    const route = ctx.canyon ?? ctx.clash;
+    if (route) {
       // Keep the route readable while the jet banks underneath the chase camera.
-      this.q.setFromEuler(this.euler.set(0, ctx.canyon.heading, -ctx.canyon.bank * 0.23, 'YXZ'));
+      this.q.setFromEuler(this.euler.set(ctx.clash?.pitch ?? 0, route.heading, -route.bank * 0.23, 'YXZ'));
       this.rig.slerp(this.q, damp(10, dt));
     } else if (controls.mouseAim) this.rig.slerp(controls.aim, damp(14, dt));
     else this.rig.slerp(body, damp(6, dt));
 
-    if (this.view === 'chase') this.chasePose(p, dt, surge, speedT, slowT, !!ctx.canyon);
+    if (this.view === 'chase') this.chasePose(p, dt, surge, speedT, slowT, !!route);
     else this.cockpitPose(p, dt, surge, speedT);
 
     // Shake is rotation only in the chase view (translation reads as a wobbling model);

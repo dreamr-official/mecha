@@ -83,7 +83,7 @@ export function drawCanyon(g: CanvasRenderingContext2D, w: number, h: number, ca
   text(speed, w - margin, margin * 1.85, 14, mint, 'right');
   text(`${two(run.next + 1)}   ${name.toUpperCase()}`, cx, margin, 15);
   const moves = [vertical ? vertical > 0 ? 'CLIMB' : 'DIVE' : '', horizontal ? horizontal > 0 ? 'RIGHT' : 'LEFT' : ''];
-  const command = aligned ? (run.next === 0 ? 'FLY THROUGH THE RING' : 'ON LINE') : moves.filter(Boolean).join('  +  ');
+  const command = aligned ? 'HOLD STEADY  /  AUTO TURN' : moves.filter(Boolean).join('  +  ');
   text(command, cx, margin * 2, 23, colour);
   const span = Math.min(300 * scale, w * 0.35);
   g.fillStyle = '#0c1824a6';

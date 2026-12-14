@@ -7,6 +7,7 @@ import { group, heading3, range, speedIn, SPEED_OF_SOUND } from '../format';
 import type { Settings } from '../settings';
 import { getSettings } from '../settings';
 import { drawCanyon } from './canyon';
+import { drawClash } from './clash';
 import '../hud.css';
 
 // Palette from docs/research/visual-board.md: cool own-ship symbology over a warm world.
@@ -223,6 +224,10 @@ export class Hud {
     const p = ctx.player;
     if (!visible || !p || this.bootT < 0) {
       this.lastHp = -1;
+      return;
+    }
+    if (ctx.clash) {
+      drawClash(g, this.w, this.h, ctx.camera, ctx.clash);
       return;
     }
     if (ctx.canyon) {

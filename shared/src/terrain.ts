@@ -191,10 +191,15 @@ export function trenchX(z: number): number {
 }
 
 /** Follow the same domain warp as the floor, not the unwarped line used to place bridges. */
-export function trenchFloorX(z: number): number {
+function trenchFloorX(z: number): number {
   let x = trenchX(z);
   for (let i = 0; i < 5; i++) x = trenchX(z + 500 * fbm(x / 1800 - 5.3, z / 1800 + 2.9, 3, 23));
   return x;
+}
+
+/** Smooth out small rock face variations before banking a jet down the Trench. */
+export function trenchLine(d: number) {
+  return (trenchFloorX(-d - 90) + 2 * trenchFloorX(-d) + trenchFloorX(-d + 90)) / 4;
 }
 /** Centreline of the east-west canyon (the Cut): z as a function of x. */
 export function cutZ(x: number): number {

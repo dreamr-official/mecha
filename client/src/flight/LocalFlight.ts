@@ -40,7 +40,7 @@ export class LocalFlight implements System {
     ctx.events.on('pilot', (pilot) => this.setPilot(ctx, pilot.aircraft, pilot.name));
     ctx.events.on('phase', ({ phase }) => {
       this.flying = phase === 'flight';
-      if (this.flying && ctx.canyon) this.placed(player);
+      if (this.flying && (ctx.canyon || ctx.clash)) this.placed(player);
     });
   }
 
@@ -71,6 +71,13 @@ export class LocalFlight implements System {
   fixedUpdate(ctx: GameContext, dt: number) {
     const p = ctx.player;
     if (!p) return;
+    if (ctx.clash) {
+      if (!this.flying) return;
+      this.prevPos.fromArray(p.flight.pos);
+      this.prevQuat.fromArray(p.flight.quat);
+      ctx.clash.step(dt);
+      return;
+    }
     if (ctx.canyon) {
       if (!this.flying) return;
       this.prevPos.fromArray(p.flight.pos);

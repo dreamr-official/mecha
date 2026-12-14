@@ -152,7 +152,7 @@ export class InputSystem implements System {
         e.preventDefault();
         return;
       }
-      if (document.pointerLockElement !== this.canvas) {
+      if (!ctx.clash && document.pointerLockElement !== this.canvas) {
         // The first click only captures the pointer, so it does not also fire the cannon.
         void Promise.resolve(this.canvas?.requestPointerLock()).catch(() => {});
         return;
@@ -162,7 +162,7 @@ export class InputSystem implements System {
     });
     on(window, 'mouseup', (e) => this.buttons.delete(e.button));
     on(window, 'contextmenu', (e) => {
-      if (controls.mouseAim) e.preventDefault();
+      if (controls.mouseAim || ctx.clash) e.preventDefault();
     });
     on(window, 'mousemove', (e) => {
       if (!controls.mouseAim && !this.buttons.has(1) && !this.keys.has('KeyC')) return;
@@ -205,7 +205,7 @@ export class InputSystem implements System {
     const i = ctx.input;
     const set = controls.settings;
     const look = controls.look;
-    const flip = ctx.canyon || set.invertPitch ? -1 : 1;
+    const flip = ctx.canyon || ctx.clash || set.invertPitch ? -1 : 1;
 
     // Keyboard. Digital keys are eased into analogue axes: quick to answer, quicker to let go.
     const ease = (current: number, target: number) => current + (target - current) * damp(target === 0 ? 16 : 9, dt);

@@ -1,0 +1,239 @@
+import { lineOfSight } from './combat';
+import { clamp, damp, v3, type Vec3 } from './math';
+import { hitsWorld } from './structures';
+import { trenchLine } from './terrain';
+import type { PilotInput } from './flight';
+
+export const CLASH_ROOM = 'canyon-clash';
+export const HEAT_SECONDS = 78;
+export const PACE = 180;
+const START = 8510;
+const names = ['ROOK', 'EMBER', 'HALO', 'KITE'];
+export type Stick = Pick<PilotInput, 'roll' | 'pitch' | 'boost' | 'brake' | 'fire' | 'missile' | 'flare'>;
+export const idle = (): Stick => ({ roll: 0, pitch: 0, boost: false, brake: false, fire: false, missile: false, flare: false });
+
+function fighter(slot: number) {
+  return {
+    slot, name: names[slot], human: false, hp: 100, points: 0, kills: 0, dead: 0, shield: 0,
+    ahead: slot * 62 - 92, side: [0, -26, 22, 4][slot], lift: [0, 8, -7, 18][slot],
+    dx: 0, dy: 0, thrust: 0, cooldown: 0, heat: 0, hot: false,
+    seeker: 0, flare: 0, incoming: 0, source: -1, mid: 0, brakeTime: 0,
+  };
+}
+export type Fighter = ReturnType<typeof fighter>;
+export type ClashEvent =
+  | { type: 'pulse'; slot: number; target: number; origin: Vec3; end: Vec3; shot: number }
+  | { type: 'down'; slot: number; by: number; pos: Vec3 }
+  | { type: 'return'; slot: number }
+  | { type: 'launch' | 'burst' | 'evade'; slot: number; target: number; mid: number; pos: Vec3 }
+  | { type: 'rock'; slot: number; pos: Vec3 };
+export interface ClashFrame {
+  time: number;
+  round: number;
+  pack: Fighter[];
+  events: ClashEvent[];
+}
+
+// The formation keeps moving even during a respawn. Lift together over the broken pipes.
+export const station = (t: number, f: Fighter) => START + PACE * t + f.ahead;
+function level(d: number) {
+  let y = 117 + 13 * Math.sin(d / 385);
+  for (const pipe of [11000, 14800, 17600, 21000]) {
+    const u = clamp(1 - (Math.abs(d - pipe) - 125) / 420, 0, 1);
+    y += 87 * u * u * (3 - 2 * u);
+  }
+  return y;
+}
+export function clashPos(t: number, f: Fighter): Vec3 {
+  const d = station(t, f);
+  return [trenchLine(d) + f.side, level(d) + f.lift, -d];
+}
+
+export interface Rock { pos: Vec3; size: number; id: number }
+export function rockfall(time: number): Rock[] {
+  const rocks: Rock[] = [];
+  const wave = Math.floor(time / 4);
+  for (let n = Math.max(0, wave - 1); n <= wave; n++) {
+    const side = n % 2 ? -1 : 1;
+    for (let i = 0; i < 9; i++) {
+      const age = time - n * 4 - i * 0.085;
+      if (age < 0 || age > 3.5) continue;
+      const d = START + n * 4 * PACE + 420 + i * 22;
+      const y = 351 + 55 * Math.sin(n + i * 4) - 38 * age * age;
+      if (y < 10) continue;
+      const x = trenchLine(d) + side * (125 - age * (32 + (i * 7 % 23)));
+      rocks.push({ pos: [x, y, -d], size: 7 + (i * 17 + n * 3) % 12, id: n * 9 + i });
+    }
+  }
+  return rocks;
+}
+
+/** Assisted arcade aim: favour the closest rival in the player's lane, never through rock. */
+export function rival(me: Fighter, pack: Fighter[], positions: Vec3[]) {
+  let best = -1;
+  let cost = Infinity;
+  for (const f of pack) {
+    const gap = f.ahead - me.ahead;
+    if (gap < 12 || f.dead || f.shield) continue;
+    const drift = Math.hypot(f.side - me.side, f.lift - me.lift);
+    const score = drift + gap * 0.18;
+    if (drift > 25 + gap * 0.13 || gap > 188 || score >= cost || !lineOfSight(positions[me.slot], positions[f.slot])) continue;
+    best = f.slot;
+    cost = score;
+  }
+  return best;
+}
+
+function bot(f: Fighter, time: number): Stick {
+  const phase = time * 0.87 + f.slot * 2.1;
+  return {
+    roll: clamp((Math.sin(phase) * 35 - f.side) / 24, -1, 1),
+    pitch: clamp((Math.cos(phase * 1.35) * 22 - f.lift) / 25, -1, 1),
+    boost: Math.sin(phase * 0.7) > 0.2, brake: Math.sin(phase * 0.7) < -0.6,
+    fire: Math.sin(phase * 3) > -0.1,
+    missile: Math.sin(phase * 1.4) > 0.94 && time > 2,
+    flare: f.incoming > 0 && f.incoming < 0.42 && Math.cos(phase) > 0.2,
+  };
+}
+
+function flyFormation(f: Fighter, input: Stick, dt: number, separation: number) {
+  f.dx += (input.roll * 94 + separation - 0.6 * f.side - f.dx) * damp(9, dt);
+  f.dy += (input.pitch * 76 - 0.65 * f.lift - f.dy) * damp(9, dt);
+  // Airbraking is a short manoeuvre, not a way to camp behind the entire pack.
+  f.brakeTime = clamp(f.brakeTime + (input.brake ? dt : -dt * 0.6), 0, 1.35);
+  f.thrust += ((input.brake && f.brakeTime < 1.35 ? -1 : input.boost ? 1 : 0) - f.thrust) * damp(5, dt);
+  f.side = clamp(f.side + f.dx * dt, -126, 126);
+  f.lift = clamp(f.lift + f.dy * dt, -95, 106);
+  f.ahead = clamp(f.ahead + (f.thrust * 81 - f.ahead * 0.42) * dt, -134, 134);
+}
+
+export class Clash {
+  pack = names.map((_, i) => fighter(i));
+  time = 0;
+  round = 1;
+  events: ClashEvent[] = [];
+  private shot = 0;
+  private bonus = 2;
+
+  get finished() { return this.time >= HEAT_SECONDS; }
+
+  seat(slot: number, name?: string) {
+    for (const target of this.pack) {
+      if (target.incoming && (target.source === slot || target.slot === slot)) this.resolve(target, true);
+    }
+    const f = this.pack[slot] = fighter(slot);
+    if (name) {
+      f.human = true;
+      f.name = name;
+    }
+  }
+
+  restart() {
+    this.round++;
+    this.time = 0;
+    this.events = [];
+    this.bonus = 2;
+    this.pack = this.pack.map(f => ({ ...fighter(f.slot), human: f.human, name: f.name }));
+  }
+
+  frame(): ClashFrame {
+    const events = this.events;
+    this.events = [];
+    return { time: this.time, round: this.round, pack: this.pack.map(f => ({ ...f })), events };
+  }
+
+  private hurt(f: Fighter, amount: number, pos: Vec3, from?: Fighter) {
+    if (f.dead || f.shield) return;
+    f.hp = Math.max(0, f.hp - amount);
+    if (from) from.points += 10;
+    if (f.hp) return;
+    if (from) {
+      from.kills++;
+      from.points += 100;
+    }
+    f.dead = 1.6;
+    if (f.incoming) this.resolve(f, true);
+    this.events.push({ type: 'down', slot: f.slot, by: from?.slot ?? -1, pos });
+  }
+
+  private resolve(f: Fighter, evade: boolean) {
+    f.incoming = 0;
+    const pos = clashPos(this.time, f);
+    this.events.push({ type: evade ? 'evade' : 'burst', slot: f.source, target: f.slot, mid: f.mid, pos });
+    if (!evade) this.hurt(f, 50, pos, this.pack[f.source]);
+  }
+
+  step(inputs: Map<number, Stick>, dt: number) {
+    if (this.finished) return;
+    this.time = Math.min(HEAT_SECONDS, this.time + dt);
+    const sticks = this.pack.map(f => f.human ? inputs.get(f.slot) ?? idle() : bot(f, this.time));
+    const rocks = rockfall(this.time);
+    // Jets on the same line otherwise converge into a single airframe at cruise.
+    const spacing = this.pack.map(f => this.pack.reduce((push, other) => {
+      if (other === f || other.dead) return push;
+      const gap = Math.hypot(f.ahead - other.ahead, f.lift - other.lift, f.side - other.side);
+      const direction = Math.sign(f.side - other.side || f.slot - other.slot);
+      return push + direction * Math.max(0, 32 - gap) * 2;
+    }, 0));
+    for (const f of this.pack) {
+      if (f.dead) {
+        f.dead = Math.max(0, f.dead - dt);
+        if (!f.dead) {
+          Object.assign(f, { ahead: -108, side: 0, lift: 0, dx: 0, dy: 0, hp: 100, shield: 1.4, heat: 0, hot: false });
+          this.events.push({ type: 'return', slot: f.slot });
+        }
+        continue;
+      }
+      f.shield = Math.max(0, f.shield - dt);
+      flyFormation(f, sticks[f.slot], dt, spacing[f.slot]);
+      const pos = clashPos(this.time, f);
+      if (hitsWorld(...pos, 5)) {
+        f.shield = 0;
+        this.hurt(f, 100, pos);
+      }
+      if (!f.dead && !f.shield && rocks.some(r => v3.len(v3.add(pos, r.pos, -1)) < r.size + 5)) {
+        this.events.push({ type: 'rock', slot: f.slot, pos });
+        this.hurt(f, 40, pos);
+        f.shield = 1.1;
+      }
+    }
+    const positions = this.pack.map(f => clashPos(this.time, f));
+    for (const f of this.pack) {
+      f.cooldown = Math.max(0, f.cooldown - dt);
+      f.heat = Math.max(0, f.heat - dt * 0.53);
+      if (f.heat < 0.14) f.hot = false;
+      if (f.dead) continue;
+      f.seeker = Math.max(0, f.seeker - dt);
+      f.flare = Math.max(0, f.flare - dt);
+      const stick = sticks[f.slot];
+      if (f.incoming) {
+        f.incoming -= dt;
+        if (stick.flare && !f.flare) {
+          f.flare = 4;
+          this.resolve(f, true);
+        } else if (f.incoming <= 0) this.resolve(f, false);
+      }
+      if (f.dead || (!(stick.missile && !f.seeker) && (!stick.fire || f.cooldown || f.hot))) continue;
+      const origin = positions[f.slot];
+      const target = rival(f, this.pack, positions);
+      if (stick.missile && !f.seeker && target >= 0 && !this.pack[target].incoming) {
+        f.seeker = f.human ? 5 : 9;
+        const mid = ++this.shot;
+        Object.assign(this.pack[target], { incoming: 1.2, source: f.slot, mid });
+        this.events.push({ type: 'launch', slot: f.slot, target, mid, pos: origin });
+      }
+      if (!stick.fire || f.cooldown || f.hot) continue;
+      const end = target < 0 ? clashPos(this.time + 0.9, f) : positions[target];
+      this.events.push({ type: 'pulse', slot: f.slot, origin, end, shot: ++this.shot, target });
+      f.cooldown = f.human ? 0.115 : 0.25;
+      f.heat = Math.min(1, f.heat + 0.13);
+      if (f.heat >= 1) f.hot = true;
+      if (target >= 0) this.hurt(this.pack[target], f.human ? 8 : 5, end, f);
+    }
+    if (this.time >= this.bonus) {
+      this.bonus += 2;
+      const leader = this.pack.filter(f => !f.dead).sort((a,b) => b.ahead - a.ahead)[0];
+      if (leader) leader.points += 45;
+    }
+  }
+}

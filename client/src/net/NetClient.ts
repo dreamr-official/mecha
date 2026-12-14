@@ -50,7 +50,7 @@ const TICK_MS = 1000 / TICK_RATE;
 const quatScratch = new Quaternion();
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
-function serverUrl(): string {
+export function serverUrl(): string {
   const configured = import.meta.env.VITE_SERVER_URL;
   if (configured) return configured;
   return import.meta.env.DEV ? `${location.protocol}//${location.hostname}:2567` : location.origin;

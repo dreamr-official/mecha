@@ -12,12 +12,14 @@ import { getSettings, onSettings, updateSettings, type QualityLevel, type Settin
 
 export type MenuScreen = 'title' | 'hangar' | 'launch' | 'flight' | 'pause';
 
+export type FlightMode = 'sandbox' | 'practice' | 'clash';
 export interface MenuHost {
   session: SessionAdapter;
   cue(cue: UiCue): void;
   /** The menu moved between title and hangar, or picked another aircraft. */
   stage(screen: 'title' | 'hangar', aircraftIndex: number): void;
-  launch(plan: FlightPlan, canyon: boolean): void;
+  launch(plan: FlightPlan, mode: FlightMode): void;
+  clashInvite(): string;
   resume(): void;
   leave(): void;
 }
@@ -48,7 +50,7 @@ export class Menu {
   private plan: FlightPlan;
   private privateCode: string;
   private isPrivate: boolean;
-  private canyon = false;
+  private mode: FlightMode = 'sandbox';
   private refreshers: (() => void)[] = [];
   private craft!: { index: HTMLElement; name: HTMLElement; role: HTMLElement; swap: HTMLElement; rows: { value: HTMLElement; unit: HTMLElement; bar: HTMLElement }[]; picks: HTMLButtonElement[] };
   private nameInput!: HTMLInputElement;
@@ -124,14 +126,17 @@ export class Menu {
 
   private buildTitle(invited: boolean) {
     const enter = this.button('primary', '', () => this.startDefault());
-    enter.append(h('span', invited ? 'Join flight' : 'Canyon Run'), h('span.key', 'Enter'));
+    const clashInvite = !OFFLINE && new URLSearchParams(location.search).has('clash');
+    enter.append(h('span', invited ? 'Join flight' : clashInvite ? 'Join Clash' : 'Canyon Clash'), h('span.key', 'Enter'));
     const lede = h('p.lede.rise', { style: '--i:6' });
     if (invited) lede.append('You have been invited to flight ', h('b.num', this.plan.room), '. Pick an aircraft and launch to join.');
-    else lede.append('Fly through ', h('b', '20 rings'), ' beneath the rock arches of DUST. Your jet follows the bends. Use the ', h('b', 'arrow keys'), ' to line up with each ring.');
+    else lede.append(OFFLINE ? 'You against three AI rivals. ' : clashInvite ? 'Your squad is already in the canyon. ' : 'Up to three pilots. AI fills the formation. ',
+      'Outscore your rivals by landing hits and taking the lead. ', h('b', 'Arrows'), ' steer. Hold ', h('b', 'Space'), ' to fire.');
     const el = h('section.screen.title',
       this.topbar(false),
       h('div.block', wordmark(9), lede, h('div.actions.rise', { style: '--i:8' }, enter,
-        !invited && this.button('textbtn', OFFLINE ? 'Free flight & combat' : 'Free flight, combat & multiplayer', () => this.toHangar()))),
+        !invited && this.button('textbtn', 'Ring practice', () => { this.mode = 'practice'; this.commit(); }),
+        !invited && this.button('textbtn', 'Free flight & combat', () => this.toHangar()))),
       h('div.foot.label.rise', { style: '--i:10' }, 'Sound on. Headphones recommended.'),
     );
     this.screens.title = el;
@@ -222,8 +227,10 @@ export class Menu {
 
   /** One line of connection state, shown from launch onwards. */
   private renderLink() {
-    if (this.canyon) {
-      this.link.textContent = 'Canyon Run   /   Arrows to steer   /   Shift to boost';
+    if (this.mode !== 'sandbox') {
+      this.link.textContent = this.mode === 'practice' ? 'Canyon Run   /   Arrows to steer   /   Shift to boost'
+        : 'Canyon Clash   /   Hold Space to fire   /   Dodge falling rocks';
+      if (this.mode === 'clash') this.refreshInvite();
       flag(this.link, 'on', this.screen === 'launch');
       return;
     }
@@ -250,6 +257,7 @@ export class Menu {
     this.launchTrack.style.setProperty('--p', progress.toFixed(3));
   }
 
+  private refreshInvite = () => {};
   private buildPause() {
     const item = (label: string, key: string, fn: () => void) => {
       const b = this.button('', '', fn);
@@ -258,11 +266,13 @@ export class Menu {
     };
     const copy = item('Copy invite link', '', () => void this.copyInvite(copy.firstElementChild as HTMLElement, 'Copy invite link'));
     const hint = h('p.hint.rise', { style: '--i:2' });
-    this.refreshers.push(() => {
-      copy.hidden = this.canyon;
-      hint.textContent = this.canyon ? 'Run paused. Steer with arrows or WASD. Shift boosts, X slows down. Press R in flight to start over.'
+    this.refreshInvite = () => {
+      copy.hidden = this.mode === 'practice' || (this.mode === 'clash' && !this.host.clashInvite());
+      hint.textContent = this.mode === 'practice' ? 'Run paused. Steer with arrows or WASD. Shift boosts, X slows down. Press R in flight to start over.'
+        : this.mode === 'clash' ? `${this.host.clashInvite() ? 'Live match continues.' : 'Canyon Clash.'} +10 per hit, +100 per takedown, +45 every two seconds in front.`
         : 'The sky does not stop while you are here. Your aircraft holds its last heading.';
-    });
+    };
+    this.refreshers.push(this.refreshInvite);
     const el = h('section.screen.pause',
       h('div.col',
         h('h2.rise', 'Holding'),
@@ -361,7 +371,8 @@ export class Menu {
 
   private async copyInvite(labelEl: HTMLElement, restore = 'Copy invite link') {
     // In the hangar nothing is joined yet, so the link is built from the code on screen.
-    const url = this.screen === 'pause' ? this.host.session.inviteUrl(this.host.session.active().room)
+    const url = this.mode === 'clash' ? this.host.clashInvite()
+      : this.screen === 'pause' ? this.host.session.inviteUrl(this.host.session.active().room)
       : `${location.origin}${location.pathname}?room=${encodeURIComponent(this.plan.room)}&bots=${this.plan.bots}`;
     let ok = false;
     try {
@@ -382,7 +393,7 @@ export class Menu {
 
   private startDefault() {
     if (this.host.session.invited()) return this.toHangar();
-    this.canyon = true;
+    this.mode = 'clash';
     this.commit();
   }
 
@@ -392,7 +403,7 @@ export class Menu {
     this.nameInput.blur();
     this.codeInput.blur();
     this.refreshers.forEach((fn) => fn());
-    this.host.launch({ ...this.plan }, this.canyon);
+    this.host.launch({ ...this.plan }, this.mode);
   }
 
   /** Keyboard for every screen. Returns true when the key was used. */
@@ -450,7 +461,7 @@ export class Menu {
           () => 'Binaural places other aircraft and weapons around your head. Use stereo on speakers.'),
       ),
       Controls: h('div.pane',
-        h('div.opt', 'Canyon Run: arrows, WASD or left stick to steer. Up always climbs. Shift / RT boosts, X / LT slows. R restarts. Controls below are for free flight and combat.'),
+        h('div.opt', 'Canyon modes: arrows, WASD or left stick to steer. Up climbs. Shift / RT boosts, X / LT slows. In Clash use Space / A to fire, M / B for missiles, G / X for flares. Controls below are for free flight.'),
         this.segOpt<boolean>('Flight stick', [[false, 'Normal'], [true, 'Inverted']], (s) => s.controls.invertPitch, (s, v) => { s.controls.invertPitch = v; },
           (s) => (s.controls.invertPitch ? 'W or stick forward pulls the nose up; S pushes it down.' : 'S or stick back pulls the nose up; W pushes it down.')),
         this.segOpt<boolean>('Mouse aim', [[false, 'Forward is up'], [true, 'Back is up']], (s) => s.controls.invertMouseY, (s, v) => { s.controls.invertMouseY = v; },

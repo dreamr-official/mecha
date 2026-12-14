@@ -60,6 +60,7 @@ export class Game {
     ctx.time += dt;
     const alpha = this.acc / DT;
     for (const s of this.systems) s.update?.(ctx, dt, alpha);
+    if (ctx.clash?.holdFrame()) return;
     if (ctx.renderFrame) ctx.renderFrame(dt);
     else ctx.renderer.render(ctx.scene, ctx.camera);
   };

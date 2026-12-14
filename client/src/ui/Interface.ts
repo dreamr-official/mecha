@@ -1,10 +1,11 @@
 import { neutralInput } from '@mach/shared';
 import { CanyonRun } from '../flight/CanyonRun';
+import { CanyonClash } from '../flight/CanyonClash';
 import type { GameContext, GamePhase, System, UiCue } from '../core/types';
 import { h } from './dom';
 import { Hangar } from './Hangar';
 import { Hud } from './hud/Hud';
-import { Menu, type MenuHost } from './Menu';
+import { Menu, type FlightMode, type MenuHost } from './Menu';
 import { NetClient } from '../net';
 import { NetSession, type FlightPlan, type SessionAdapter } from './session';
 import { getSettings, onSettings, type Settings } from './settings';
@@ -31,6 +32,7 @@ export class Interface implements System {
   private fade = { value: 1, target: 0, rate: 0.9, color: '#000' };
   private airborneAt = -1;
   private pendingLaunch = false;
+  private mode: FlightMode = 'sandbox';
   private tabbing = false;
 
   async init(ctx: GameContext) {
@@ -53,7 +55,8 @@ export class Interface implements System {
         this.hangar.setView(screen === 'title' ? 'title' : 'select');
         if (screen === 'hangar') this.session.prewarm();
       },
-      launch: (plan, canyon) => this.launch(plan, canyon),
+      launch: (plan, mode) => this.launch(plan, mode),
+      clashInvite: () => ctx.clash?.invite ?? '',
       resume: () => this.setPaused(false),
       leave: () => {
         this.fadeTo(1, 4, '#000');
@@ -97,10 +100,11 @@ export class Interface implements System {
 
   // ---------------------------------------------------------------- launch
 
-  private launch(plan: FlightPlan, canyon: boolean) {
+  private launch(plan: FlightPlan, mode: FlightMode) {
     if (this.pendingLaunch || this.phase !== 'menu') return;
     this.pendingLaunch = true;
-    if (canyon) this.ctx.canyon = new CanyonRun();
+    this.mode = mode;
+    if (mode === 'practice') this.ctx.canyon = new CanyonRun();
     this.cue('select');
     this.session.commit(plan);
     this.menu.show('launch');
@@ -136,11 +140,12 @@ export class Interface implements System {
     // The session places the aircraft at its launch point (fast, level, afterburner) and joins as it
     // leaves the hangar, so the server spawns it now and not mid-sequence.
     // The pilot flies solo until, or unless, the room answers.
-    if (ctx.canyon) ctx.canyon.place(ctx.player!.flight);
+    if (this.mode === 'clash') ctx.clash = new CanyonClash(ctx);
+    else if (ctx.canyon) ctx.canyon.place(ctx.player!.flight);
     else this.session.connect();
     this.fade.color = WHITE;
-    this.fade.value = this.fade.target = 1;
-    this.airborneAt = ctx.time;
+    this.fade.value = this.fade.target = 0.6;
+    this.airborneAt = ctx.time - 0.45;
     this.menu.show('flight');
     this.setPhase('flight');
     this.cue('airborne');
@@ -153,6 +158,7 @@ export class Interface implements System {
     if (this.phase !== 'flight' || this.paused === on) return;
     this.paused = on;
     if (this.ctx.canyon) this.ctx.canyon.paused = on;
+    if (this.ctx.clash) this.ctx.clash.paused = on;
     this.cue(on ? 'open' : 'close');
     this.menu.show(on ? 'pause' : 'flight');
     // Releases any held flight keys in the input system, which clears its state on blur.
@@ -169,6 +175,12 @@ export class Interface implements System {
       const flying = this.phase === 'flight' && !this.paused;
       if (e.type === 'keydown') {
         const run = this.ctx.canyon;
+        if (flying && this.ctx.clash?.finished && e.code === 'Enter') {
+          this.ctx.clash.restart();
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
         if (flying && run && (e.code === 'KeyR' || (run.finished && e.code === 'Enter'))) {
           if (!e.repeat) run.restart(this.ctx.player!.flight);
           e.preventDefault();
@@ -236,7 +248,7 @@ export class Interface implements System {
     } else if (this.airborneAt >= 0 && ctx.time - this.airborneAt > 0.45) {
       // Hold the white for a beat so the chase camera has settled, then let the sky in.
       this.airborneAt = -1;
-      this.fadeTo(0, 1.1);
+      this.fadeTo(0, 4);
     }
 
     const f = this.fade;

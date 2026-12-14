@@ -7,3 +7,4 @@ export * from './spawn';
 export * from './protocol';
 export * from './combat';
 export * from './ai';
+export * from './clash';

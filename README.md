@@ -2,9 +2,20 @@
 
 Cinematic aerial combat over DUST, for one to three pilots in a desktop WebGL 2 browser.
 
-## First flight: Canyon Run
+## First flight: Canyon Clash
 
-Press **Enter** on the title screen. The jet follows the canyon; you choose your line through 20 rings. Follow the prompts until the ring turns mint. Climb over pipes and dive under stone arches.
+Press **Enter** to drop into a 78-second battle. Your jet follows the bends. Move into a rival's lane until amber brackets appear, then hold **Space**. Let go to cool down. Every hit scores 10, a takedown adds 100, and the pilot in front earns 45 every two seconds. Highest score wins.
+
+- **Arrows / WASD / left stick:** steer clear of rockfalls. Up climbs.
+- **Shift / RT:** surge ahead. **X / LT:** brake briefly to slip behind a rival.
+- **Space / left click / A:** fire. **M / right click / B:** missile. **G / gamepad X:** flares on the incoming warning.
+- **Esc → Copy invite link:** send the live match to friends. They'll press **Enter** to join. Up to three humans share a four-jet formation with AI filling vacant seats. The larger fleet is scenery, not scoring targets.
+
+Online heats restart automatically. The match continues during the menu. A full or expired invitation is labelled and falls back to solo. In the offline edition you're up against three bots; **Esc** pauses and **Enter** plays again after the results.
+
+## Ring practice: Canyon Run
+
+Select **Ring practice** on the title screen. The jet follows the canyon; you choose your line through 20 rings. Follow the prompts until the ring turns mint. Climb over pipes and dive under stone arches.
 
 - **Arrows / WASD / left stick:** steer. Up climbs, down dives.
 - **Shift / RT:** boost. **X / LT:** slow down.
@@ -14,7 +25,7 @@ This timed challenge runs solo in both editions. On the results screen, press **
 
 ## Free flight, combat and multiplayer
 
-1. Click **Free flight & combat** (or press **H**) to enter the hangar. Choose your aircraft with **A / D**. Invite links open the room flow instead of Canyon Run.
+1. Click **Free flight & combat** (or press **H**) to enter the hangar. Choose your aircraft with **A / D**. Sandbox invite links open the hangar instead of Canyon Clash.
 2. Choose **Open sky** or **Private**. For a private flight, copy the invite link and send it to up to two friends. No player accounts required.
 3. Choose **Off** for free flight or **1–3** AI opponents. The first pilot to launch sets the room's AI count. Press **Enter** to launch.
 

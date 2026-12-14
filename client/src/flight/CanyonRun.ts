@@ -1,4 +1,4 @@
-import { clamp, createFlightState, damp, heightAt, hitsWorld, quat, trenchFloorX, type FlightState, type PilotInput, type Vec3 } from '@mach/shared';
+import { clamp, createFlightState, damp, heightAt, hitsWorld, quat, trenchLine as line, type FlightState, type PilotInput, type Vec3 } from '@mach/shared';
 
 // Stations run north along the Trench (-Z). The pilot chooses a line across each bend.
 export const START = 8520;
@@ -16,11 +16,6 @@ export const GATES = [
   [20400, -42, 190, 'Climb'], [21000, 0, 204, 'Over the pipe'],
   [21750, 48, 123, 'Last bend'], [22500, 0, 105, 'Exit arch'],
 ] as const;
-
-// Filter small changes in the rock face out of the guide heading.
-export function line(d: number) {
-  return (trenchFloorX(-d - 90) + 2 * trenchFloorX(-d) + trenchFloorX(-d + 90)) / 4;
-}
 
 const slope = (d: number) => (line(d + 40) - line(d - 40)) / 80;
 export const gatePos = ([d, side, y]: typeof GATES[number]): Vec3 => [line(d) + side, y, -d];

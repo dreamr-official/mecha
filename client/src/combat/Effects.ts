@@ -233,7 +233,7 @@ export class CombatEffects implements System {
           const m = muzzles[e.shot % muzzles.length]!;
           va.set(m[0], m[1], m[2]).applyQuaternion(ent.object.quaternion).add(ent.object.position).toArray(origin);
         }
-        this.tracers.push({ shot: e.shot, owner: e.id, pos: origin, vel: [...e.vel], life: LOADOUT[ent?.aircraft ?? 'phantom'].cannon.life, age: 0, color: this.hostile(e.id) ? WARM_TRACER : COOL_TRACER });
+        this.tracers.push({ shot: e.shot, owner: e.id, pos: origin, vel: [...e.vel], life: ctx.clash ? 0.19 : LOADOUT[ent?.aircraft ?? 'phantom'].cannon.life, age: 0, color: this.hostile(e.id) ? WARM_TRACER : COOL_TRACER });
         const v = ent?.flight.vel ?? [0, 0, 0];
         this.particles?.spawn(origin[0], origin[1], origin[2], v[0], v[1], v[2], S.muzzle);
         break;
@@ -384,7 +384,7 @@ export class CombatEffects implements System {
     const spacing = fx.quality === 'low' ? 9 : 4.5;
     let mi = 0;
     // Online, the server owns the missiles: steer the local copies onto each missile snapshot as it arrives.
-    const served = this.authority ? null : NetClient.current?.missiles ?? null;
+    const served = this.authority || ctx.clash ? null : NetClient.current?.missiles ?? null;
     if (served && served !== this.served) {
       this.served = served;
       for (const s of served) {
@@ -405,6 +405,12 @@ export class CombatEffects implements System {
         if (m.age > 0.3 && !served.some((s) => s.mid === m.mid)) this.missiles.splice(i, 1);
       }
     }
+    if (ctx.clash) {
+      for (let i = this.missiles.length - 1; i >= 0; i--) {
+        const mid = this.missiles[i].mid;
+        if (!ctx.clash.frame.pack.some(f => f.mid === mid && f.incoming)) this.missiles.splice(i, 1);
+      }
+    }
     for (const m of this.missiles) {
       const before: Vec3 = [...m.pos];
       const real = this.authority?.missiles.find((x) => x.mid === m.mid);
@@ -414,6 +420,16 @@ export class CombatEffects implements System {
         m.age = real.age;
         // The seeker can lose its target without an event (out of its field of view).
         if (!real.target) m.target = '';
+      } else if (ctx.clash) {
+        const target = ctx.entities.get(m.target);
+        if (target) {
+          const t = Math.min(1, m.age / 1.2);
+          m.pos = v3.lerp(ctx.entities.get(m.owner)?.flight.pos ?? m.pos, target.flight.pos, t);
+          m.pos[1] += 17 * Math.sin(t * Math.PI);
+          m.vel = v3.add(m.pos, before, -1);
+          if (v3.len(m.vel) < 0.001) m.vel = [0, 0, -1];
+        }
+        m.age += dt;
       } else {
         const target = m.target ? ctx.entities.get(m.target) : undefined;
         if (!stepMissile(m, target ? target.flight : null, dt)) m.target = '';

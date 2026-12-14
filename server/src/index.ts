@@ -3,7 +3,8 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { Server } from 'colyseus';
-import { ROOM_NAME } from '@mach/shared';
+import { CLASH_ROOM, ROOM_NAME } from '@mach/shared';
+import { ClashRoom } from './ClashRoom';
 import { MachRoom } from './MachRoom';
 
 const port = Number(process.env.PORT ?? 2567);
@@ -29,5 +30,6 @@ const server = new Server({
 
 // Players who enter the same invite code land in the same room.
 server.define(ROOM_NAME, MachRoom).filterBy(['code']);
+server.define(CLASH_ROOM, ClashRoom);
 
 server.listen(port).then(() => console.log(`MACH server listening on :${port}`));

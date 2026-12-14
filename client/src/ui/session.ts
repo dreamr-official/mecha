@@ -165,7 +165,9 @@ export class NetSession implements SessionAdapter {
 
   leave() {
     if (OFFLINE) return this.loc.reload();
-    const home = `${this.loc.pathname}${planToQuery({ ...this.plan, room: OPEN_ROOM }, this.loc.search)}`;
+    const q = new URLSearchParams(this.loc.search);
+    q.delete('clash');
+    const home = `${this.loc.pathname}${planToQuery({ ...this.plan, room: OPEN_ROOM }, q.toString())}`;
     const go = () => this.loc.assign(home);
     const n = this.net();
     if (n) void Promise.race([n.leave().catch(() => undefined), new Promise((r) => setTimeout(r, 800))]).then(go);
