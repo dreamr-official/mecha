@@ -9,7 +9,7 @@ const dt = 1 / TICK_RATE;
 describe('Canyon Clash', () => {
   it('pulls up on the first tick even after holding a dive at the lake floor', () => {
     const me = new Clash().pack[0];
-    const flow = formationFlow(me, [me]);
+    const flow = formationFlow(me, [me], 23);
     let t = 23;
     for (let i = 0; i < 4 * TICK_RATE; i++) {
       t += dt;
@@ -26,15 +26,28 @@ describe('Canyon Clash', () => {
     me.reserve = .2;
     lead.side = lead.lift = 0;
     const pack = [me, lead, { ...lead, slot: 2 }];
-    flyFormation(me, idle(), dt, dt, formationFlow(me, pack));
+    flyFormation(me, idle(), dt, dt, formationFlow(me, pack, dt));
     expect(me.drafting).toBe(true);
     expect(me.reserve).toBeCloseTo(.2 + .36 * dt, 6);
-    flyFormation(me, { ...idle(), boost: true }, dt, 2 * dt, formationFlow(me, pack));
+    flyFormation(me, { ...idle(), boost: true }, dt, 2 * dt, formationFlow(me, pack, 2 * dt));
     expect(me.drafting).toBe(false);
     expect(me.reserve).toBeCloseTo(.2 + (.36 - .25) * dt, 6);
     for (const change of [{ dead: 1 }, { side: 25 }, { lift: -30 }, { ahead: -100 }, { ahead: 60 }]) {
-      expect(formationFlow(me, [me, { ...lead, ...change }]).wake).toBe(false);
+      expect(formationFlow(me, [me, { ...lead, ...change }], 0).wake).toBe(false);
     }
+  });
+
+  it('requires matching actual altitude on the climb over the first pipeline', () => {
+    const [me, lead] = new Clash().pack;
+    me.ahead = 0;
+    lead.ahead = 108;
+    lead.side = lead.lift = 0;
+    const time = (10540 - 8510) / 180;
+    const rise = clashPos(time, lead)[1] - clashPos(time, me)[1];
+    expect(rise).toBeGreaterThan(22);
+    expect(formationFlow(me, [me, lead], time).wake).toBe(false);
+    me.lift = rise;
+    expect(formationFlow(me, [me, lead], time).wake).toBe(true);
   });
 
   it('continues a dropped guest locally without resetting points, time or slot', () => {

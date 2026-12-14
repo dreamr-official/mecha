@@ -54,11 +54,13 @@ function level(d: number) {
 function lakeFloor(d: number) {
   return LAKE_LEVEL + 9 - .22 * Math.max(0, 11700 - d, d - 15400);
 }
+function altitude(d: number, f: Fighter) {
+  return Math.max(lakeFloor(d), level(d) + f.lift);
+}
 export function clashPos(t: number, f: Fighter): Vec3 {
   const d = station(t, f);
-  const y = level(d) + f.lift;
   // Cushion the dive over the lake; islands and bridge piers are still solid.
-  return [trenchLine(d) + f.side, Math.max(lakeFloor(d), y), -d];
+  return [trenchLine(d) + f.side, altitude(d, f), -d];
 }
 
 const slides = [8, 39, 73];
@@ -115,14 +117,17 @@ function bot(f: Fighter, time: number): Stick {
 }
 
 // Measure the wake along the curved route, before moving any pilots this tick.
-export function formationFlow(f: Fighter, pack: Fighter[]) {
+export function formationFlow(f: Fighter, pack: Fighter[], time: number) {
   let separation = 0, wake = false;
   for (const other of pack) {
     if (other.slot === f.slot || other.dead) continue;
     const lead = other.ahead - f.ahead;
-    const offset2 = (f.lift - other.lift) ** 2 + (f.side - other.side) ** 2;
-    if (lead >= 24 && lead <= 110 && offset2 < 22 ** 2) wake = true;
-    const gap = Math.sqrt(lead * lead + offset2);
+    const lateral = f.side - other.side;
+    if (!wake && lead >= 24 && lead <= 110 && Math.abs(lateral) < 22) {
+      const vertical = altitude(station(time, f), f) - altitude(station(time, other), other);
+      wake = vertical * vertical + lateral * lateral < 22 ** 2;
+    }
+    const gap = Math.sqrt(lead * lead + (f.lift - other.lift) ** 2 + lateral * lateral);
     const direction = Math.sign(f.side - other.side || f.slot - other.slot);
     separation += direction * Math.max(0, 32 - gap) * 2;
   }
@@ -223,7 +228,7 @@ export class Clash {
     this.time = Math.min(HEAT_SECONDS, this.time + dt);
     const sticks = this.pack.map(f => f.human ? inputs.get(f.slot) ?? idle() : bot(f, this.time));
     const rocks = rockfall(this.time);
-    const flow = this.pack.map(f => formationFlow(f, this.pack));
+    const flow = this.pack.map(f => formationFlow(f, this.pack, this.time));
     for (const f of this.pack) {
       if (f.dead) {
         f.dead = Math.max(0, f.dead - dt);
