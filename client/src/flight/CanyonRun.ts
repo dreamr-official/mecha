@@ -2,6 +2,7 @@ import { clamp, createFlightState, damp, heightAt, hitsWorld, quat, trenchFloorX
 
 // Stations run north along the Trench (-Z). The pilot chooses a line across each bend.
 export const START = 8520;
+export const retryStation = (next: number) => next ? GATES[next - 1][0] + 220 : START;
 export const RADIUS = 36;
 export const GATES = [
   [9240, 0, 132, 'First bend'], [9800, 34, 106, 'Stone arch'],
@@ -72,7 +73,7 @@ export class CanyonRun {
     if (this.retry > 0) {
       this.retry -= dt;
       if (this.retry <= 0) {
-        this.distance = this.next ? GATES[this.next - 1][0] + 90 : START;
+        this.distance = retryStation(this.next);
         this.speed = 140;
         this.place(f);
       }

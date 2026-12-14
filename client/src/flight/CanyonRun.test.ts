@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createFlightState, damp, hitsWorld, neutralInput, TICK_RATE } from '@mach/shared';
-import { CanyonRun, GATES, RADIUS, START, gatePos } from './CanyonRun';
+import { CanyonRun, GATES, RADIUS, retryStation, gatePos } from './CanyonRun';
 
 const dt = 1 / TICK_RATE;
 
@@ -73,12 +73,15 @@ describe('Canyon Run', () => {
     for (let next = 0; next < GATES.length; next++) {
       const { run, f, input } = launch();
       run.next = next;
-      run.distance = next ? GATES[next - 1][0] + 90 : START;
+      run.distance = retryStation(next);
       run.place(f);
-      for (let tick = 0; tick < 1.5 * TICK_RATE; tick++) {
+      for (let tick = 0; tick < 8 * TICK_RATE && run.next === next && !run.crashes; tick++) {
+        const guide = run.guidance(f.pos[1]);
+        input.roll = guide.horizontal;
+        input.pitch = guide.vertical;
         run.step(f, input, dt);
-        expect(hitsWorld(...f.pos, 12), `retry ${next}`).toBe(false);
       }
+      expect(run.cleared, `retry ${next}`).toBe(1);
     }
   });
 });
