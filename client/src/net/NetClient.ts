@@ -14,23 +14,10 @@ import { LagSim, type LagSettings } from './LagSim';
 import { NetDebugOverlay } from './NetDebugOverlay';
 import { Reconciler, cloneFlight } from './Reconciler';
 import { InterpolationDelay, RemoteBuffer } from './RemoteBuffer';
+import { reachable, serverUrl, waitForServer, WAKE_TIMEOUT } from './server';
 
 /** 'waking': the free host put the server to sleep and it is starting up (about a minute). */
 export type ConnectionState = 'offline' | 'connecting' | 'waking' | 'connected' | 'reconnecting';
-
-/** How long to wait for a sleeping server before giving up (ms). */
-const WAKE_TIMEOUT = 120_000;
-
-/** Resolves true once the server answers its health check. */
-async function reachable(timeoutMs: number): Promise<boolean> {
-  try {
-    // no-cors: only whether it answers matters, and the client may be served from another origin.
-    await fetch(`${serverUrl()}/healthz`, { mode: 'no-cors', cache: 'no-store', signal: AbortSignal.timeout(timeoutMs) });
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 export interface NetStats {
   /** Local-aircraft corrections applied since connecting, and the size of the last one in metres. */
@@ -49,12 +36,6 @@ const DT = 1 / TICK_RATE;
 const TICK_MS = 1000 / TICK_RATE;
 const quatScratch = new Quaternion();
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-
-export function serverUrl(): string {
-  const configured = import.meta.env.VITE_SERVER_URL;
-  if (configured) return configured;
-  return import.meta.env.DEV ? `${location.protocol}//${location.hostname}:2567` : location.origin;
-}
 
 const bytesOf = (m: unknown): Uint8Array | null =>
   m instanceof Uint8Array ? m : m instanceof ArrayBuffer ? new Uint8Array(m) : Array.isArray(m) ? new Uint8Array(m) : null;
@@ -233,19 +214,10 @@ export class NetClient implements System {
     let room: Room;
     try {
       // A server that does not answer quickly is asleep, not gone: say so and wait for it.
-      if (!(await reachable(2500))) {
-        if (attempt !== this.attempt) throw new Error('superseded');
-        this.setState('waking');
-        const deadline = performance.now() + WAKE_TIMEOUT;
-        let awake = false;
-        while (!awake && performance.now() < deadline && attempt === this.attempt) {
-          awake = await reachable(10_000);
-          if (!awake) await new Promise((r) => setTimeout(r, 1500));
-        }
-        if (attempt !== this.attempt) throw new Error('superseded');
-        if (!awake) throw new Error('unreachable');
-        this.setState('connecting');
-      }
+      const awake = await waitForServer(() => this.setState('waking'), () => attempt === this.attempt);
+      if (attempt !== this.attempt) throw new Error('superseded');
+      if (!awake) throw new Error('unreachable');
+      if (this.state === 'waking') this.setState('connecting');
       room = await new Client(serverUrl())[how](ROOM_NAME, options);
     } catch (err) {
       const code = (err as { code?: number }).code;

@@ -7,7 +7,7 @@ import {
 import { createAircraftObject, viewOf } from '../aircraft/createAircraft';
 import { CombatEffects } from '../combat/Effects';
 import type { AircraftEntity, GameContext } from '../core/types';
-import { serverUrl } from '../net/NetClient';
+import { serverUrl, waitForServer } from '../net/server';
 import { OFFLINE } from '../ui/session';
 import { BattleScene } from './BattleScene';
 
@@ -56,7 +56,7 @@ export class CanyonClash {
       this.status = 'JOINING';
       return false;
     }
-    if (this.status !== 'JOINING') return false;
+    if (this.status !== 'JOINING' && this.status !== 'WAKING SERVER') return false;
     if (!this.joining) {
       this.joining = true;
       void this.connect();
@@ -91,6 +91,11 @@ export class CanyonClash {
   }
 
   private async connect(retry = true) {
+    if (import.meta.env.VITE_SERVER_URL) {
+      const awake = await waitForServer(() => { this.status = 'WAKING SERVER'; });
+      if (!awake) return this.fallback('SERVER UNREACHABLE');
+      this.status = 'JOINING';
+    }
     const id = new URLSearchParams(location.search).get('clash');
     const client = new Client(serverUrl());
     const options = { name: this.ctx.player!.name };

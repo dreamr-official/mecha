@@ -68,7 +68,7 @@ export function drawClash(g: CanvasRenderingContext2D, width: number, height: nu
     return gap > 0 && gap < 255 && r.pos[1] > 75;
   });
   const first = pack.every(f => f.dead || f.ahead <= me.ahead);
-  const alert = me.dead ? `REJOINING  ${me.dead.toFixed(1)}` : battle.status === 'JOINING' || battle.status === 'RECONNECTING' ? battle.status
+  const alert = me.dead ? `REJOINING  ${me.dead.toFixed(1)}` : !battle.solo && battle.status !== 'LIVE' ? battle.status
     : me.incoming ? me.flare ? 'INCOMING' : `${pad ? 'X' : 'G'}   FLARES NOW`
     : danger ? `ROCKFALL   /   BREAK ${Math.floor(danger.id / 9) % 2 ? 'RIGHT' : 'LEFT'}`
     : me.hot ? 'COOLING' : first ? 'IN FRONT   +45 / 2s' : target < 0 ? 'LINE UP BEHIND A RIVAL' : `${pad ? 'A' : 'SPACE'}   FIRE`;
