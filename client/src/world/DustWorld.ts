@@ -58,7 +58,7 @@ export class DustWorld implements System {
       before.apply(scene, args);
       // Menus look at another layer and draw none of the world.
       if (this.terrain.material.visible && args[2].layers.test(this.terrain.mesh.layers)) {
-        this.terrain.update(args[2]);
+        this.terrain.update(args[2], quality.constrained);
         this.boulders?.update(args[2]);
         this.forest.update(args[2]);
         this.cascades.update(args[2], ctx.time);

@@ -15,6 +15,9 @@ export class ClashPlayback {
   private history: { tick: number; stick: Stick }[] = [];
   private tick = 0;
   private silence = 0;
+  private drawnAt = 0;
+  private drawnTime = 0;
+  private yieldUntil = 0;
 
   push(frame: ClashFrame) {
     this.silence = 0;
@@ -26,6 +29,23 @@ export class ClashPlayback {
     this.queue = [];
     this.base = this.predicted = undefined;
     this.history = [];
+    this.drawnAt = this.yieldUntil = 0;
+  }
+
+  /** A slow WebGL draw can leave a backlog of socket tasks. Give them a few
+   * animation frames to drain rather than rendering each stale snapshot. */
+  deferDraw(now: number) {
+    if (!this.base || this.clock >= HEAT_SECONDS) return false;
+    const elapsed = now - this.drawnAt;
+    const progress = (this.clock - this.drawnTime) * 1000;
+    if (this.drawnAt && progress >= 0 && elapsed - progress > 180) {
+      if (!this.yieldUntil) this.yieldUntil = now + 100;
+      if (now < this.yieldUntil) return true;
+    }
+    this.yieldUntil = 0;
+    this.drawnAt = now;
+    this.drawnTime = this.clock;
+    return false;
   }
 
   advance(slot: number, stick: Stick, dt: number, send: (tick: number) => void) {

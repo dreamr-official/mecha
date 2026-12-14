@@ -58,6 +58,7 @@ export class CanyonClash {
   // frame during the handshake so rendering can't starve the socket callbacks.
   holdFrame() {
     if (this.status === 'RECONNECTING') return true;
+    if (this.status === 'LIVE' && !this.lobby) return this.remote.deferDraw(performance.now());
     if (this.status === 'LOADING') {
       this.status = 'JOINING';
       return false;

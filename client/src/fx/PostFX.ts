@@ -405,7 +405,6 @@ export class PostFX implements System {
   private cooldown = 2;
   private lastFrame = performance.now();
   private starved = 0;
-  private pixelBudget = Infinity;
   private worldLayer = new THREE.Layers();
 
   init(ctx: GameContext): void {
@@ -469,7 +468,8 @@ export class PostFX implements System {
   private applySize(): void {
     const { renderer } = this.ctx;
     const requested = Math.min(window.devicePixelRatio, quality.settings.maxPixelRatio) * quality.renderScale * quality.scale;
-    const ratio = Math.min(requested, Math.sqrt(this.pixelBudget / Math.max(1, this.width * this.height)));
+    const budget = quality.constrained ? 320 * 480 : Infinity;
+    const ratio = Math.min(requested, Math.sqrt(budget / Math.max(1, this.width * this.height)));
     renderer.setPixelRatio(ratio);
     this.composer?.setSize(this.width, this.height);
   }
@@ -487,12 +487,12 @@ export class PostFX implements System {
     this.cooldown = 0.5;
     const s = quality.settings;
     const ms = this.frameAvg * 1000;
-    if (s.tier === 'low' && ms > 115 && quality.scale <= s.minScale && !Number.isFinite(this.pixelBudget)) {
+    if (s.tier === 'low' && ms > 115 && quality.scale <= s.minScale && !quality.constrained) {
       // On large displays even minimum scale can starve socket and input callbacks.
-      this.pixelBudget = 320 * 480;
+      quality.constrained = true;
       this.applySize();
-    } else if (Number.isFinite(this.pixelBudget) && (s.tier !== 'low' || (world && ms < 16))) {
-      this.pixelBudget = Infinity;
+    } else if (quality.constrained && (s.tier !== 'low' || (world && ms < 16))) {
+      quality.constrained = false;
       this.applySize();
     }
     let scale = quality.scale;

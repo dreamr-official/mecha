@@ -78,6 +78,8 @@ class Quality {
   dynamicResolution = new URLSearchParams(location.search).get('dynres') !== '0';
   /** Current dynamic resolution scale, written by the renderer. */
   scale = 1;
+  /** Still unable to sustain 10 fps at minimum Low resolution. */
+  constrained = false;
   /** Player's render scale setting, 0.5..1. */
   renderScale = getSettings().graphics.renderScale;
   private listeners = new Set<(s: QualitySettings) => void>();

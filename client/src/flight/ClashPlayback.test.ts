@@ -49,6 +49,31 @@ it('responds on the first tick, reconciles with delayed inputs and never predict
   expect(score).toBeGreaterThan(0);
 });
 
+it('lets queued snapshots catch up after an expensive draw without blocking on a silent server', () => {
+  const playback = new ClashPlayback();
+  const server = new Clash();
+  function receive(time: number) {
+    server.time = time;
+    playback.push(server.frame());
+    return playback.advance(0, idle(), dt, () => {})!;
+  }
+  receive(27);
+  expect(playback.deferDraw(1000)).toBe(false);
+  receive(27.05);
+  expect(playback.deferDraw(1590)).toBe(true);
+  for (let i = 2; i <= 11; i++) {
+    server.time = 27 + i * .05;
+    playback.push(server.frame());
+  }
+  expect(receive(27.6).time).toBeCloseTo(27.55);
+  expect(playback.deferDraw(1610)).toBe(false);
+  expect(playback.deferDraw(2000)).toBe(true);
+  expect(playback.deferDraw(2100)).toBe(false);
+  playback.reset();
+  receive(29);
+  expect(playback.deferDraw(5500)).toBe(false);
+});
+
 it('cuts to a new heat or reconnect and emits each event only once', () => {
   const playback = new ClashPlayback();
   const server = new Clash();

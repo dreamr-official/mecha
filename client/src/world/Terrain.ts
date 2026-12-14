@@ -691,6 +691,7 @@ export class Terrain {
   nodes = 0;
   triangles = 0;
   private nodeAttr: THREE.InstancedBufferAttribute;
+  private patch = PATCH;
   private geometry: THREE.InstancedBufferGeometry;
   private ranges = new Float32Array(LEVELS + FINE);
   private lodHeight = 0;
@@ -707,13 +708,19 @@ export class Terrain {
     const pos = new Float32Array(n * n * 3);
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) pos.set([i, j, 0], (j * n + i) * 3);
     const idx = new Uint16Array(PATCH * PATCH * 6);
-    let k = 0;
+    // Put the smaller grid first so overloaded devices can draw a quarter
+    // of the triangles per node without rebuilding geometry or shaders.
+    const halfPatch = PATCH / 2;
+    let first = 0, rest = halfPatch * halfPatch * 6;
     for (let j = 0; j < PATCH; j++) {
       for (let i = 0; i < PATCH; i++) {
         const a = j * n + i;
+        const small = i < halfPatch && j < halfPatch;
+        const k = small ? first : rest;
         // Alternate the diagonal so the mesh has no directional grain.
         if ((i + j) & 1) { idx.set([a, a + n, a + 1, a + 1, a + n, a + n + 1], k); } else { idx.set([a, a + n, a + n + 1, a, a + n + 1, a + 1], k); }
-        k += 6;
+        if (small) first += 6;
+        else rest += 6;
       }
     }
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -772,7 +779,9 @@ export class Terrain {
     }
   }
 
-  update(camera: THREE.Camera): void {
+  update(camera: THREE.Camera, constrained = false): void {
+    this.patch = constrained ? PATCH / 2 : PATCH;
+    this.geometry.setDrawRange(0, this.patch * this.patch * 6);
     this.matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.frustum.setFromProjectionMatrix(this.matrix);
     this.cx = camera.matrixWorld.elements[12];
@@ -787,7 +796,7 @@ export class Terrain {
     this.nodeAttr.clearUpdateRanges();
     this.nodeAttr.addUpdateRange(0, this.nodes * 4);
     this.nodeAttr.needsUpdate = true;
-    this.triangles = this.nodes * PATCH * PATCH * 2;
+    this.triangles = this.nodes * this.patch * this.patch * 2;
   }
 
   private select(x0: number, z0: number, level: number): void {
@@ -823,7 +832,7 @@ export class Terrain {
     const o = this.nodes++ * 4;
     a[o] = x0;
     a[o + 1] = z0;
-    a[o + 2] = size / PATCH;
+    a[o + 2] = size / this.patch;
     a[o + 3] = this.ranges[level + FINE];
   }
 
