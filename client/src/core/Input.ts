@@ -63,7 +63,7 @@ export const CONTROL_BINDINGS: { action: string; keyboard: string; gamepad: stri
   { action: 'Afterburner', keyboard: 'Shift', gamepad: 'RT fully pressed' },
   { action: 'Airbrake (hold with full aft stick for post-stall turns)', keyboard: 'X', gamepad: 'LT fully pressed' },
   { action: 'Cannon', keyboard: 'Space / left mouse', gamepad: 'A' },
-  { action: 'Missile', keyboard: 'Ctrl / right mouse', gamepad: 'B' },
+  { action: 'Missile', keyboard: 'M / right mouse', gamepad: 'B' },
   { action: 'Flares', keyboard: 'G', gamepad: 'X' },
   { action: 'Chase / cockpit view', keyboard: 'V', gamepad: 'Y' },
   { action: 'Free look', keyboard: 'Hold C or middle mouse, move mouse', gamepad: 'Right stick' },
@@ -99,7 +99,7 @@ function shape(value: number, deadzone: number): number {
  *   Q      yaw left       E      yaw right
  *   R / F  throttle up / down (also mouse wheel)
  *   Shift  afterburner    X      airbrake
- *   Space  cannon         Ctrl   missile     G  flares
+ *   Space  cannon         M   missile     G  flares
  *   V      chase / cockpit view    C (hold)  free look    B (hold)  look behind
  *
  * Mouse-aim: click to capture the pointer. The mouse then moves an aim point and the
@@ -224,7 +224,7 @@ export class InputSystem implements System {
     let boost = this.down('ShiftLeft', 'ShiftRight');
     let brake = this.down('KeyX');
     let fire = this.down('Space') || this.buttons.has(0);
-    let missile = this.down('ControlLeft', 'ControlRight') || this.buttons.has(2);
+    let missile = this.down('KeyM') || this.buttons.has(2);
     let flare = this.down('KeyG');
     let lookHeld = this.down('KeyC') || this.buttons.has(1);
     let lookBack = this.down('KeyB');

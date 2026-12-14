@@ -27,7 +27,7 @@ Click to steer with the mouse. **Esc** opens the menu. The simulation keeps runn
 | Yaw left / right | Q / E |
 | Throttle up / down | R / F or wheel |
 | Afterburner / brake | Shift / X |
-| Cannon / missile / flares | Space / Ctrl / G |
+| Cannon / missile / flares | Space / M / G |
 | Chase or cockpit / free look / look behind | V / hold C / hold B |
 
 For slower hardware, choose **Settings → Graphics → Low**. See **Settings → Controls** for gamepad bindings.
