@@ -68,7 +68,6 @@ describe('Canyon Clash', () => {
     expect(saved.pack[0].ahead).toBe(-92);
     expect(match.events.some(e => e.type === 'pulse' && e.slot > 0)).toBe(true);
     expect(match.events.some(e => e.type === 'rock')).toBe(true);
-    expect(rockfall(1.5).length).toBeGreaterThan(0);
     expect(match.pack.some(p => p.points > 0)).toBe(true);
     match.frame();
     const end = match.frame();
@@ -76,5 +75,25 @@ describe('Canyon Clash', () => {
     expect(match.frame()).toEqual(end);
     match.restart();
     expect(match.frame()).toEqual({ ...saved, round: 2 });
+  });
+
+  it('leaves the opening clear and separates rockslides from AI attacks', () => {
+    const match = new Clash();
+    match.seat(0, 'ACE');
+    let slides = 0, falling = false, shots = 0;
+    while (!match.finished) {
+      match.step(new Map(), dt);
+      const rocks = rockfall(match.time);
+      if (rocks.length && !falling) slides++;
+      falling = !!rocks.length;
+      const attacks = match.events.filter(e => e.type === 'pulse' || e.type === 'launch');
+      if (falling || match.time < 6) expect(attacks).toHaveLength(0);
+      if (match.time < 6) expect(falling).toBe(false);
+      shots += attacks.length;
+      match.events = [];
+    }
+    expect(slides).toBe(3);
+    expect(shots).toBeGreaterThan(20);
+    expect(shots).toBeLessThan(140);
   });
 });

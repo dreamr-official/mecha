@@ -201,6 +201,43 @@ function trenchFloorX(z: number): number {
 export function trenchLine(d: number) {
   return (trenchFloorX(-d - 90) + 2 * trenchFloorX(-d) + trenchFloorX(-d + 90)) / 4;
 }
+
+export const LAKE_LEVEL = 22;
+
+/** The valley widens south of the stone span, then climbs into a folded mountain range.
+ * Water is part of the flight surface, so the server and the rendered shore agree. */
+function highlands(x: number, z: number, h: number, warp: number, detail: number) {
+  const d = -z;
+  const offset = x - trenchX(z);
+  const radius = Math.abs(offset);
+  if (radius >= 4600) return h;
+  const basin = smoothstep(11050, 12000, d) * (1 - smoothstep(15100, 16000, d));
+  const pass = smoothstep(16350, 17400, d) * (1 - smoothstep(21400, 22300, d));
+  const opening = basin + pass;
+  const ridge = smoothstep(10500, 17300, d) * (1 - smoothstep(22400, 24900, d));
+  const edge = 1 - smoothstep(3100, 4600, radius);
+  const folds = erodedFbm((x + 200 * warp) / 1350, z / 1950, 5, 408);
+  const alpine = ridge * edge * smoothstep(420, 1800, radius);
+  h += alpine * (120 + 1700 * folds - 0.43 * h);
+  if (!opening || radius > 2800) return h;
+
+  // Unequal banks, coves and long spurs running down to the water.
+  const side = Math.sign(offset);
+  const bay = 0.5 + 0.5 * Math.sin(d / 480 + side * 1.7);
+  const width = basin * (165 + 410 * bay) + pass * (65 + 135 * bay);
+  const warped = radius + (145 * warp + 90 * detail) * smoothstep(90, 380, radius);
+  const bank = Math.max(0, warped - width);
+  const rises = smoothstep(0, 950, bank);
+  const slope = bank * (0.15 + 0.24 * folds) + rises * (250 + 950 * folds);
+  const floor = 29 + 15 * detail + 9 * warp - 38 * basin;
+  const valley = Math.max(basin > 0 ? LAKE_LEVEL : 12, floor + slope);
+  const blend = smoothstep(0, 0.65, opening) * (1 - smoothstep(1400, 2800, radius));
+  return blend === 1 ? valley : h + (valley - h) * blend;
+}
+
+export function lakeSample(x: number, z: number, height: number) {
+  return z < -9900 && z > -16000 && Math.abs(x) < 1900 && height === LAKE_LEVEL;
+}
 /** Centreline of the east-west canyon (the Cut): z as a function of x. */
 export function cutZ(x: number): number {
   return -15500 + 2300 * Math.sin(x / 4300 + 1.0) + 900 * Math.sin(x / 1500 + 0.3);
@@ -452,6 +489,7 @@ export function sampleTerrain(x: number, z: number, out: TerrainSample = scratch
   }
 
   let h = smax(low, rock + dig, 14);
+  if (z < -9900 && z > -24900 && Math.abs(x) < 11000) h = highlands(x, z, h, w2, w3);
 
   // --- Far ranges, beyond the playable square, so the horizon is never a flat line.
   const far = Math.max(Math.abs(x), Math.abs(z)) + 5000 * w1;

@@ -109,6 +109,12 @@ uniform float uTime;
 const float INNER_HALF = ${INNER_HALF.toFixed(1)};
 const float GRID_N = ${GRID_SIZE.toFixed(1)};
 
+float valleyWeight(vec2 xz) {
+  float d = -xz.y;
+  return smoothstep(10500., 12400., d) * (1. - smoothstep(22100., 24800., d))
+       * (1. - smoothstep(3100., 5150., abs(xz.x - max(0., d - 18000.) * .66)));
+}
+
 ${SKY_LOOKUP_GLSL}
 // Height of the terrain's sun-shadow volume above the terrain surface at xz. 0 where sunlit.
 float shadowDepth(vec2 xz) {

@@ -55,6 +55,7 @@ function streakMaterial(): THREE.ShaderMaterial {
         vec3 p = centre + along * position.x * len + side * position.y * width;
         float above = centre.y - uGround;
         float a = uAmount * (1.0 - smoothstep(25.0, 190.0, above)) * step(0.0, above);
+        a *= 1. - valleyWeight(centre.xz);
         a *= smoothstep(2.0, 9.0, dist) * (1.0 - smoothstep(0.35 * B, 0.5 * B, dist));
         // A streak spreads the same grain over its length.
         a *= 0.8 / (1.0 + 0.08 * len);
@@ -104,6 +105,7 @@ function sheetMaterial(heightTex: THREE.Texture): THREE.ShaderMaterial {
         vec3 right = normalize(vec3(toCam.z, 0.0, -toCam.x));
         vec3 p = centre + right * position.x * w + vec3(0.0, (position.y + 0.5) * h - 1.0, 0.0);
         float a = sin(age * PI) * 0.34;
+        a *= 1. - valleyWeight(xz);
         a *= smoothstep(140.0, 420.0, dist) * (1.0 - smoothstep(0.36 * B, 0.5 * B, dist));
         // Patches of calm air between gust fronts.
         a *= smoothstep(0.42, 0.62, texture2D(uNoiseTex, xz / 5200.0 + uTime * 0.0006).r);

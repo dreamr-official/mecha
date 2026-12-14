@@ -1,8 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { GRID_SPACING, LANDMARKS, WORLD_SIZE, gridHeight, heightAt, sampleTerrain } from './terrain';
+import { GRID_SPACING, LAKE_LEVEL, LANDMARKS, WORLD_SIZE, gridHeight, heightAt, lakeSample, sampleTerrain, trenchLine } from './terrain';
 import { STRUCTURES, STRUCTURE_SITES, hitsWorld, structureAt } from './structures';
 
 describe('terrain', () => {
+  it('opens out into a level lake and rises to mountain ridges beyond the narrows', () => {
+    for (let d = 12000; d <= 15000; d += 100) {
+      const x = trenchLine(d);
+      expect(heightAt(x, -d)).toBeCloseTo(LAKE_LEVEL);
+      expect(lakeSample(x, -d, sampleTerrain(x, -d))).toBe(true);
+      expect(hitsWorld(x, LAKE_LEVEL + 2, -d, 3)).toBe(true);
+    }
+    const width = (d: number) => {
+      let span = 0;
+      for (let side = -900; side <= 900; side += 10) if (heightAt(trenchLine(d) + side, -d) < 70) span += 10;
+      return span;
+    };
+    expect(width(13500)).toBeGreaterThan(3 * width(9000));
+    expect(heightAt(trenchLine(19500) - 1700, -19500)).toBeGreaterThan(1100);
+  });
+
   it('is deterministic and finite across the world', () => {
     for (let i = 0; i < 120; i++) {
       const x = ((i * 7919) % 1000) / 1000 * WORLD_SIZE - WORLD_SIZE / 2;

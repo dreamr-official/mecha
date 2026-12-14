@@ -220,7 +220,9 @@ export class CanyonClash {
       const path = v3.add(clashPos(time + 0.36, f), pos, -1);
       const heading = -Math.atan2(path[0], -path[2]);
       const pitch = Math.atan2(path[1], -path[2]);
-      const bank = clamp(f.dx * 0.009 - heading * 0.48, -1.05, 1.05);
+      const next = v3.add(clashPos(time + 0.96, f), pos, -1);
+      const turn = heading + Math.atan2(next[0], -next[2]);
+      const bank = clamp(f.dx * 0.008 + turn * 2, -0.95, 0.95);
       this.rotation.setFromEuler(this.euler.set(pitch + f.dy * 0.004, heading - f.dx * 0.003, -bank, 'YXZ'));
       this.rotation.toArray(flight.quat);
       const speed = PACE + f.thrust * 81 - f.ahead * 0.42;
@@ -257,8 +259,7 @@ export class CanyonClash {
       if (e.target < 0) return;
       const victim = this.planes[e.target];
       events.emit('game', { type: 'hit', id: victim.id, by: id, weapon: 'cannon', damage: p.ai ? 5 : 8, hp: this.frame.pack[e.target].hp, pos: e.end });
-      if (victim.local) this.hurt = 0.34;
-      if (p.local && this.flash < 0.36) this.notice('HIT   +10', 0.36);
+      if (victim.local) this.hurt = 0.18;
     } else if (e.type === 'down') {
       events.emit('game', { type: 'destroyed', id, by: this.planes[e.by]?.id, pos: e.pos, vel: p.flight.vel });
       if (e.by === this.slot) this.notice(`${this.frame.pack[e.slot].name} DOWN   +100`, 1.3);

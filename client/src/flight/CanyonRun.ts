@@ -8,12 +8,12 @@ export const GATES = [
   [9240, 0, 132, 'First bend'], [9800, 34, 106, 'Stone arch'],
   [10350, -42, 156, 'The fork'], [11000, 0, 205, 'Over the pipe'],
   [11700, 44, 147, 'East wall'], [12500, 15, 98, 'Under the lintel'],
-  [13300, -46, 116, 'Dry wash'], [14100, 45, 182, 'Climb'],
-  [14800, 0, 216, 'Over the pipe'], [15500, -48, 158, 'Left bank'],
+  [13300, -46, 116, 'Lake crossing'], [14100, 45, 182, 'Climb'],
+  [14800, 0, 216, 'Far shore'], [15500, -48, 158, 'Left bank'],
   [16200, -18, 93, 'Stone arch'], [16900, 48, 138, 'The cut'],
   [17600, -18, 178, 'Over the pipe'], [18300, -46, 115, 'Inlet'],
   [19000, -25, 95, 'Under the lintel'], [19700, 47, 148, 'Right bank'],
-  [20400, -42, 190, 'Climb'], [21000, 0, 204, 'Over the pipe'],
+  [20400, -42, 190, 'Climb'], [21000, 0, 204, 'Summit pass'],
   [21750, 48, 123, 'Last bend'], [22500, 0, 105, 'Exit arch'],
 ] as const;
 

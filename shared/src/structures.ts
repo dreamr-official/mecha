@@ -510,7 +510,9 @@ function build(): void {
   for (const z of [-9800, -16200, -22500]) bridge(trenchX(z), z, trenchYaw(z), 330);
   for (const x of [-2500, 14500]) bridge(x, cutZ(x), cutYaw(x) + Math.PI / 2, 300);
   for (const x of [-7000, 9000]) gallery(x, cutZ(x), cutYaw(x), 960);
-  [-5200, -11000, -14800, -17600, -21000].forEach((z, i) => remnant(trenchX(z), z, trenchYaw(z), 70 + 25 * (i % 3), 311 + i));
+  for (const [z, lift, seed] of [[-5200, 70, 311], [-11000, 95, 312], [-17600, 70, 314]]) {
+    remnant(trenchX(z), z, trenchYaw(z), lift, seed);
+  }
   [2500, 11500].forEach((x, i) => remnant(x, cutZ(x), cutYaw(x) + Math.PI / 2, 60 + 30 * i, 331 + i));
   // The hall points at the refinery from the south-west edge of the playa.
   const hx = playa.x - 3270;

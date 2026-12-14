@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GRID_SIZE, GRID_SPACING, OUTER_SIZE, OUTER_SPACING, SUN_DIR, installHeightGrids } from '@mach/shared';
+import { GRID_SIZE, GRID_SPACING, OUTER_SIZE, OUTER_SPACING, SUN_DIR, installHeightGrids, lakeSample } from '@mach/shared';
 import type { TerrainJob, TerrainJobResult } from './terrainWorker';
 import TerrainWorker from './terrainWorker?worker&inline';
 
@@ -17,7 +17,7 @@ export interface TerrainData {
   /** RGBA8: normal.x, normal.z, ambient occlusion, rock mask. */
   surfTex: THREE.DataTexture;
   outerSurfTex: THREE.DataTexture;
-  /** RGBA8: sand, playa, works, unused. Inner one is half resolution. */
+  /** RGBA8: sand, playa, works, lake. Inner one is half resolution. */
   maskTex: THREE.DataTexture;
   outerMaskTex: THREE.DataTexture;
   /** R16F: height of the sun-shadow volume above the surface (0 where lit), inner grid. */
@@ -306,6 +306,8 @@ export async function buildTerrainData(onProgress: (f: number) => void, caster?:
   for (let j = 0; j < half; j++) {
     for (let i = 0; i < half; i++) {
       const p = (j * half + i) * 4;
+      const x = (2 * i - half) * GRID_SPACING, z = (2 * j - half) * GRID_SPACING;
+      if (lakeSample(x, z, inner[2 * j * GRID_SIZE + 2 * i])) mask[p + 3] = 255;
       for (let c = 0; c < 3; c++) {
         let sum = 0;
         for (let k = 0; k < 4; k++) sum += innerMasks[((j * 2 + (k >> 1)) * GRID_SIZE + i * 2 + (k & 1)) * 4 + 1 + c];

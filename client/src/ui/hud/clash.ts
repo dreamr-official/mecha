@@ -21,8 +21,8 @@ export function drawClash(g: CanvasRenderingContext2D, width: number, height: nu
   g.textBaseline = 'middle';
   const shade = g.createLinearGradient(0, 0, 0, h);
   shade.addColorStop(0, '#060d16db');
-  shade.addColorStop(0.26, '#060d1600');
-  shade.addColorStop(0.78, '#060d1600');
+  shade.addColorStop(0.17, '#060d1600');
+  shade.addColorStop(0.86, '#060d1600');
   shade.addColorStop(1, '#060d16ea');
   g.fillStyle = finished ? '#06111ee6' : shade;
   g.fillRect(0, 0, w, h);
@@ -50,16 +50,10 @@ export function drawClash(g: CanvasRenderingContext2D, width: number, height: nu
     g.restore();
     return;
   }
-  text(`DUST  /  CLASH  ${String(round).padStart(2,'0')}`,26,29,15,mint,'left');
-  text(battle.status === 'LIVE' ? `LIVE  ${humans}/3 PILOTS   ·   ${4-humans} AI` : battle.status,26,52,12,white,'left');
-  text(`${me.points} PTS`,26,87,31,white,'left');
-  text(`${Math.ceil(HEAT_SECONDS-time)}s`,cx,32,30);
-  text('SCORE HITS  /  HOLD THE LEAD',cx,61,13,mint);
-  rank.forEach((p,i) => {
-    const color = p === me ? mint : white;
-    text(`${i+1}  ${p === me ? 'YOU' : p.name}${p.human ? '' : ' · AI'}`, w-234,28+i*21,13,color,'left',148);
-    text(String(p.points),w-26,28+i*21,13,color,'right');
-  });
+  const place = rank.findIndex(p => p.points === me.points) + 1;
+  text(`${place} / ${pack.length}    ${me.points} PTS`,26,31,21,white,'left');
+  text(`${Math.ceil(HEAT_SECONDS-time)}s`,cx,31,23);
+  text(battle.status === 'LIVE' ? `LIVE  ${humans}/3 PILOTS` : battle.status,w-26,31,13,mint,'right');
 
   const target = battle.target;
   const hazards = rockfall(time);
@@ -67,24 +61,22 @@ export function drawClash(g: CanvasRenderingContext2D, width: number, height: nu
     const gap = -r.pos[2] - station(time, me);
     return gap > 0 && gap < 255 && r.pos[1] > 75;
   });
-  const first = pack.every(f => f.dead || f.ahead <= me.ahead);
-  const alert = me.dead ? `REJOINING  ${me.dead.toFixed(1)}` : !battle.solo && battle.status !== 'LIVE' ? battle.status
+  const alert = me.dead ? `REJOINING  ${me.dead.toFixed(1)}`
     : me.incoming ? me.flare ? 'INCOMING' : `${pad ? 'X' : 'G'}   FLARES NOW`
-    : danger ? `ROCKFALL   /   BREAK ${Math.floor(danger.id / 9) % 2 ? 'RIGHT' : 'LEFT'}`
-    : me.hot ? 'COOLING' : first ? 'IN FRONT   +45 / 2s' : target < 0 ? 'LINE UP BEHIND A RIVAL' : `${pad ? 'A' : 'SPACE'}   FIRE`;
-  text(alert,cx,96,21,me.incoming || danger ? amber : mint);
+    : danger ? `ROCKFALL   /   BREAK ${danger.side < 0 ? 'RIGHT' : 'LEFT'}`
+    : me.hot ? 'COOLING' : '';
+  if (alert) text(alert,cx,69,19,me.incoming || danger ? amber : mint);
   for (const f of pack) {
-    if (f === me || f.dead) continue;
+    if (f.slot !== target || me.dead) continue;
     point.fromArray(clashPos(time, f)).project(camera);
     if (point.z < -1 || point.z > 1 || Math.abs(point.x)>1 || Math.abs(point.y)>0.86) continue;
     const x = (1 + point.x) * cx, y = (1 - point.y) * h/2;
-    const focus = f.slot === target;
-    const r = clamp(2600 / (f.ahead-me.ahead+38),17,53);
-    const color = f.shield ? white : focus ? amber : red;
+    const r = clamp(2200 / (f.ahead-me.ahead+38),15,41);
+    const color = amber;
     g.lineWidth = 2;
     g.strokeStyle = color;
     g.beginPath();
-    if (focus) for (const sx of [-1,1]) for (const sy of [-1,1]) {
+    for (const sx of [-1,1]) for (const sy of [-1,1]) {
       g.moveTo(x+sx*r*0.5, y+sy*r*0.74);
       g.lineTo(x+sx*r, y+sy*r*0.74);
       g.lineTo(x+sx*r, y+sy*r*0.34);
@@ -98,14 +90,14 @@ export function drawClash(g: CanvasRenderingContext2D, width: number, height: nu
   }
   if (battle.flash) text(battle.message,cx,h*0.76,22,white);
   const hp = me.hp <= 35 ? red : mint;
-  text(`HULL   ${me.hp}`,26,h-82,15,hp,'left');
-  text(`HEAT   ${Math.round(me.heat*100)}%`,w-26,h-82,15,me.hot ? red : white,'right');
+  text(`HULL   ${me.hp}`,26,h-40,13,hp,'left');
+  text(`HEAT   ${Math.round(me.heat*100)}%`,w-26,h-40,13,me.hot ? red : white,'right');
   g.fillStyle = hp;
-  g.fillRect(26,h-65,1.6*me.hp,4);
+  g.fillRect(26,h-25,1.25*me.hp,3);
   g.fillStyle = me.hot ? red : amber;
-  g.fillRect(w-26-160*me.heat,h-65,160*me.heat,4);
-  text(`${pad ? 'B' : 'M'}  MISSILE ${ready(me.seeker)}     ${pad ? 'X' : 'G'}  FLARES ${ready(me.flare)}`,cx,h-70,14,mint);
-  text(pad ? 'STICK  Steer      A  Fire      RT  Boost      LT  Brake' :
-    `WASD / ARROWS  Steer     SPACE  Fire     SHIFT  Boost     X  Brake     ESC  ${battle.solo ? 'Pause' : 'Invite'}`,cx,h-27,14);
+  g.fillRect(w-26-125*me.heat,h-25,125*me.heat,3);
+  text(`${pad ? 'B' : 'M'}  MISSILE ${ready(me.seeker)}     ${pad ? 'X' : 'G'}  FLARES ${ready(me.flare)}`,cx,h-32,12,mint);
+  if (time < 7) text(pad ? 'STICK  Steer      A  Fire      RT  Boost      LT  Brake' :
+    `WASD  Steer     SPACE  Fire     SHIFT  Boost     X  Brake     ESC  ${battle.solo ? 'Pause' : 'Invite'}`,cx,h-63,13);
   g.restore();
 }

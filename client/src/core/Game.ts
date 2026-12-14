@@ -59,8 +59,10 @@ export class Game {
     }
     ctx.time += dt;
     const alpha = this.acc / DT;
+    const clash = ctx.clash;
     for (const s of this.systems) s.update?.(ctx, dt, alpha);
-    if (ctx.clash?.holdFrame()) return;
+    // The hangar hands off after the camera update. Wait for a chase pose before drawing.
+    if (clash !== ctx.clash || clash?.holdFrame()) return;
     if (ctx.renderFrame) ctx.renderFrame(dt);
     else ctx.renderer.render(ctx.scene, ctx.camera);
   };

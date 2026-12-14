@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { BLEND_END, BLEND_START, GRID_SIZE, GRID_SPACING, OUTER_SIZE, OUTER_SPACING, STRATA_ELEVATIONS, heightAt } from '@mach/shared';
+import { BLEND_END, BLEND_START, GRID_SIZE, GRID_SPACING, LAKE_LEVEL, OUTER_SIZE, OUTER_SPACING, STRATA_ELEVATIONS, heightAt } from '@mach/shared';
 import { ATMOSPHERE_GLSL, OUTPUT_GLSL, atmosphereUniforms, registerSurfaceMaterial } from './atmosphere';
 import { LEAF_SIZE, LEAVES, type TerrainData } from './terrainData';
+import { forestBounds } from './Forest';
 
 const PATCH = 16; // quads per node edge; a 256 m leaf has one vertex per 16 m grid sample
 const LEVELS = Math.log2(LEAVES) + 1;
@@ -206,6 +207,9 @@ const FRAG = /* glsl */ `
 ${ATMOSPHERE_GLSL}
 ${BLEND_GLSL}
 precision highp sampler2DArray;
+uniform sampler2D uHeight;
+uniform sampler2D uForest;
+uniform vec4 uForestBounds;
 uniform sampler2D uSurf;
 uniform sampler2D uSurfOuter;
 uniform sampler2D uMask;
@@ -261,6 +265,39 @@ vec4 gridSample(sampler2D inner, sampler2D outerTex) {
 vec4 noiseSample(vec2 uv, float scale) {
   TAP(1)
   return textureGrad(uNoiseTex, uv, gDx.xz / scale, gDy.xz / scale);
+}
+
+// Float height textures are nearest-filtered. Interpolate so reflected ridges don't step by 16 m.
+float reflectedHeight(vec2 xz) {
+  vec2 grid = xz / ${GRID_SPACING.toFixed(1)} + .5 * GRID_N;
+  ivec2 p = ivec2(floor(grid));
+  vec2 f = fract(grid);
+  return mix(
+    mix(texelFetch(uHeight, p, 0).r, texelFetch(uHeight, p + ivec2(1,0), 0).r, f.x),
+    mix(texelFetch(uHeight, p + ivec2(0,1), 0).r, texelFetch(uHeight, p + ivec2(1,1), 0).r, f.x),
+    f.y);
+}
+
+// Trace the skyline against the existing height field, not a second render of the scene.
+vec3 lakeColor(vec3 P, vec3 V, float coverage, float sun) {
+  vec2 waves = noiseSample(P.xz / vec2(310., 115.) + uTime * vec2(.002, .005), 130.).rg - .5;
+  waves += .45 * (noiseSample(P.zx / 64. - uTime * vec2(.009, .003), 64.).ba - .5);
+  vec3 N = normalize(vec3(.078 * waves.x, 1., .125 * waves.y));
+  vec3 R = reflect(-V, N);
+  float sky = 1.;
+  for (int i = 1; i <= 9; i++) {
+    vec3 q = P + R * (float(i * i) * 31.);
+    float ground = reflectedHeight(q.xz);
+    sky = min(sky, smoothstep(-68., 44., q.y - ground));
+    if (sky < .01) break;
+  }
+  vec3 reflection = mix(vec3(.075, .145, .16), skyRadiance(R), .055 + .945 * sky);
+  vec3 body = mix(vec3(.10, .34, .28), vec3(.014, .162, .182), smoothstep(.65, 1., coverage));
+  body *= 1. + .25 * waves.y;
+  body *= .56 + .44 * sun;
+  float glint = pow(max(dot(R, uSunDir), 0.), 480.);
+  float fresnel = .045 + .9 * pow(1. - clamp(dot(N, V), 0., 1.), 4.);
+  return mix(body, reflection, fresnel) + sun * glint * uSunColor * .45;
 }
 
 // Thin bedding: 1-D value noise in elevation at two thicknesses. x: bed tone, y: its slope in elevation.
@@ -470,6 +507,24 @@ void main() {
   }
 
   vec3 V = normalize(cameraPosition - P);
+  float dNorth = -P.z;
+  float wet = valleyWeight(P.xz);
+  if (wet > 0.) {
+    float mottling = noiseSample(P.xz / 36000., 36000.).r * .62 + noiseSample(P.xz / 5400., 5400.).g * .38;
+    float granite = smoothstep(12700., 17300., dNorth);
+    vec3 stone = mix(albedo, dot(albedo, vec3(.3,.54,.16)) * vec3(.62,.66,.68), granite);
+    float growth = (1. - smoothstep(.12, .41, slope)) * (1. - smoothstep(460., 820., P.y + 220. * mottling));
+    growth *= smoothstep(23., 42., P.y) * smoothstep(.12, .44, mottling);
+    vec3 meadow = mix(vec3(.083,.13,.052), vec3(.39,.405,.15), mottling);
+    vec3 bed = mix(stone, meadow * (.5 + albedo), growth);
+    float snow = smoothstep(830., 1050., P.y + 330. * (mottling - .5) - 360. * slope);
+    bed = mix(bed, vec3(.84, .9, .95), snow * granite);
+    vec2 groveUv = (P.xz - uForestBounds.xy) / uForestBounds.zw;
+    float shade = textureGrad(uForest, groveUv, gDx.xz / uForestBounds.zw, gDy.xz / uForestBounds.zw).r;
+    bed *= 1. - .68 * shade;
+    albedo = mix(albedo, bed, wet);
+    gSandW *= 1. - wet;
+  }
   float nl = dot(n, uSunDir);
   // Slight wrap so crests and rims facing the sun pick up a thin highlight.
   float wrap = clamp((nl + 0.12) / 1.12, 0.0, 1.0);
@@ -500,6 +555,10 @@ void main() {
   color += uSunColor * shadow * max(nl, 0.0) * fres * a2 / (PI * d * d) * 0.25 * ao;
   #endif
 
+  if (abs(P.y - ${LAKE_LEVEL.toFixed(1)}) < 1.0 && wet > 0.) {
+    float water = textureLod(uMask, gUvI, 0.).a;
+    if (water > .45) color = mix(color, lakeColor(P, V, water, shadow), smoothstep(.45, .81, water));
+  }
   gl_FragColor = vec4(surfaceOutput(color, P), 1.0);
   ${OUTPUT_GLSL}
   #if TAPS
@@ -598,7 +657,7 @@ export class Terrain {
   private cx = 0;
   private cz = 0;
 
-  constructor(renderer: THREE.WebGLRenderer, private data: TerrainData, tex: TerrainTextures, opts: TerrainOptions) {
+  constructor(renderer: THREE.WebGLRenderer, private data: TerrainData, tex: TerrainTextures, shade: THREE.Texture, opts: TerrainOptions) {
     const geo = new THREE.InstancedBufferGeometry();
     const n = PATCH + 1;
     const pos = new Float32Array(n * n * 3);
@@ -627,6 +686,8 @@ export class Terrain {
       uniforms: {
         ...atmosphereUniforms,
         uHeight: { value: data.heightTex },
+        uForest: { value: shade },
+        uForestBounds: { value: forestBounds },
         uHeightOuter: { value: data.outerHeightTex },
         uSurf: { value: data.surfTex },
         uSurfOuter: { value: data.outerSurfTex },

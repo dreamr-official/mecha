@@ -38,10 +38,14 @@ export interface ClashFrame {
 export const station = (t: number, f: Fighter) => START + PACE * t + f.ahead;
 function level(d: number) {
   let y = 117 + 13 * Math.sin(d / 385);
-  for (const pipe of [11000, 14800, 17600, 21000]) {
-    const u = clamp(1 - (Math.abs(d - pipe) - 125) / 420, 0, 1);
+  for (const pipe of [11000, 17600]) {
+    const u = clamp(1 - (Math.abs(d - pipe) - 125) / 530, 0, 1);
     y += 87 * u * u * (3 - 2 * u);
   }
+  const skim = clamp(1 - (Math.abs(d - 13300) - 1300) / 800, 0, 1);
+  y -= 34 * skim * skim * (3 - 2 * skim);
+  const climb = clamp(1 - Math.abs(d - 20600) / 1430, 0, 1);
+  y += 190 * climb * climb * (3 - 2 * climb);
   return y;
 }
 export function clashPos(t: number, f: Fighter): Vec3 {
@@ -49,20 +53,22 @@ export function clashPos(t: number, f: Fighter): Vec3 {
   return [trenchLine(d) + f.side, level(d) + f.lift, -d];
 }
 
-export interface Rock { pos: Vec3; size: number; id: number }
+const slides = [8, 39, 73];
+export const ROCKS_PER_SLIDE = 5;
+export interface Rock { pos: Vec3; size: number; id: number; side: number }
 export function rockfall(time: number): Rock[] {
   const rocks: Rock[] = [];
-  const wave = Math.floor(time / 4);
-  for (let n = Math.max(0, wave - 1); n <= wave; n++) {
+  for (const [n, start] of slides.entries()) {
+    if (time < start || time > start + 4) continue;
     const side = n % 2 ? -1 : 1;
-    for (let i = 0; i < 9; i++) {
-      const age = time - n * 4 - i * 0.085;
+    for (let i = 0; i < ROCKS_PER_SLIDE; i++) {
+      const age = time - start - i * 0.085;
       if (age < 0 || age > 3.5) continue;
-      const d = START + n * 4 * PACE + 420 + i * 22;
+      const d = START + start * PACE + 420 + i * 22;
       const y = 351 + 55 * Math.sin(n + i * 4) - 38 * age * age;
       if (y < 10) continue;
       const x = trenchLine(d) + side * (125 - age * (32 + (i * 7 % 23)));
-      rocks.push({ pos: [x, y, -d], size: 7 + (i * 17 + n * 3) % 12, id: n * 9 + i });
+      rocks.push({ pos: [x, y, -d], size: 7 + (i * 17 + n * 3) % 12, id: n * ROCKS_PER_SLIDE + i, side });
     }
   }
   return rocks;
@@ -85,13 +91,16 @@ export function rival(me: Fighter, pack: Fighter[], positions: Vec3[]) {
 }
 
 function bot(f: Fighter, time: number): Stick {
-  const phase = time * 0.87 + f.slot * 2.1;
+  const phase = time * 0.63 + f.slot * 2.1;
+  // Take turns making short passes, leaving the pilot room to dodge each slide.
+  const pass = (time + 3 * f.slot) % 12;
+  const clear = time > 6 && !slides.some(start => time >= start - 1.5 && time < start + 4);
   return {
     roll: clamp((Math.sin(phase) * 35 - f.side) / 24, -1, 1),
     pitch: clamp((Math.cos(phase * 1.35) * 22 - f.lift) / 25, -1, 1),
     boost: Math.sin(phase * 0.7) > 0.2, brake: Math.sin(phase * 0.7) < -0.6,
-    fire: Math.sin(phase * 3) > -0.1,
-    missile: Math.sin(phase * 1.4) > 0.94 && time > 2,
+    fire: clear && pass < 1.7,
+    missile: clear && time > 14 && pass > 1.8 && pass < 2.2,
     flare: f.incoming > 0 && f.incoming < 0.42 && Math.cos(phase) > 0.2,
   };
 }
@@ -217,7 +226,7 @@ export class Clash {
       const origin = positions[f.slot];
       const target = rival(f, this.pack, positions);
       if (stick.missile && !f.seeker && target >= 0 && !this.pack[target].incoming) {
-        f.seeker = f.human ? 5 : 9;
+        f.seeker = f.human ? 5 : 18;
         const mid = ++this.shot;
         Object.assign(this.pack[target], { incoming: 1.2, source: f.slot, mid });
         this.events.push({ type: 'launch', slot: f.slot, target, mid, pos: origin });
