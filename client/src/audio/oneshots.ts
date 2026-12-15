@@ -111,9 +111,16 @@ export function hullHit(sh: Shared, out: Out, t: number) {
 }
 
 /** The player's rounds connect. */
-export function hitConfirm(sh: Shared, out: Out, t: number) {
-  tone(sh, out, t, 1900, 0.045, 0.22, 'triangle');
-  tone(sh, out, t + 0.012, 2850, 0.04, 0.12, 'sine');
+export function hitConfirm(sh: Shared, out: Out, t: number, streak=1) {
+  const pitch=1900*2**(Math.min(6,Math.max(0,streak-1))/12);
+  tone(sh, out, t, pitch, 0.045, 0.22, 'triangle');
+  tone(sh, out, t + 0.012, pitch*1.5, 0.04, 0.12, 'sine');
+}
+
+export function takedown(sh: Shared, out: Out, t: number) {
+  tone(sh,out,t+.05,659,.18,.24,'triangle');
+  tone(sh,out,t+.12,988,.24,.2,'triangle');
+  tone(sh,out,t+.18,1318,.36,.18);
 }
 
 /** A fast aircraft going past: a band of noise that sweeps down through the ear. */
@@ -158,11 +165,15 @@ export function ignition(sh: Shared, out: Out, t: number) {
 
 // ---------------------------------------------------------------- warnings
 
-export type WarningKind = 'missile' | 'locked' | 'terrain' | 'stall' | 'acquire' | 'lock';
+export type WarningKind = 'incoming' | 'missile' | 'locked' | 'terrain' | 'stall' | 'acquire' | 'lock';
 
 /** One beep of a warning pattern; the caller decides the repeat rate. Returns seconds until the next. */
 export function warning(sh: Shared, out: Out, t: number, kind: WarningKind, progress = 0): number {
   switch (kind) {
+    case 'incoming':
+      tone(sh,out,t,1175,.09,.24,'triangle');
+      tone(sh,out,t+.09,880,.1,.22,'triangle');
+      return .36;
     case 'missile':
       tone(sh, out, t, 1480, 0.055, 0.3, 'square');
       return 0.11;

@@ -8,6 +8,8 @@ Press **Enter**. The opening radio story lasts one minute. Press **Enter** again
 
 Fly anywhere for 78 seconds. Turn back over Mirror Lake, climb over the ridge or dive through the arches. The radar turns with you. Move the mouse away from the center to turn, back to center to level out, or use **WASD**. Hold **X** to turn tighter, **Shift** to boost. **Q/E** rolls left/right for one boost bar. Hold **click** or **Space** with a rival in amber brackets. Most points wins: +10 per hit and +100 per takedown.
 
+**Lost the fight?** The red arc points toward the pilot who hit you: top is ahead, bottom is behind. Hold **F** (gamepad: click and hold the left stick) to turn toward that pilot or pick up a nearby rival. Release to fly freely, or override with WASD or the stick. Chase helps with turns but doesn't guarantee clearance. You still control firing. If you overheat, release fire to cool faster.
+
 Watch for an optional **SOS** on the radar. The first pilot to fly low over the red smoke (within 165 m, below 145 m above the lake) scores **180** and refills boost. Three signals appear per round, in a different order on rematches. No checkpoints are required.
 
 Eight mountain passages offer another way to score. Fly through from either side for **125 points** and up to two boost bars, once per opening per heat. Chain different passages without crashing or getting shot down for **250** on the second and **375** each after that. Respawning resets the multiplier, not the openings you already cleared. Shielded crossings don't count.

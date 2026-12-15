@@ -345,6 +345,7 @@ export class Clash {
 
   private resolve(f: Fighter, evade: boolean) {
     f.incoming = 0;
+    evade ||= f.shield>0;
     const pos = clashPos(this.time, f);
     this.events.push({ type: evade ? 'evade' : 'burst', slot: f.source, target: f.slot, mid: f.mid, pos });
     if (!evade) this.hurt(f, 50, pos, this.pack[f.source]);
@@ -463,7 +464,10 @@ export class Clash {
         }
       }
       f.cooldown = Math.max(0, f.cooldown - dt);
-      if (!f.hot || f.heat < 1 || !sticks[f.slot].fire) f.heat = Math.max(0, f.heat - dt * 0.53);
+      if (this.arena && f.human && f.hot && sticks[f.slot].fire) {
+        // Holding through an overheat costs time, but won't lock out a new pilot indefinitely.
+        f.heat = Math.max(0, f.heat - dt * .3);
+      } else if (!f.hot || f.heat < 1 || !sticks[f.slot].fire) f.heat = Math.max(0, f.heat - dt * 0.53);
       if (f.heat < 0.14) f.hot = false;
       if (f.dead || f.extracted) continue;
       f.seeker = Math.max(0, f.seeker - dt);

@@ -12,6 +12,7 @@ import { serverUrl, waitForServer } from '../net/server';
 import { OFFLINE } from '../ui/session';
 import { BattleScene } from './BattleScene';
 import { ClashPlayback } from './ClashPlayback';
+import { FlightCues } from './FlightCues';
 import { nextPin, recordFinish } from './BreakawayLog';
 import { PASSAGES, passageAward } from '@mach/shared';
 
@@ -38,6 +39,7 @@ export class CanyonClash {
   message = '';
   flash = 0;
   hurt = 0;
+  readonly cues = new FlightCues();
   pin = -1;
   records?: ReturnType<typeof recordFinish>;
   selectPin(index:number) {
@@ -193,6 +195,7 @@ export class CanyonClash {
   }
 
   private resetEffects() {
+    this.cues.reset();
     this.pin=-1;
     this.flash = this.hurt = 0;
     CombatEffects.current?.clear();
@@ -202,6 +205,8 @@ export class CanyonClash {
     if (this.paused && this.solo) return;
     const { roll, pitch, boost, brake, fire, missile, flare } = this.ctx.input;
     const stick = this.paused ? idle() : { roll, pitch, boost, brake, fire, missile, flare, cursor:controls.cursor.active, dodge:this.ctx.input.yaw };
+    if (this.arena) this.cues.assist(this.frame,this.me,stick,controls.chase,
+      !!(this.paused || this.finished || this.lobby || controls.routeMap || roll || pitch));
     this.flash = Math.max(0, this.flash - dt);
     this.hurt = Math.max(0, this.hurt - dt);
     if (this.offline) {
@@ -301,6 +306,7 @@ export class CanyonClash {
   private eulerQuat = new THREE.Quaternion();
 
   private effect(e: ClashEvent) {
+    this.cues.event(e,this.frame,this.slot);
     const { events } = this.ctx;
     const p = this.planes[e.slot];
     const id = p.id;
@@ -341,6 +347,7 @@ export class CanyonClash {
       events.emit('game', { type: 'hit', id: victim.id, by: id, weapon: 'cannon', damage: p.ai ? 5 : 8, hp: this.frame.pack[e.target].hp, pos: e.end });
       if (victim.local) this.hurt = 0.18;
     } else if (e.type === 'down') {
+      if (p.local) this.flash=0;
       events.emit('game', { type: 'destroyed', id, by: this.planes[e.by]?.id, pos: e.pos, vel: p.flight.vel });
       if (e.by === this.slot) this.notice(`${this.frame.pack[e.slot].name} DOWN   +100`, 1.3);
     } else if (e.type === 'return') {

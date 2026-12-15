@@ -38,6 +38,7 @@ export const controls = {
   /** True while the pointer is captured and the mouse steers an aim point the aircraft follows. */
   mouseAim: false,
   routeMap: false,
+  chase: false,
   cursor: { active:false, x:0, y:0 },
   /** Orientation of the aim point in mouse-aim flight; follows the nose otherwise. Forward is -Z. */
   aim: new THREE.Quaternion(),
@@ -220,6 +221,7 @@ export class InputSystem implements System {
   fixedUpdate(ctx: GameContext, dt: number) {
     const i = ctx.input;
     controls.routeMap = this.down('KeyT');
+    controls.chase = this.down('KeyF');
     const set = controls.settings;
     const look = controls.look;
     const flip = ctx.canyon || ctx.clash || set.invertPitch ? -1 : 1;
@@ -233,7 +235,7 @@ export class InputSystem implements System {
     this.keyPitch = ctx.clash ? kp : ease(this.keyPitch, kp);
     this.keyRoll = ctx.clash ? kr : ease(this.keyRoll, kr);
     this.keyYaw = ease(this.keyYaw, ky);
-    this.throttle = clamp(this.throttle + this.axis(['KeyF'], ['KeyR']) * dt * 0.8, 0, 1);
+    if (!ctx.clash) this.throttle = clamp(this.throttle + this.axis(['KeyF'], ['KeyR']) * dt * 0.8, 0, 1);
 
     let pitch = this.keyPitch;
     let roll = this.keyRoll;
@@ -282,6 +284,7 @@ export class InputSystem implements System {
         flare ||= b(2) > 0.5;
         lookBack ||= b(11) > 0.5;
         controls.routeMap ||= b(8) > 0.5;
+        controls.chase ||= b(10) > 0.5;
         if (controls.routeMap) pinStep=Number(b(15)>.5)-Number(b(14)>.5);
         if (rx || ry) {
           padLook = true;
@@ -352,7 +355,8 @@ export class InputSystem implements System {
     }
 
     if (ctx.clash) {
-      if (kp || kr || ctx.clash.paused || ctx.clash.finished || ctx.clash.lobby) controls.cursor.active=false;
+      controls.chase &&= ctx.clash.arena;
+      if (kp || kr || (controls.chase && !ctx.clash.cues.releaseChase) || ctx.clash.paused || ctx.clash.finished || ctx.clash.lobby) controls.cursor.active=false;
       if (controls.cursor.active) {
         const sensitivity = set.mouseSensitivity / DEFAULTS.mouseSensitivity;
         roll = clamp((controls.cursor.x-.5)*2.6*sensitivity,-1,1);

@@ -6,6 +6,7 @@ import { isStalling, terrainAhead } from '../ui/cues';
 import { SPEED_OF_SOUND } from '../ui/format';
 import { getSettings, type Settings } from '../ui/settings';
 import { EngineVoice, RemoteEngine, type EngineDrive } from './engine';
+import { bearing } from '../flight/FlightCues';
 import { Music } from './music';
 import * as shots from './oneshots';
 import { SampleBank } from './samples';
@@ -324,6 +325,18 @@ export class AudioSystem implements System {
     }
   }
 
+  private threatOutput(out:GainNode) {
+    const battle=this.ctx.clash;
+    if (!battle) return out;
+    const source=battle.cues.attacker(battle.frame,battle.me);
+    if (!source) return out;
+    const {turn}=bearing(battle.me,source,battle.frame.time,-battle.heading);
+    const node=this.sh!.ac.createStereoPanner();
+    node.pan.value=.82*Math.sin(turn);
+    node.connect(out);
+    return node;
+  }
+
   private onGame(e: CombatEvent) {
     const sh = this.sh;
     if (!sh || sh.ac.state !== 'running' || this.phase !== 'flight') return;
@@ -354,13 +367,16 @@ export class AudioSystem implements System {
       case 'hit':
         this.combatT = 14;
         if (own) {
-          shots.hullHit(sh, this.bus.fx, t);
-          this.samples.play('impact', this.bus.fx, t, 0.7, 0.9 + Math.random() * 0.2);
-        } else if (e.by === me) shots.hitConfirm(this.shUi, this.bus.ui, t);
+          const out=this.threatOutput(this.bus.fx);
+          shots.hullHit(sh, out, t);
+          this.samples.play('impact', out, t, 0.7, 0.9 + Math.random() * 0.2);
+        } else if (e.by === me) shots.hitConfirm(this.shUi, this.bus.ui, t, this.ctx.clash?.cues.streak);
         break;
       case 'destroyed':
       case 'explosion': {
         this.combatT = 14;
+        if (e.type==='destroyed' && !own && e.by===me && me && this.ctx.clash)
+          shots.takedown(this.shUi,this.bus.ui,t);
         const out = own ? this.bus.fx : this.at(pos, 350, 16);
         const at = own ? t : t + late;
         const far = dist > 2500;
@@ -572,11 +588,17 @@ export class AudioSystem implements System {
   }
 
   private updateWarnings(p: AircraftEntity, stalling: boolean, now: number) {
+    const battle=this.ctx.clash;
+    if (battle && (battle.paused || battle.lobby || battle.frame.time<0 || battle.finished)) {
+      this.warn.kind='';
+      return;
+    }
     const c = combatOf(p);
     const f = p.flight;
     const lock = c?.lock ?? 0;
     let kind: shots.WarningKind | '' = '';
-    if (c?.incoming?.length) kind = 'missile';
+    if (battle?.me.incoming) kind = 'incoming';
+    else if (c?.incoming?.length) kind = 'missile';
     else if (terrainAhead(f.pos[0], f.pos[1], f.pos[2], f.vel)) kind = 'terrain';
     else if (c?.lockedBy) kind = 'locked';
     else if (stalling) kind = 'stall';
@@ -586,7 +608,10 @@ export class AudioSystem implements System {
       this.warn.kind = kind;
       this.warn.next = now;
     }
-    if (kind && now >= this.warn.next) this.warn.next = now + shots.warning(this.shUi, this.bus.ui, now + 0.01, kind, lock);
+    if (kind && now >= this.warn.next) {
+      const out=kind==='incoming' ? this.threatOutput(this.bus.ui) : this.bus.ui;
+      this.warn.next = now + shots.warning(this.shUi, out, now + 0.01, kind, lock);
+    }
     const locked = lock >= 1;
     if (locked && !this.hadLock) shots.warning(this.shUi, this.bus.ui, now + 0.01, 'lock');
     this.hadLock = locked;

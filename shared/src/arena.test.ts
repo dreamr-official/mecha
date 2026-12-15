@@ -8,6 +8,31 @@ import { TICK_RATE } from './protocol';
 
 const dt=1/TICK_RATE;
 
+it('does not signal a scored hit if the target is protected on arrival',()=>{
+  const m=new Clash(true);
+  Object.assign(m.pack[1],{shield:1,incoming:dt/2,source:0,mid:7});
+  m.step(new Map(),dt);
+  expect(m.events.map(e=>e.type)).toEqual(['evade']);
+  expect(m.pack[0].points).toBe(0);
+  expect(m.pack[1].hp).toBe(100);
+});
+
+it('recovers from overheat even when held, but releasing cools faster',()=>{
+  function cooled(fire:boolean) {
+    const m=new Clash(true);
+    for (const f of m.pack) m.seat(f.slot,'PILOT');
+    const me=m.pack[0];
+    Object.assign(me,{hot:true,heat:1});
+    const inputs=new Map([[0,{...idle(),fire}]]);
+    for (let i=1;i<=3*TICK_RATE;i++) {
+      m.step(inputs,dt);
+      if (!me.hot) return i;
+    }
+    throw Error('Still overheated');
+  }
+  expect(cooled(true)).toBeGreaterThan(cooled(false));
+});
+
 it('ties by score, carries the cup through rematches, resets replacements and starts the next cup clean',()=>{
   const m=new Clash(true);
   for (let i=0;i<4;i++) m.seat(i,`ACE${i}`);

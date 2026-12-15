@@ -90,7 +90,7 @@ export function flyArena(f:Fighter,stick:Stick,dt:number,surge:number) {
   if (f.y===floor && f.el<0) f.el=0;
 }
 
-export function arenaBot(f:Fighter,pack:Fighter[],time:number,round:number,beacon?:Beacon):Stick {
+export function passageSteering(f:Fighter) {
   const [vx,vy,vz]=forward(f);
   for (let d=35;d<=arenaSpeed(f)*1.25;d+=35) {
     const x=f.x+vx*d,z=f.z+vz*d;
@@ -101,9 +101,13 @@ export function arenaBot(f:Fighter,pack:Fighter[],time:number,round:number,beaco
     return {
       roll:bore ? clamp(side/d*1.5,-1,1) : side>0 ? -1 : 1,
       pitch:bore ? clamp((wall.y-f.y)/d*1.6,-1,1) : 1,
-      boost:false,brake:true,fire:false,missile:false,flare:f.incoming>0,
     };
   }
+}
+
+export function arenaBot(f:Fighter,pack:Fighter[],time:number,round:number,beacon?:Beacon):Stick {
+  const steer=passageSteering(f);
+  if (steer) return {...steer,boost:false,brake:true,fire:false,missile:false,flare:f.incoming>0};
   // One rival peels off to search. Leave a window for players to respond first.
   if (beacon && time>beacon.start+3 && !f.incoming && f.slot===2+(beacon.wave+round)%2) {
     const dx=beacon.x-f.x, dz=beacon.z-f.z;

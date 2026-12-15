@@ -135,7 +135,8 @@ export class Menu {
     if (invited) lede.append('You have been invited to flight ', h('b.num', this.plan.room), '. Pick an aircraft and launch to join.');
     else lede.append(OFFLINE ? 'You against three AI rivals. ' : clashInvite ? 'Your flight is waiting. ' : 'Four jets. Up to three human pilots. ',
       arena ? 'Free for all. Fly anywhere. ' : 'Take two signals and cross the summit alive. ',h('b','Highest score wins. '),
-      'Steer with ',h('b','mouse or WASD'),', fire with ',h('b','click or Space'),' and boost with ',h('b','Shift'),'.');
+      'Steer with ',h('b','mouse or WASD'),arena ? ' or hold F to chase. ' : '. ',
+      'Fire with ',h('b','click or Space'),' and boost with ',h('b','Shift'),'.');
     const el = h('section.screen.title',
       this.topbar(false),
       h('div.block', wordmark(9), lede, h('div.actions.rise', { style: '--i:8' }, enter,
@@ -277,7 +278,7 @@ export class Menu {
       copy.hidden = this.mode === 'practice' || (this.mode !== 'sandbox' && !this.host.clashInvite());
       hint.textContent = this.host.inLobby() ? 'Send this link to up to two friends. Resume to see who joined. The host presses Enter to begin.'
         : this.mode === 'practice' ? 'Run paused. Steer with arrows or WASD. Shift boosts, X slows down. Press R in flight to start over.'
-        : this.mode === 'arena' ? `${this.host.clashInvite() ? 'Live match continues.' : 'Breakaway.'} Center mouse to level. Hold Space on amber brackets. Q / E rolls, X tightens turns. Hold T + 1–8 to pin. Hits +10, downs +100, SOS +180. Chain different passages in one life: +125, +250, then +375.`
+        : this.mode === 'arena' ? `${this.host.clashInvite() ? 'Live match continues.' : 'Breakaway.'} Red arc points to your attacker. Hold F to chase, release to steer. Hold Space on amber brackets. Q / E rolls, X tightens turns. Hold T + 1–8 to pin. Hits +10, downs +100, SOS +180. Chain passages: +125, +250, then +375.`
         : this.mode === 'clash' ? `${this.host.clashInvite() ? 'Live match continues.' : 'Last Light.'} +10 per hit, +100 per takedown, +45 every two seconds in front. Close pass +65 and one boost bar. First to a relay +120. First to the uplink +300. Cross alive to qualify.`
         : 'The sky does not stop while you are here. Your aircraft holds its last heading.';
     };
@@ -471,7 +472,7 @@ export class Menu {
           () => 'Binaural places other aircraft and weapons around your head. Use stereo on speakers.'),
       ),
       Controls: h('div.pane',
-        h('div.opt', 'Breakaway and Last Light: steer with the mouse, WASD or left stick. Up climbs. Shift / RT boosts, X / LT brakes, Q or E / bumpers roll. Click or Space / A fires, M / B launches a missile, G / X drops flares. Hold T / View for the Breakaway map, then press 1–8 / D-pad left or right to pin. The table below is for free flight.'),
+        h('div.opt', 'Breakaway and Last Light: steer with the mouse, WASD or left stick. Up climbs. Shift / RT boosts, X / LT brakes, Q or E / bumpers roll. Click or Space / A fires, M / B launches a missile, G / X drops flares. In Breakaway, hold F / left stick click to chase. Hold T / View for the map, then press 1–8 / D-pad left or right to pin. The table below is for free flight.'),
         this.segOpt<boolean>('Free flight stick', [[false, 'Normal'], [true, 'Inverted']], (s) => s.controls.invertPitch, (s, v) => { s.controls.invertPitch = v; },
           (s) => (s.controls.invertPitch ? 'W or stick forward pulls the nose up; S pushes it down.' : 'S or stick back pulls the nose up; W pushes it down.')),
         this.segOpt<boolean>('Mouse aim', [[false, 'Forward is up'], [true, 'Back is up']], (s) => s.controls.invertMouseY, (s, v) => { s.controls.invertMouseY = v; },
