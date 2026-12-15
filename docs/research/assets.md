@@ -1,8 +1,6 @@
 # MACH asset research (brief sections 6, 8, 10)
 
-Everything under `client/public/assets/` is free, needs no account at runtime and is listed in
-`client/public/assets/manifest.json` with path, source URL, author, licence and usage notes.
-Total committed payload: **39.1 MB** in 181 files (models 14.8, textures 8.5, audio 8.1, HDRI 6.9, fonts 0.3).
+The catalogue at `client/public/assets/manifest.json` lists **208 assets (46.0 MB)**, including research assets not loaded by the game. It gives shared format conventions once, then credits and usage notes per file. The `aircraft/` models are original MACH designs. The research below predates those airframes.
 
 Conventions match `docs/ARCHITECTURE.md`: metres, aircraft nose **-Z**, up **+Y**, right **+X**.
 
