@@ -1,8 +1,21 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { Clash, PASSAGES, passagePoint } from '@mach/shared';
-import { approach, nextPin, recordFinish } from './BreakawayLog';
+import { approach, duelBest, nextPin, recordFinish } from './BreakawayLog';
 
 afterEach(()=>vi.unstubAllGlobals());
+
+it('records only faster duel wins in a separate key and tolerates blocked storage',()=>{
+  const saved=new Map<string,string>();
+  vi.stubGlobal('localStorage',{getItem:(k:string)=>saved.get(k),setItem:(k:string,v:string)=>saved.set(k,v)});
+  expect(duelBest(0)).toBeUndefined();
+  expect(duelBest(8.125)).toBe(8.125);
+  expect(duelBest(0)).toBe(8.125);
+  expect(duelBest(12)).toBe(8.125);
+  expect(duelBest(6)).toBe(6);
+  expect([...saved.keys()]).toEqual(['mach.breakaway.duelMs']);
+  vi.stubGlobal('localStorage',undefined);
+  expect(duelBest(5)).toBeUndefined();
+});
 
 it('cycles in either direction through uncleared routes and off',()=>{
   const last=PASSAGES.length-1;

@@ -557,7 +557,8 @@ export class AudioSystem implements System {
     else if (briefing) target = .12 + .62*smooth(-42,-1,ctx.clash!.frame.time);
     else if (battle?.finished) target=.18;
     else if (flying) {
-      const finale=battle ? smooth(HEAT_SECONDS-18,HEAT_SECONDS-4,battle.frame.time) : 0;
+      const duration=battle?.warmup?.duration ?? HEAT_SECONDS;
+      const finale=battle ? smooth(duration-18,duration-4,battle.frame.time) : 0;
       target = .38 + .16*d.boost + .34*clamp01(this.combatT/6) + .32*finale + .17*tunnel;
     }
     this.intensity += (target - this.intensity) * Math.min(1, dt * (target > this.intensity ? 1.2 : 0.25));

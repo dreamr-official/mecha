@@ -40,3 +40,18 @@ export function recordFinish(round:number,me:Fighter,previous?:{round:number; co
     cup:consecutive===STAGES.length ? best('cup',me.cup) : undefined,
   };
 }
+
+export function duelBest(seconds:number) {
+  try {
+    const key='mach.breakaway.duelMs';
+    const previous=Number(localStorage.getItem(key));
+    const elapsed=Math.round(seconds*1000);
+    if (Number.isSafeInteger(previous) && previous>0 && (!elapsed || previous<=elapsed)) return previous/1000;
+    if (elapsed>0) {
+      localStorage.setItem(key,String(elapsed));
+      return elapsed/1000;
+    }
+  } catch {
+    return undefined;
+  }
+}

@@ -76,6 +76,8 @@ export function drawClash(g: CanvasRenderingContext2D, width: number, height: nu
   const w = width / s, h = height / s, cx = w / 2;
   const pad = controls.device === 'gamepad';
   const mouse = controls.cursor.active;
+  const duration=warmup?.duration ?? HEAT_SECONDS;
+  const toggle=warmup?.duel ? 'H   Back to warm-up' : 'H   Ace Duel   /   One life';
   g.save();
   g.scale(s, s);
   g.textBaseline = 'middle';
@@ -114,12 +116,16 @@ export function drawClash(g: CanvasRenderingContext2D, width: number, height: nu
   }
   if (finished && warmup) {
     const won=warmup.finishTime>0;
-    text('BREAKAWAY   /   SOLO WARM-UP',cx,h/2-130,14,mint);
-    text(won ? 'EMBER DOWN' : 'TIME UP',cx,h/2-74,48);
-    text(`${warmup.hits} HITS    /    ${me.points} PTS    /    ${(warmup.finishTime || time).toFixed(1)}s`,cx,h/2-15,16,amber);
-    text(won ? 'The full fight adds two rivals. Most points wins.' : 'Hold F to turn toward Ember. Fire while the amber brackets are visible.',cx,h/2+28,14);
+    const result=me.dead ? battle.cues.loss : pack[1].dead ? 'EMBER CRASHED' : 'TIME UP';
+    const best=warmup.duel && battle.bestDuel ? `    /    BEST ${battle.bestDuel.toFixed(2)}s` : '';
+    text(warmup.duel ? 'ACE DUEL   /   ONE LIFE' : 'BREAKAWAY   /   SOLO WARM-UP',cx,h/2-130,14,mint);
+    text(won ? 'EMBER DOWN' : result,cx,h/2-74,48);
+    text(`${warmup.hits} HITS    /    ${me.points} PTS    /    ${(warmup.finishTime || time).toFixed(2)}s${best}`,cx,h/2-15,16,amber);
+    text(won ? 'The full fight adds two rivals. Most points wins.' :
+      warmup.duel ? `Turn with ${pad?'L3':'F'}. Press ${pad?'X':'G'} on the missile warning. Take down Ember before time runs out.` :
+      `Hold ${pad?'L3':'F'} to turn toward Ember. Fire while the amber brackets are visible.`,cx,h/2+28,14);
     text('ENTER   Play Breakaway',cx,h/2+98,21,mint);
-    text('R   Retry warm-up',cx,h/2+139,14);
+    text(`R   Retry       ${toggle}`,cx,h/2+139,14);
     g.restore();
     return;
   }
@@ -193,7 +199,7 @@ export function drawClash(g: CanvasRenderingContext2D, width: number, height: nu
   const place = rank.findIndex(p => !standings(p,me)) + 1;
   g.globalAlpha=hud.brightness;
   text(warmup ? 'TAKE DOWN EMBER' : `${place} / ${pack.length}    ${me.points} PTS`,26,31,21,white,'left');
-  text(`${Math.ceil(HEAT_SECONDS-time)}s`,cx,31,23);
+  text(`${Math.ceil(duration-time)}s`,cx,31,23);
   const draft = me.drafting && me.reserve < 1 && !me.dead;
   const boostColor = draft ? '#79dfff' : me.reserve < .2 ? amber : mint;
   text(draft ? 'DRAFT ×2' : 'BOOST',cx-47,52,11,boostColor,'right');
@@ -219,7 +225,10 @@ export function drawClash(g: CanvasRenderingContext2D, width: number, height: nu
   const label = recovery ? 'LAST CHANCE' : finish ? 'UPLINK' : `RELAY 0${gate+1}`;
   const sector = sectors.filter(([d]) => distance >= d).at(-1)?.[1] ?? 'DUST SEA';
   text(sector,w-26,76,11,white,'right');
-  if (warmup) text('R   RETRY    /    ENTER   SKIP',w-26,54,11,amber,'right');
+  if (warmup) {
+    text('R   RETRY    /    ENTER   PLAY',w-26,54,11,amber,'right');
+    text(toggle.toUpperCase(),w-26,99,11,mint,'right');
+  }
   else if (arena) text(`CUP  ${stage+1}/${STAGES.length}    ${me.cup} PTS`,w-26,54,11,amber,'right');
   if (gate >= 0) {
     const meters = gap < 1000 ? `${Math.ceil(gap)} M` : `${(gap/1000).toFixed(1)} KM`;
@@ -233,7 +242,7 @@ export function drawClash(g: CanvasRenderingContext2D, width: number, height: nu
   g.fillRect(0,0,w,3);
   const progress = (d:number) => w*clamp((d-courseDistance(0))/(UPLINK-courseDistance(0)),0,1);
   g.fillStyle = mint;
-  g.fillRect(0,0,arena ? w*time/HEAT_SECONDS : progress(distance),3);
+  g.fillRect(0,0,arena ? w*time/duration : progress(distance),3);
   g.fillStyle = amber;
   if (!arena) for (const d of RELAYS) g.fillRect(progress(d)-2,0,4,7);
   const crossing = arena ? undefined : CROSSINGS.find(({d}) => d > distance && d-distance < 430);
@@ -363,7 +372,8 @@ export function drawClash(g: CanvasRenderingContext2D, width: number, height: nu
       g.fillStyle='#06111edb';
       g.fillRect(cx-202,h-105,404,61);
       text(`HOLD ${chaseKey} TO CHASE EMBER`,cx,h-85,19,mint);
-      text(pad ? 'Or steer with the left stick to start' : 'Or steer with WASD to start',cx,h-60,12);
+      text(warmup.duel ? `One life. Press ${pad?'X':'G'} on the missile warning.` :
+        pad ? 'Or steer with the left stick to start' : 'Or steer with WASD to start',cx,h-60,12);
     } else if (!me.dead && !controls.routeMap && (!(beacon || me.skim) || attacker || chase || chaseEnded) && !warmup?.finishTime) {
       const readyToFire=target>=0 && hitAge>.55 && !me.hot && !me.incoming;
       const prompt=chaseEnded ? `RELEASE, THEN HOLD ${chaseKey} TO CHASE AGAIN`

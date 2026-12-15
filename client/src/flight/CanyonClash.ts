@@ -14,7 +14,7 @@ import { BattleScene } from './BattleScene';
 import { ClashPlayback } from './ClashPlayback';
 import { FlightCues } from './FlightCues';
 import { Warmup } from './Warmup';
-import { nextPin, recordFinish } from './BreakawayLog';
+import { duelBest, nextPin, recordFinish } from './BreakawayLog';
 import { PASSAGES, passageAward } from '@mach/shared';
 
 export class CanyonClash {
@@ -43,6 +43,7 @@ export class CanyonClash {
   readonly cues = new FlightCues();
   pin = -1;
   records?: ReturnType<typeof recordFinish>;
+  bestDuel?: number;
   selectPin(index:number) {
     if (!this.arena || this.paused || this.frame.time<0 || this.finished) return;
     if (index===-1 || (PASSAGES[index] && !(this.me.passages & (1<<index)))) this.pin=index;
@@ -71,10 +72,10 @@ export class CanyonClash {
     this.begin(warmup);
   }
 
-  private begin(warmup:boolean) {
-    this.sim=warmup ? new Warmup() : new Clash(this.arena);
+  private begin(warmup:boolean,duel=false) {
+    this.sim=warmup ? new Warmup(duel) : new Clash(this.arena);
     this.offline=warmup || OFFLINE;
-    this.status=warmup ? 'WARM-UP' : this.solo ? 'SOLO' : 'LOADING';
+    this.status=duel ? 'ACE DUEL' : warmup ? 'WARM-UP' : this.solo ? 'SOLO' : 'LOADING';
     if (!warmup) this.sim.beginBriefing();
     this.sim.seat(0, this.ctx.player!.name, this.ctx.player!.aircraft);
     this.frame = this.sim.frame();
@@ -82,11 +83,12 @@ export class CanyonClash {
     this.pose();
   }
 
-  leaveWarmup(retry:boolean) {
+  leaveWarmup(action:'retry'|'toggle'|'play') {
     if (!this.warmup) return;
     this.resetEffects();
     controls.cursor.active=false;
-    this.begin(retry);
+    const duel=action==='toggle' ? !this.warmup.duel : this.warmup.duel;
+    this.begin(action!=='play',action!=='play' && duel);
   }
 
   startHeat() {
@@ -202,7 +204,7 @@ export class CanyonClash {
 
   restart() {
     if (!this.solo) return;
-    if (this.warmup) return this.leaveWarmup(true);
+    if (this.warmup) return this.leaveWarmup('retry');
     this.sim.restart();
     this.frame = this.sim.frame();
     this.resetEffects();
@@ -231,6 +233,7 @@ export class CanyonClash {
       this.input.set(this.slot, stick);
       this.sim.step(this.input, dt);
       this.frame = this.sim.frame();
+      if (this.warmup?.duel && this.finished) this.bestDuel=duelBest(this.warmup.finishTime);
       this.pose();
       this.frame.events.forEach(e => this.effect(e));
     } else if (this.room && this.status === 'LIVE' && !this.lobby) {

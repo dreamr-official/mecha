@@ -185,14 +185,14 @@ export class Interface implements System {
       const flying = this.phase === 'flight' && !this.paused;
       if (e.type === 'keydown') {
         const run = this.ctx.canyon;
-        if (flying && this.ctx.clash?.warmup && ['KeyR','Enter','NumpadEnter'].includes(e.code)) {
+        if (flying && this.ctx.clash?.warmup && ['KeyR','KeyH','Enter','NumpadEnter'].includes(e.code)) {
           if (!e.repeat) {
-            const retry=e.code==='KeyR';
-            if (!retry) {
+            const action=e.code==='KeyR' ? 'retry' : e.code==='KeyH' ? 'toggle' : 'play';
+            if (action==='play') {
               this.mode='arena';
               this.menu.enterBreakaway();
             }
-            this.ctx.clash.leaveWarmup(retry);
+            this.ctx.clash.leaveWarmup(action);
           }
           e.preventDefault();
           e.stopPropagation();

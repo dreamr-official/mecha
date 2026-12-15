@@ -286,7 +286,7 @@ export class Menu {
       copy.hidden = this.mode === 'practice' || (this.mode !== 'sandbox' && !this.host.clashInvite());
       hint.textContent = this.host.inLobby() ? 'Send this link to up to two friends. Resume to see who joined. The host presses Enter to begin.'
         : this.mode === 'practice' ? 'Run paused. Steer with arrows or WASD. Shift boosts, X slows down. Press R in flight to start over.'
-        : this.mode === 'warmup' ? 'Warm-up paused. Hold F to chase Ember. Fire with click or Space when you see amber brackets. R restarts. Enter skips to Breakaway.'
+        : this.mode === 'warmup' ? 'Hold F to chase Ember. Fire with click or Space on amber brackets. G drops flares. R retries. H switches between warm-up and Ace Duel. Enter starts Breakaway.'
         : this.mode === 'arena' ? `${this.host.clashInvite() ? 'Live match continues.' : 'Breakaway.'} Red arc points to your attacker. Hold F to chase, release to steer. Hold Space on amber brackets. Q / E rolls, X tightens turns. Hold T + 1–8 to pin. Hits +10, downs +100, SOS +180. Chain passages: +125, +250, then +375.`
         : this.mode === 'clash' ? `${this.host.clashInvite() ? 'Live match continues.' : 'Last Light.'} +10 per hit, +100 per takedown, +45 every two seconds in front. Close pass +65 and one boost bar. First to a relay +120. First to the uplink +300. Cross alive to qualify.`
         : 'The sky does not stop while you are here. Your aircraft holds its last heading.';
