@@ -2,7 +2,7 @@ import { Vector3, type PerspectiveCamera } from 'three';
 import {
   BRIEFING_SECONDS, CROSSINGS, EXTRACTION_BONUS, HEAT_SECONDS, RELAYS, RELAY_BONUS, UPLINK,
   LAKE_LEVEL, RESCUE_BONUS, RESCUE_HEIGHT, rescueBeacon, PASSAGES, passageAward, stageIndex, STAGES,
-  SKIM_STEP, skimAward,
+  SKIM_STEP, SKIM_HEIGHT, SKIM_LIMIT, skimAward, overWater, arenaSpeed,
   OUTCROPS, RECOVERY, SIGNAL_LANES, SIGNALS_REQUIRED, signalWidth, clamp, clashPos, courseDistance, rockfall, standings, station,
 } from '@mach/shared';
 import type { CanyonClash } from '../../flight/CanyonClash';
@@ -377,17 +377,31 @@ export function drawClash(g: CanvasRenderingContext2D, width: number, height: nu
       if (chase && target<0 && !me.hot && !me.incoming) text('WAIT FOR AMBER BRACKETS',cx,h-83,12,white);
       if (prompt) text(prompt,cx,h-62,14,chase || attacker || target<0 ? mint : amber);
     }
-    if (me.skim>0 && !me.dead && !controls.routeMap) {
+    const blue='#75edff';
+    const lakeHint=battle.cues.lakeHint(time);
+    const lakeHUD=!warmup && !me.dead && !controls.routeMap;
+    if (lakeHUD && me.skim>0) {
       const award=skimAward(me.skim);
-      const blue='#75edff';
       const up=pad ? 'STICK UP' : mouse ? controls.settings.invertMouseY ? 'MOUSE DOWN' : 'MOUSE UP' : 'W';
-      const hint=award ? `${up}  PULL UP FOR +${award}` : `SKIM  ${Math.floor(me.skim)} / ${SKIM_STEP} M`;
-      text(hint,26,100,12,blue,'left',212);
+      const look=arenaSpeed(me)*1.25;
+      const shore=!overWater(me.x+Math.sin(me.az)*look,me.z-Math.cos(me.az)*look);
+      const action=me.y>SKIM_HEIGHT ? 'KEEP CLIMBING' : shore ? 'PULL UP NOW' : 'PULL UP';
+      const hint=award ? `${up}  ${action} +${award}` : `SKIM  ${Math.floor(me.skim)} / ${SKIM_STEP} M`;
+      text(hint,26,100,12,shore && award ? amber : blue,'left',212);
       for (let i=0;i<3;i++) {
         g.fillStyle='#152133';
         g.fillRect(26+i*58,112,54,4);
         g.fillStyle=blue;
         g.fillRect(26+i*58,112,54*clamp(me.skim/SKIM_STEP-i,0,1),4);
+      }
+    } else if (lakeHUD && lakeHint) {
+      text(lakeHint,26,100,12,amber,'left',212);
+    } else if (lakeHUD && !attacker && !chase && !me.shield && battle.pin<0) {
+      if (me.skims===SKIM_LIMIT && me.y<=SKIM_HEIGHT && overWater(me.x,me.z))
+        text('LAKE RUNS COMPLETE',26,100,12,blue,'left');
+      else if (stage===0 && time<3 && !me.skims && overWater(me.x+300*Math.sin(me.az),me.z-300*Math.cos(me.az))) {
+        const dive=pad ? 'STICK DOWN' : mouse ? controls.settings.invertMouseY ? 'MOUSE UP' : 'MOUSE DOWN' : 'S';
+        text(`${dive}   DIVE TO SKIM`,26,100,12,blue,'left',212);
       }
     }
     if (!attacker && !me.dead && target<0 && guide) {

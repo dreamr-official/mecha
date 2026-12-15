@@ -4,6 +4,20 @@ import { bearing, FlightCues } from './FlightCues';
 
 const hit=(slot:number,target=0):ClashEvent=>({type:'pulse',slot,target,shot:1,origin:[0,0,0],end:[0,0,0]});
 
+it('keeps lake coaching local and temporary without replacing the attacker',()=>{
+  const cues=new FlightCues();
+  const frame=new Clash(true).frame();
+  cues.event(hit(2),frame,0);
+  cues.event({type:'skimMiss',slot:1,reason:'short'},frame,0);
+  expect(cues.lakeHint(0)).toBe('');
+  cues.event({type:'skimMiss',slot:0,reason:'shore'},frame,0);
+  expect(cues.lakeHint(1)).toContain('SHORE');
+  expect(cues.attacker(frame,frame.pack[0])).toBe(frame.pack[2]);
+  expect(cues.lakeHint(2)).toBe('');
+  cues.reset();
+  expect(cues.lakeHint(0)).toBe('');
+});
+
 it('starts with the bracketed pilot unless hit, then keeps focus until release',()=>{
   const game=new Clash(true);
   game.seat(0,'ACE');

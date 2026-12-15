@@ -325,6 +325,7 @@ export class CanyonClash {
 
   private effect(e: ClashEvent) {
     this.cues.event(e,this.frame,this.slot);
+    if (e.type==='skimMiss') return;
     const { events } = this.ctx;
     const p = this.planes[e.slot];
     const id = p.id;
@@ -335,7 +336,8 @@ export class CanyonClash {
     } else if (e.type === 'skim') {
       if (p.local) {
         events.emit('ui',{cue:'ignite'});
-        this.notice(`LAKE RUN ${this.me.skims}/${SKIM_LIMIT}   +${e.points}`,1.2);
+        const boost=this.me.reserve>=.999 ? 'BOOST FULL' : '+1 BOOST BAR';
+        this.notice(`LAKE RUN ${this.me.skims}/${SKIM_LIMIT}   +${e.points}   /   ${boost}`,1.4);
       }
     } else if (e.type === 'relay') {
       const finish = e.index === RELAYS.length;

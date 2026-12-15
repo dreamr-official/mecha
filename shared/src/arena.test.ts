@@ -32,11 +32,12 @@ it('requires open water, a clean pull-up and an unused run each time',()=>{
   for (const f of game.pack) game.seat(f.slot,'PLAYER');
   const me=game.pack[0];
   const inputs=new Map([[0,{...idle(),pitch:1}]]);
-  for (const invalid of [{shield:.4},{z:-9400},{skim:95},{el:-.25}]) {
+  for (const [reason,invalid] of Object.entries({shield:{shield:.4},shore:{z:-9400},short:{skim:95},level:{el:-.25}})) {
     Object.assign(me,{x:135,y:65,z:-12400,shield:0,skim:190,el:.6,...invalid});
     game.step(inputs,dt);
     expect(me.skim).toBe(0);
     expect(me.points).toBe(0);
+    expect(game.frame().events).toContainEqual({type:'skimMiss',reason,slot:0});
   }
   Object.assign(me,{x:135,y:38,z:-12400,skims:SKIM_LIMIT});
   for(let i=0;i<TICK_RATE;i++) game.step(new Map(),dt);
@@ -44,6 +45,22 @@ it('requires open water, a clean pull-up and an unused run each time',()=>{
   expect(me.points).toBe(0);
   game.restart();
   expect(game.pack[0].skims).toBe(0);
+});
+
+it('lets a pilot bank three times but not farm a fourth on the same lake',()=>{
+  const game=new Clash(true);
+  for (const f of game.pack) game.seat(f.slot,'PILOT');
+  const me=game.pack[0];
+  const stick={...idle(),pitch:-1};
+  const inputs=new Map([[0,stick]]);
+  for (let tick=0;tick<9*TICK_RATE;tick++) {
+    stick.pitch=me.skim>=105 || (stick.pitch>0 && me.skim>0) || tick>=8*TICK_RATE ? 1 : -1;
+    game.step(inputs,dt);
+    if (tick===8*TICK_RATE) expect(me).toMatchObject({skims:3,skim:0,points:180});
+  }
+  expect(me.skims).toBe(3);
+  expect(game.events.filter(e=>e.type==='skim')).toHaveLength(3);
+  expect(me.points).toBe(180);
 });
 
 it('keeps chase brackets and scoring on one eligible pilot even when another crosses the center',()=>{

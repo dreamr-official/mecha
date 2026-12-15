@@ -10,6 +10,7 @@ export const RESCUE_BONUS = 180;
 export const RESCUE_RADIUS = 165;
 export const RESCUE_HEIGHT = LAKE_LEVEL + 145;
 export const SKIM_HEIGHT = LAKE_LEVEL + 27;
+export const BANK_HEIGHT = LAKE_LEVEL + 45;
 export const SKIM_STEP = 100;
 export const SKIM_LIMIT = 3;
 export const skimAward = (meters:number) => 60*clamp(Math.floor(meters/SKIM_STEP),0,3);

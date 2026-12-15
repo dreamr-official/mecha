@@ -1,4 +1,4 @@
-import { clamp, clashPos, passageSteering, rival, type ClashEvent, type ClashFrame, type Fighter, type Stick } from '@mach/shared';
+import { clamp, clashPos, passageSteering, rival, SKIM_STEP, type ClashEvent, type ClashFrame, type Fighter, type Stick } from '@mach/shared';
 
 const directions = ['AHEAD','FRONT RIGHT','RIGHT','REAR RIGHT','BEHIND','REAR LEFT','LEFT','FRONT LEFT'];
 
@@ -20,6 +20,11 @@ export class FlightCues {
   chasing=-1;
   streak=0;
   lastHit=-Infinity;
+  private lakeMiss?: {until:number; label:string};
+
+  lakeHint(time:number) {
+    return this.lakeMiss && time<this.lakeMiss.until ? this.lakeMiss.label : '';
+  }
 
   reset(held=false) {
     this.hits.clear();
@@ -28,10 +33,19 @@ export class FlightCues {
     this.held=held;
     this.streak=0;
     this.lastHit=-Infinity;
+    this.lakeMiss=undefined;
   }
 
   event(e:ClashEvent,frame:ClashFrame,slot:number) {
-    if (e.type==='down' || e.type==='return') {
+    if (e.type==='skimMiss' && e.slot===slot) {
+      const label={
+        shore:'SHORE  /  PULL UP EARLIER', short:`TOO SHORT  /  SKIM ${SKIM_STEP} M`,
+        level:'KEEP CLIMBING TO BANK', shield:'SHIELD  /  RUN CANCELLED',
+      }[e.reason];
+      this.lakeMiss={until:frame.time+1.8,label};
+    } else if (e.type==='skim' && e.slot===slot) {
+      this.lakeMiss=undefined;
+    } else if (e.type==='down' || e.type==='return') {
       this.hits.delete(e.slot);
       if (this.chasing===e.slot) this.chasing=-1;
       if (e.slot===slot) {
