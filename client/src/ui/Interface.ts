@@ -117,7 +117,7 @@ export class Interface implements System {
   private beginLaunch() {
     this.hangar.startLaunch();
     // Wake the server while the catapult charges.
-    if (!this.ctx.canyon) this.session.prewarm();
+    if (!this.ctx.canyon && this.mode!=='warmup') this.session.prewarm();
     this.setPhase('launch');
     this.cue('power');
   }
@@ -143,7 +143,8 @@ export class Interface implements System {
     // The session places the aircraft at its launch point (fast, level, afterburner) and joins as it
     // leaves the hangar, so the server spawns it now and not mid-sequence.
     // The pilot flies solo until, or unless, the room answers.
-    if (this.mode === 'clash' || this.mode === 'arena') ctx.clash = new CanyonClash(ctx, this.friends, this.mode==='arena');
+    if (this.mode === 'clash' || this.mode === 'arena' || this.mode==='warmup')
+      ctx.clash = new CanyonClash(ctx, this.friends, this.mode!=='clash', this.mode==='warmup');
     else if (ctx.canyon) ctx.canyon.place(ctx.player!.flight);
     else this.session.connect();
     this.fade.color = WHITE;
@@ -178,6 +179,19 @@ export class Interface implements System {
       const flying = this.phase === 'flight' && !this.paused;
       if (e.type === 'keydown') {
         const run = this.ctx.canyon;
+        if (flying && this.ctx.clash?.warmup && ['KeyR','Enter','NumpadEnter'].includes(e.code)) {
+          if (!e.repeat) {
+            const retry=e.code==='KeyR';
+            if (!retry) {
+              this.mode='arena';
+              this.menu.enterBreakaway();
+            }
+            this.ctx.clash.leaveWarmup(retry);
+          }
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
         if (flying && this.ctx.clash?.lobby && (e.code === 'Enter' || e.code === 'NumpadEnter')) {
           if (!e.repeat) this.ctx.clash.startHeat();
           e.preventDefault();

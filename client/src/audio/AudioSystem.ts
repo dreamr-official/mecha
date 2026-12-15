@@ -403,7 +403,7 @@ export class AudioSystem implements System {
     const time = battle?.frame.time ?? 0;
     const ending = !!battle?.finished && (battle.arena || battle.me.extracted) &&
       battle.frame.pack.every(p => p===battle.me || standings(battle.me,p)<0);
-    const story = flying && battle && !battle.lobby && !battle.paused &&
+    const story = flying && battle && !battle.warmup && !battle.lobby && !battle.paused &&
       (battle.solo || battle.status==='LIVE') && (time<0 || ending);
     const offset = BRIEFING_SECONDS + (ending ? 0 : time);
     if (this.radio && (!story || this.radio.ending!==ending ||

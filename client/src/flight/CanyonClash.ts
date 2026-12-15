@@ -13,6 +13,7 @@ import { OFFLINE } from '../ui/session';
 import { BattleScene } from './BattleScene';
 import { ClashPlayback } from './ClashPlayback';
 import { FlightCues } from './FlightCues';
+import { Warmup } from './Warmup';
 import { nextPin, recordFinish } from './BreakawayLog';
 import { PASSAGES, passageAward } from '@mach/shared';
 
@@ -51,7 +52,8 @@ export class CanyonClash {
   }
   get me() { return this.frame.pack[this.slot]; }
   get target() { return rival(this.me, this.frame.pack, this.planes.map(p => p.flight.pos),this.frame.time,this.frame.round); }
-  get finished() { return this.frame.time >= HEAT_SECONDS; }
+  get warmup() { return this.sim instanceof Warmup ? this.sim : undefined; }
+  get finished() { return this.warmup?.finished ?? this.frame.time >= HEAT_SECONDS; }
   get solo() { return this.offline; }
   get canSkip() {
     return this.frame.time < -COUNTDOWN_SECONDS && (this.solo || this.frame.director===this.slot);
@@ -65,14 +67,27 @@ export class CanyonClash {
     return this.room ? `${location.origin}${location.pathname}?clash=${encodeURIComponent(this.room.roomId)}${this.arena ? '&arena=1' : ''}` : '';
   }
 
-  constructor(private ctx: GameContext, private friends = false, readonly arena = false) {
-    this.sim = new Clash(arena);
+  constructor(private ctx: GameContext, private friends = false, readonly arena = false, warmup=false) {
     this.scene = new BattleScene(ctx,arena);
-    this.sim.beginBriefing();
-    this.sim.seat(0, ctx.player!.name, ctx.player!.aircraft);
+    this.begin(warmup);
+  }
+
+  private begin(warmup:boolean) {
+    this.sim=warmup ? new Warmup() : new Clash(this.arena);
+    this.offline=warmup || OFFLINE;
+    this.status=warmup ? 'WARM-UP' : this.solo ? 'SOLO' : 'LOADING';
+    if (!warmup) this.sim.beginBriefing();
+    this.sim.seat(0, this.ctx.player!.name, this.ctx.player!.aircraft);
     this.frame = this.sim.frame();
     this.seat(0);
     this.pose();
+  }
+
+  leaveWarmup(retry:boolean) {
+    if (!this.warmup) return;
+    this.resetEffects();
+    controls.cursor.active=false;
+    this.begin(retry);
   }
 
   startHeat() {
@@ -97,7 +112,7 @@ export class CanyonClash {
   }
 
   private seat(slot: number) {
-    if (this.planes.length && this.slot === slot) return;
+    if (this.planes.length===this.frame.pack.length && this.slot === slot) return;
     const ctx = this.ctx;
     for (const p of this.planes) {
       if (p.local) continue;
@@ -188,6 +203,7 @@ export class CanyonClash {
 
   restart() {
     if (!this.solo) return;
+    if (this.warmup) return this.leaveWarmup(true);
     this.sim.restart();
     this.frame = this.sim.frame();
     this.resetEffects();
@@ -204,6 +220,8 @@ export class CanyonClash {
   step(dt: number) {
     if (this.paused && this.solo) return;
     const { roll, pitch, boost, brake, fire, missile, flare } = this.ctx.input;
+    if (this.warmup && (this.finished || (!this.frame.time && !controls.chase && !fire && !missile &&
+      !boost && !brake && (controls.cursor.active || (!roll && !pitch))))) return;
     const stick = this.paused ? idle() : { roll, pitch, boost, brake, fire, missile, flare, cursor:controls.cursor.active, dodge:this.ctx.input.yaw };
     if (this.arena) this.cues.assist(this.frame,this.me,stick,controls.chase,
       !!(this.paused || this.finished || this.lobby || controls.routeMap || roll || pitch));
@@ -238,7 +256,7 @@ export class CanyonClash {
     const { time, pack, round } = this.frame;
     if (this.arena) {
       if (this.pin>=0 && (this.me.passages & (1<<this.pin))) this.pin=-1;
-      if (this.finished && this.records?.round!==round) this.records=recordFinish(round,this.me,this.records);
+      if (!this.warmup && this.finished && this.records?.round!==round) this.records=recordFinish(round,this.me,this.records);
     }
     for (const f of pack) {
       const p = this.planes[f.slot];

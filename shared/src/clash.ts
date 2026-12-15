@@ -1,5 +1,5 @@
 import { lineOfSight } from './combat';
-import { arenaBot, arenaPosition, arenaSpawn, arenaTarget, flyArena, forward, inRescueZone, rescueBeacon, RESCUE_BONUS, stageIndex } from './arena';
+import { arenaBot, arenaPosition, arenaSpawn, arenaTarget, flyArena, forward, inRescueZone, rescueBeacon, RESCUE_BONUS, stageIndex, type Beacon } from './arena';
 import { CROSSINGS, crossingHit, sceneryBlocksView } from './crossings';
 import { OUTCROPS, THREAD_BONUS, clearance } from './outcrops';
 import { clamp, damp, v3, type Vec3 } from './math';
@@ -255,7 +255,7 @@ export class Clash {
   events: ClashEvent[] = [];
   private shot = 0;
   private bonus = 2;
-  private claimed = 0;
+  protected claimed = 0;
 
   get finished() { return this.time >= HEAT_SECONDS; }
 
@@ -375,6 +375,10 @@ export class Clash {
     f.closest = 100;
   }
 
+  protected botInput(f:Fighter,beacon?:Beacon) {
+    return this.arena ? arenaBot(f,this.pack,this.time,this.round,beacon) : bot(f,this.time,this.pack,this.round);
+  }
+
   step(inputs: Map<number, Stick>, dt: number) {
     if (this.finished) return;
     if (this.time < 0) {
@@ -384,8 +388,7 @@ export class Clash {
     const previous = this.pack.map(f => station(this.time, f));
     this.time = Math.min(HEAT_SECONDS, this.time + dt);
     const beacon = this.arena ? rescueBeacon(this.time,this.round,this.claimed) : undefined;
-    const sticks = this.pack.map(f => f.human ? inputs.get(f.slot) ?? idle() :
-      this.arena ? arenaBot(f,this.pack,this.time,this.round,beacon) : bot(f, this.time,this.pack,this.round));
+    const sticks = this.pack.map(f => f.human ? inputs.get(f.slot) ?? idle() : this.botInput(f,beacon));
     const rocks = this.arena ? [] : rockfall(this.time);
     const flow = this.pack.map(f => formationFlow(f, this.pack, this.time));
     for (const f of this.pack) {

@@ -4,6 +4,8 @@ Cinematic aerial combat over DUST, for one to three pilots in a desktop WebGL 2 
 
 ## First flight: Breakaway
 
+**New pilot?** Choose **Learn to play · 1v1**. Take down Ember in a solo warm-up before joining a real heat. The clock waits for you. Hold **F** to follow Ember, then hold **Space** while the amber brackets are visible. **R** retries immediately. **Enter** takes you into four-pilot Breakaway. Warm-ups never count toward Cup records.
+
 Press **Enter**. The opening radio story lasts one minute. Press **Enter** again to skip to the launch countdown (host only in multiplayer). Rematches go straight to the fight.
 
 Fly anywhere for 78 seconds. Turn back over Mirror Lake, climb over the ridge or dive through the arches. The radar turns with you. Move the mouse away from the center to turn, back to center to level out, or use **WASD**. Hold **X** to turn tighter, **Shift** to boost. **Q/E** rolls left/right for one boost bar. Hold **click** or **Space** with a rival in amber brackets. Most points wins: +10 per hit and +100 per takedown.

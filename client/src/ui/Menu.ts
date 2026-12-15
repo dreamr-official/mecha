@@ -12,7 +12,7 @@ import { getSettings, onSettings, updateSettings, type QualityLevel, type Settin
 
 export type MenuScreen = 'title' | 'hangar' | 'launch' | 'flight' | 'pause';
 
-export type FlightMode = 'sandbox' | 'practice' | 'clash' | 'arena';
+export type FlightMode = 'sandbox' | 'practice' | 'clash' | 'arena' | 'warmup';
 export interface MenuHost {
   session: SessionAdapter;
   cue(cue: UiCue): void;
@@ -134,12 +134,14 @@ export class Menu {
     const lede = h('p.lede.rise', { style: '--i:6' });
     if (invited) lede.append('You have been invited to flight ', h('b.num', this.plan.room), '. Pick an aircraft and launch to join.');
     else lede.append(OFFLINE ? 'You against three AI rivals. ' : clashInvite ? 'Your flight is waiting. ' : 'Four jets. Up to three human pilots. ',
-      arena ? 'Free for all. Fly anywhere. ' : 'Take two signals and cross the summit alive. ',h('b','Highest score wins. '),
-      'Steer with ',h('b','mouse or WASD'),arena ? ' or hold F to chase. ' : '. ',
-      'Fire with ',h('b','click or Space'),' and boost with ',h('b','Shift'),'.');
+      arena ? 'Fly anywhere. ' : 'Take two signals and cross the summit alive. ',h('b','Highest score wins. '),
+      h('br'), 'Steer with ',h('b','mouse or WASD'),arena ? ' or hold ' : '.',arena ? h('b','F to chase.') : '',
+      ' Fire with ',h('b','click or Space'),'.');
     const el = h('section.screen.title',
       this.topbar(false),
       h('div.block', wordmark(9), lede, h('div.actions.rise', { style: '--i:8' }, enter,
+        !invited && !clashInvite && this.button('learn', 'Learn to play  ·  1v1', () => { this.mode = 'warmup'; this.commit(); })),
+        h('div.modes.rise', { style: '--i:9' },
         !OFFLINE && !invited && this.button('textbtn', 'Host friends', () => { this.mode = 'arena'; this.commit(true); }),
         !invited && !clashInvite && this.button('textbtn', 'Last Light · Race', () => { this.mode = 'clash'; this.commit(); }),
         !invited && this.button('textbtn', 'Ring practice', () => { this.mode = 'practice'; this.commit(); }),
@@ -236,6 +238,7 @@ export class Menu {
   private renderLink() {
     if (this.mode !== 'sandbox') {
       this.link.textContent = this.mode === 'practice' ? 'Canyon Run   /   Arrows to steer   /   Shift to boost'
+        : this.mode === 'warmup' ? 'Warm-up   /   Solo   /   Take down Ember'
         : this.mode === 'arena' ? 'Breakaway   /   Free for all   /   78 seconds'
         : 'Last Light   /   Take the relays   /   Reach the uplink';
       if (this.mode !== 'practice') this.refreshInvite();
@@ -265,6 +268,11 @@ export class Menu {
     this.launchTrack.style.setProperty('--p', progress.toFixed(3));
   }
 
+  enterBreakaway() {
+    this.mode='arena';
+    this.renderLink();
+  }
+
   private refreshInvite = () => {};
   private buildPause() {
     const item = (label: string, key: string, fn: () => void) => {
@@ -278,6 +286,7 @@ export class Menu {
       copy.hidden = this.mode === 'practice' || (this.mode !== 'sandbox' && !this.host.clashInvite());
       hint.textContent = this.host.inLobby() ? 'Send this link to up to two friends. Resume to see who joined. The host presses Enter to begin.'
         : this.mode === 'practice' ? 'Run paused. Steer with arrows or WASD. Shift boosts, X slows down. Press R in flight to start over.'
+        : this.mode === 'warmup' ? 'Warm-up paused. Hold F to chase Ember. Fire with click or Space when you see amber brackets. R restarts. Enter skips to Breakaway.'
         : this.mode === 'arena' ? `${this.host.clashInvite() ? 'Live match continues.' : 'Breakaway.'} Red arc points to your attacker. Hold F to chase, release to steer. Hold Space on amber brackets. Q / E rolls, X tightens turns. Hold T + 1–8 to pin. Hits +10, downs +100, SOS +180. Chain passages: +125, +250, then +375.`
         : this.mode === 'clash' ? `${this.host.clashInvite() ? 'Live match continues.' : 'Last Light.'} +10 per hit, +100 per takedown, +45 every two seconds in front. Close pass +65 and one boost bar. First to a relay +120. First to the uplink +300. Cross alive to qualify.`
         : 'The sky does not stop while you are here. Your aircraft holds its last heading.';
