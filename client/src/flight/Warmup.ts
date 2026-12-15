@@ -20,6 +20,8 @@ export class Warmup extends Clash {
     return stick;
   }
 
+  protected override lakeRun() {}
+
   override step(inputs:Map<number,Stick>,dt:number) {
     if (this.finished) return;
     const before=this.events.length;

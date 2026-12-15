@@ -1,5 +1,5 @@
 import type { GameContext, System } from '../core/types';
-import { clamp, LAKE_LEVEL, overWater } from '@mach/shared';
+import { clamp, SKIM_HEIGHT, overWater } from '@mach/shared';
 import { quality } from '../fx/quality';
 import { atmosphere, makeNoiseTexture } from './atmosphere';
 import { Sky } from './Sky';
@@ -27,6 +27,7 @@ export class DustWorld implements System {
   private front!: Front;
   private data!: TerrainData;
   private shadowTex: import('three').Texture | null = null;
+  private uploads: THREE.Texture[] = [];
 
   async init(ctx: GameContext): Promise<void> {
     const { renderer, scene } = ctx;
@@ -77,6 +78,13 @@ export class DustWorld implements System {
     this.boulders = new Boulders(q.scatterDensity);
     scene.add(this.boulders.group);
 
+    ctx.events.on('phase',({phase})=>{
+      if (phase!=='launch') return;
+      for (const set of [textures,structureTextures]) this.uploads.push(set.albedo,set.normal,set.arm);
+      this.uploads.push(data.shaftTex,this.forest.shade);
+      if (this.shadowTex) this.uploads.push(this.shadowTex);
+    });
+
     quality.onChange((s) => {
       this.terrain.setOptions({ lodRange: s.terrainLodRange, detail: s.terrainDetail, simple: s.terrainSimple, far: s.terrainFar, drawDistance: s.drawDistance });
       this.structures.setDensity(s.scatterDensity);
@@ -95,13 +103,16 @@ export class DustWorld implements System {
   }
 
   update(ctx: GameContext) {
+    // Spread the large texture-array uploads over the catapult sequence.
+    const texture=this.uploads.shift();
+    if (texture) ctx.renderer.initTexture(texture);
     if (ctx.clash && ctx.player) this.front.update(ctx.camera.position,ctx.clash.frame.time,-ctx.player.flight.pos[2],ctx.clash.arena);
     const wake: THREE.Vector4 = this.terrain.material.uniforms.uSkimmer.value;
     wake.w = 0;
     if (ctx.player && ctx.player.hp > 0) {
       const {pos: [x,y,z], vel} = ctx.player.flight;
-      if (y < LAKE_LEVEL + 27 && overWater(x,z)) {
-        const strength = clamp((LAKE_LEVEL + 27 - y) / 18, 0, 1);
+      if (y < SKIM_HEIGHT && overWater(x,z)) {
+        const strength = clamp((SKIM_HEIGHT - y) / 18, 0, 1);
         wake.set(x, z, Math.atan2(vel[0], -vel[2]), strength * clamp(Math.hypot(vel[0],vel[2])/100,0,1));
       }
     }

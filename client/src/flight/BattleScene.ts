@@ -27,8 +27,9 @@ export class BattleScene {
   private pose = new THREE.Object3D();
   private last = -1;
   private impacted = new Set<number>();
+  private passages?: ReturnType<typeof addPassages>;
 
-  constructor(private ctx: GameContext, private arena=false) {
+  constructor(private ctx: GameContext, readonly arena:boolean) {
     this.route = new MissionRoute(ctx.scene,arena);
     const load = (kind: string) => {
       const map = new THREE.TextureLoader().load(`/assets/textures/cliff_side/cliff_side_${kind}_1k.webp`);
@@ -40,7 +41,7 @@ export class BattleScene {
     map.colorSpace = THREE.SRGBColorSpace;
     const normalMap = load('normal_gl');
     this.outcrops = new Outcrops(ctx.scene,normalMap);
-    if (arena) addPassages(ctx.scene,map,normalMap);
+    if (arena) this.passages=addPassages(ctx.scene,map,normalMap);
     const material = new THREE.MeshStandardMaterial({ map, normalMap, roughness: 0.9 });
     this.rocks = new THREE.InstancedMesh(stone(), material, ROCKS_PER_SLIDE);
     this.rocks.count = 0;
@@ -48,7 +49,13 @@ export class BattleScene {
     ctx.scene.add(this.rocks);
   }
 
+  // Build one mountain per hangar frame; finish synchronously before the first flight pose.
+  prepare() {
+    if (this.passages?.next().done) this.passages=undefined;
+  }
+
   update(time: number, round: number, claimed:number) {
+    while (this.passages) this.prepare();
     if (time === this.last) return;
     if (time < this.last) this.impacted.clear();
     this.last = time;

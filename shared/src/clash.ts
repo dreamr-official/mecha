@@ -1,5 +1,8 @@
 import { lineOfSight } from './combat';
-import { arenaBot, arenaPosition, arenaSpawn, arenaTarget, flyArena, forward, inRescueZone, rescueBeacon, RESCUE_BONUS, stageIndex, type Beacon } from './arena';
+import {
+  arenaBot, arenaPosition, arenaSpawn, arenaTarget, flyArena, forward, inRescueZone, rescueBeacon, RESCUE_BONUS,
+  SKIM_HEIGHT, SKIM_LIMIT, SKIM_STEP, skimAward, stageIndex, type Beacon,
+} from './arena';
 import { CROSSINGS, crossingHit, sceneryBlocksView } from './crossings';
 import { OUTCROPS, THREAD_BONUS, clearance } from './outcrops';
 import { clamp, damp, v3, type Vec3 } from './math';
@@ -40,7 +43,7 @@ function fighter(slot: number, arena=false,round=1) {
     slot, name: names[slot], aircraft: aircraft[slot], human: false, hp: 100, points: 0, kills: 0, dead: 0, shield: 0,
     relays: 0, signals: 0, extracted: false, firstOut: false,
     brushes: 0, scrape: 0, closest: 100, passages:0, entrance:0, chain:0,
-    spin:0, spinDir:0, held:false, passCooldown:0,
+    spin:0, spinDir:0, held:false, passCooldown:0, skims:0,
     ahead: slot * 62 - 92, side: [0, -26, 22, 4][slot], lift: [0, 8, -7, 18][slot],
     dx: 0, dy: 0, thrust: 0, reserve: 1, drafting: false, cooldown: 0, heat: 0, hot: false, skim: 0,
     seeker: 0, flare: 0, incoming: 0, source: -1, mid: 0, brakeTime: 0, inputTick: 0,
@@ -56,6 +59,7 @@ export type ClashEvent =
   | { type: 'return'; slot: number }
   | { type: 'relay'; slot: number; index: number }
   | { type: 'rescue'; slot: number }
+  | { type: 'skim'; slot:number; points:number }
   | { type: 'signal'; slot: number; secured: boolean }
   | { type: 'pass'; slot:number; target:number }
   | { type: 'collision'; slot: number; index: number; pos: Vec3 }
@@ -325,11 +329,31 @@ export class Clash {
     }
   }
 
+  protected lakeRun(f:Fighter, previous:Vec3) {
+    if (f.skims>=SKIM_LIMIT) return;
+    if (!f.skim && f.y>SKIM_HEIGHT) return;
+    if (f.dead || f.shield || !overWater(f.x,f.z)) {
+      f.skim=0;
+    } else if (f.y<=SKIM_HEIGHT) {
+      f.skim=Math.min(3*SKIM_STEP,f.skim+Math.hypot(f.x-previous[0],f.z-previous[2]));
+    } else if (f.skim<SKIM_STEP || f.el<=0) {
+      f.skim=0;
+    } else if (f.y>=LAKE_LEVEL+45) {
+      const points=skimAward(f.skim);
+      f.points+=points;
+      f.skims++;
+      f.skim=0;
+      f.reserve=Math.min(1,f.reserve+.25);
+      this.events.push({type:'skim',slot:f.slot,points});
+    }
+  }
+
   private hurt(f: Fighter, amount: number, pos: Vec3, from?: Fighter) {
     if (f.dead || f.shield) return;
     f.hp = Math.max(0, f.hp - amount);
     if (from && !from.extracted) from.points += 10;
     if (f.hp) return;
+    f.skim=0;
     f.entrance=0;
     f.chain=0;
     if (from && !from.extracted) {
@@ -443,13 +467,17 @@ export class Clash {
           f.thrust = -1;
         }
       }
-      if (this.arena && !f.dead) this.traverse(f,from);
-      const skimming = !this.arena && !f.dead && pos[2] <= -12000 && pos[2] >= -15000 &&
-        pos[1] <= LAKE_LEVEL + 27 && overWater(pos[0], pos[2]);
-      f.skim = skimming ? f.skim + dt : 0;
-      if (f.skim >= 1) {
-        f.points += 15;
-        f.skim -= 1;
+      if (this.arena) {
+        if (!f.dead) this.traverse(f,from);
+        this.lakeRun(f,from);
+      } else {
+        const skimming = !f.dead && pos[2] <= -12000 && pos[2] >= -15000 &&
+          pos[1] <= SKIM_HEIGHT && overWater(pos[0], pos[2]);
+        f.skim = skimming ? f.skim + dt : 0;
+        if (f.skim >= 1) {
+          f.points += 15;
+          f.skim -= 1;
+        }
       }
     }
     const positions = this.pack.map(f => clashPos(this.time, f));

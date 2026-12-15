@@ -1,12 +1,50 @@
 import { expect, it } from 'vitest';
 import { Clash, clashPos, HEAT_SECONDS,idle } from './clash';
-import { arenaSpawn, arenaTarget, forward, BEACONS, RESCUE_BONUS, RESCUE_HEIGHT, rescueBeacon } from './arena';
+import { arenaSpawn, arenaTarget, forward, BEACONS, RESCUE_BONUS, RESCUE_HEIGHT, rescueBeacon, skimAward, SKIM_LIMIT } from './arena';
 import { passageAt } from './passages';
 import { overWater } from './terrain';
 import { hitsWorld } from './structures';
 import { TICK_RATE } from './protocol';
 
 const dt=1/TICK_RATE;
+
+it('builds a lake run from spawn, banks it only after pulling up and preserves it on disconnect',()=>{
+  const game=new Clash(true);
+  for (const f of game.pack) game.seat(f.slot,'PLAYER');
+  const stick={...idle(),pitch:-1,boost:true};
+  const inputs=new Map([[0,stick]]);
+  for(let i=0;i<3*TICK_RATE;i++) game.step(inputs,dt);
+  expect(game.pack[0]).toMatchObject({skim:300,skims:0,points:0});
+  const copy=new Clash(true);
+  copy.continueSolo(game.frame(),0);
+  stick.pitch=1;
+  for (const m of [game,copy]) {
+    for(let i=0;i<TICK_RATE;i++) m.step(inputs,dt);
+    expect(m.pack[0]).toMatchObject({skim:0,skims:1,points:180});
+    expect(m.pack[0].reserve).toBeCloseTo(.25);
+    expect(m.events.filter(e=>e.type==='skim')).toEqual([{type:'skim',slot:0,points:180}]);
+  }
+});
+
+it('requires open water, a clean pull-up and an unused run each time',()=>{
+  expect([99,100,199,200,300,400].map(skimAward)).toEqual([0,60,60,120,180,180]);
+  const game=new Clash(true);
+  for (const f of game.pack) game.seat(f.slot,'PLAYER');
+  const me=game.pack[0];
+  const inputs=new Map([[0,{...idle(),pitch:1}]]);
+  for (const invalid of [{shield:.4},{z:-9400},{skim:95},{el:-.25}]) {
+    Object.assign(me,{x:135,y:65,z:-12400,shield:0,skim:190,el:.6,...invalid});
+    game.step(inputs,dt);
+    expect(me.skim).toBe(0);
+    expect(me.points).toBe(0);
+  }
+  Object.assign(me,{x:135,y:38,z:-12400,skims:SKIM_LIMIT});
+  for(let i=0;i<TICK_RATE;i++) game.step(new Map(),dt);
+  expect(me.skim).toBe(0);
+  expect(me.points).toBe(0);
+  game.restart();
+  expect(game.pack[0].skims).toBe(0);
+});
 
 it('keeps chase brackets and scoring on one eligible pilot even when another crosses the center',()=>{
   const game=new Clash(true);

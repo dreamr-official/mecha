@@ -523,10 +523,12 @@ export class AudioSystem implements System {
     }
     this.lastPassages=me?.brushes ?? 0;
     this.lastRescues=me?.signals ?? 0;
-    if (battle?.finished && this.resultRound!==battle.frame.round) {
+    if (!battle?.finished) this.resultRound=0;
+    else if (this.resultRound!==battle.frame.round) {
       this.resultRound=battle.frame.round;
       this.lastBolt=-1;
-      const won=(battle.arena || battle.me.extracted) && battle.frame.pack.every(f=>f===battle.me || standings(battle.me,f)<0);
+      const won=battle.warmup ? battle.warmup.finishTime>0 :
+        (battle.arena || battle.me.extracted) && battle.frame.pack.every(f=>f===battle.me || standings(battle.me,f)<0);
       this.music.finish(won);
     }
     glide(this.echo.wet.gain, Math.max(0.5 * near,.74*tunnel), now, 0.15);

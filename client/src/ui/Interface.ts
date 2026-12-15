@@ -1,6 +1,7 @@
 import { neutralInput } from '@mach/shared';
 import { CanyonRun } from '../flight/CanyonRun';
 import { CanyonClash } from '../flight/CanyonClash';
+import { BattleScene } from '../flight/BattleScene';
 import type { GameContext, GamePhase, System, UiCue } from '../core/types';
 import { h } from './dom';
 import { Hangar } from './Hangar';
@@ -22,6 +23,7 @@ export class Interface implements System {
   private ctx!: GameContext;
   private session: SessionAdapter = new NetSession(NetClient, (pilot) => this.ctx.events.emit('pilot', pilot));
   private hangar!: Hangar;
+  private battleScene?: BattleScene;
   private menu!: Menu;
   private hud!: Hud;
   private veil = h('div.veil');
@@ -124,6 +126,10 @@ export class Interface implements System {
 
   private updateLaunch() {
     const hg = this.hangar;
+    if (this.mode==='clash' || this.mode==='arena' || this.mode==='warmup') {
+      if (!this.battleScene) this.battleScene=new BattleScene(this.ctx,this.mode!=='clash');
+      else this.battleScene.prepare();
+    }
     const w = hg.whiteout;
     if (w > 0) {
       // Eyes adjusting to desert daylight: the frame burns out as the aircraft clears the mouth.
@@ -143,8 +149,8 @@ export class Interface implements System {
     // The session places the aircraft at its launch point (fast, level, afterburner) and joins as it
     // leaves the hangar, so the server spawns it now and not mid-sequence.
     // The pilot flies solo until, or unless, the room answers.
-    if (this.mode === 'clash' || this.mode === 'arena' || this.mode==='warmup')
-      ctx.clash = new CanyonClash(ctx, this.friends, this.mode!=='clash', this.mode==='warmup');
+    if (this.battleScene)
+      ctx.clash = new CanyonClash(ctx, this.battleScene, this.friends, this.mode==='warmup');
     else if (ctx.canyon) ctx.canyon.place(ctx.player!.flight);
     else this.session.connect();
     this.fade.color = WHITE;

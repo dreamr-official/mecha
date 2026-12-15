@@ -14,6 +14,8 @@ Fly anywhere for 78 seconds. Turn back over Mirror Lake, climb over the ridge or
 
 Watch for an optional **SOS** on the radar. The first pilot to fly low over the red smoke (within 165 m, below 145 m above the lake) scores **180** and refills boost. Three signals appear per round, in a different order on rematches. No checkpoints are required.
 
+**Lake run:** From the Mirror Lake start, hold **S** to dive. Watch the blue bars under your score. Each 100 m skimming at or below 27 m above water builds 60 points, up to 180. Hold **W** to pull up to 45 m over the water before reaching shore to bank the points and recharge one boost bar. You can bank three runs per heat. Shielded flight doesn't count.
+
 Eight mountain passages offer another way to score. Fly through from either side for **125 points** and up to two boost bars, once per opening per heat. Chain different passages without crashing or getting shot down for **250** on the second and **375** each after that. Respawning resets the multiplier, not the openings you already cleared. Shielded crossings don't count.
 
 Try Eagle Window just left of your starting heading at Mirror Lake. Nearby arches appear on radar. Hold **T** (gamepad View) for a north-up map: your jet is gold, rivals are red, and mint lines show passage headings and center altitudes. While holding the map, press **1–8** to pin an opening or **0** to clear it (gamepad D-pad left/right cycles through available openings and off). The gold arc marks the nearer entrance, then the exit. It's a bearing, not a safe route through terrain. Flight continues while the map is open.

@@ -2,7 +2,7 @@ import { Client, type Room } from '@colyseus/sdk';
 import * as THREE from 'three';
 import {
   AIRCRAFT, ARENA_ROOM, CLASH_ROOM, RESCUE_BONUS, arenaSpeed, forward, Clash, COUNTDOWN_SECONDS, HEAT_SECONDS, PACE, clamp, clashPos, createFlightState, damp, heightAt, idle,
-  rival, v3, CROSSINGS, OUTCROPS, THREAD_BONUS, RELAY_BONUS, RELAYS, EXTRACTION_BONUS, ROLL_SECONDS, PASS_BONUS, type ClashEvent, type ClashFrame, type Stick,
+  rival, v3, CROSSINGS, OUTCROPS, THREAD_BONUS, RELAY_BONUS, RELAYS, EXTRACTION_BONUS, ROLL_SECONDS, PASS_BONUS, SKIM_LIMIT, type ClashEvent, type ClashFrame, type Stick,
 } from '@mach/shared';
 import { createAircraftObject, viewOf } from '../aircraft/createAircraft';
 import { CombatEffects } from '../combat/Effects';
@@ -23,7 +23,7 @@ export class CanyonClash {
   private remote = new ClashPlayback();
   private room?: Room;
   private planes: AircraftEntity[] = [];
-  private scene: BattleScene;
+  get arena() { return this.scene.arena; }
   private euler = new THREE.Euler(0, 0, 0, 'YXZ');
   private rotation = new THREE.Quaternion();
   private previous = this.sim.pack.map(() => ({ pos:new THREE.Vector3(), quat:new THREE.Quaternion(), body:new THREE.Quaternion() }));
@@ -67,8 +67,7 @@ export class CanyonClash {
     return this.room ? `${location.origin}${location.pathname}?clash=${encodeURIComponent(this.room.roomId)}${this.arena ? '&arena=1' : ''}` : '';
   }
 
-  constructor(private ctx: GameContext, private friends = false, readonly arena = false, warmup=false) {
-    this.scene = new BattleScene(ctx,arena);
+  constructor(private ctx: GameContext, private scene: BattleScene, private friends = false, warmup=false) {
     this.begin(warmup);
   }
 
@@ -333,6 +332,11 @@ export class CanyonClash {
     if (e.type === 'rescue') {
       if (p.local) events.emit('ui',{cue:'select'});
       this.notice(`${p.local ? 'YOU' : p.name}   /   SOS +${RESCUE_BONUS}${p.local ? '   /   FULL BOOST' : ''}`,1.4);
+    } else if (e.type === 'skim') {
+      if (p.local) {
+        events.emit('ui',{cue:'ignite'});
+        this.notice(`LAKE RUN ${this.me.skims}/${SKIM_LIMIT}   +${e.points}`,1.2);
+      }
     } else if (e.type === 'relay') {
       const finish = e.index === RELAYS.length;
       if (p.local) events.emit('ui', { cue: 'select' });

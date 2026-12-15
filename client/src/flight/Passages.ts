@@ -88,7 +88,7 @@ export function distantRidge(p:Passage,near:THREE.BufferGeometry) {
   return far;
 }
 
-export function addPassages(scene:THREE.Scene,map:THREE.Texture,normalMap:THREE.Texture) {
+export function* addPassages(scene:THREE.Scene,map:THREE.Texture,normalMap:THREE.Texture) {
   const rock=new THREE.ShaderMaterial({
     vertexColors:true,
     uniforms:{...atmosphereUniforms,uRock:{value:map},uGrain:{value:normalMap},uStrata:{value:strata}},
@@ -154,5 +154,6 @@ export function addPassages(scene:THREE.Scene,map:THREE.Texture,normalMap:THREE.
       lod.addLevel(mesh,geometry===near ? 0 : 2400,.12);
     }
     scene.add(lod);
+    yield;
   }
 }

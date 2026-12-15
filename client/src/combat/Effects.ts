@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  AIRCRAFT, courseDistance,
+  AIRCRAFT, courseDistance, SKIM_HEIGHT,
   LOADOUT, SNAPSHOT_RATE, LAKE_LEVEL, heightAt, hitsWorld, overWater, stepFlare, stepMissile, v3,
   type CombatSim, type GameEvent, type MissileSpec, type Vec3,
 } from '@mach/shared';
@@ -405,9 +405,17 @@ export class CombatEffects implements System {
       this.nextWake = ctx.time + .065;
       for (const {flight, hp} of ctx.entities.values()) {
         const [x,y,z] = flight.pos;
-        if (hp <= 0 || y > LAKE_LEVEL + 27 || !overWater(x,z)) continue;
+        if (hp <= 0 || y > SKIM_HEIGHT || !overWater(x,z)) continue;
         const strength = 1 - (y - LAKE_LEVEL) / 32;
-        for (const side of [-1,1]) p.spawn(x+side*4,LAKE_LEVEL+1,z,side*24,16*strength,8,S.mist,strength);
+        const [vx,,vz]=flight.vel;
+        const speed=Math.max(1,Math.hypot(vx,vz));
+        const dx=vx/speed,dz=vz/speed;
+        for (const side of [-1,1]) {
+          const sx=-dz*side,sz=dx*side;
+          const px=x+sx*4,pz=z+sz*4;
+          p.spawn(px,LAKE_LEVEL+1,pz,sx*24-dx*8,16*strength,sz*24-dz*8,S.mist,strength);
+          if (fx.quality!=='low') p.spawn(px,LAKE_LEVEL+1,pz,sx*15,30*strength,sz*15,S.spray,strength);
+        }
       }
     }
 

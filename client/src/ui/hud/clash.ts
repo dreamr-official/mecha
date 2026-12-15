@@ -2,6 +2,7 @@ import { Vector3, type PerspectiveCamera } from 'three';
 import {
   BRIEFING_SECONDS, CROSSINGS, EXTRACTION_BONUS, HEAT_SECONDS, RELAYS, RELAY_BONUS, UPLINK,
   LAKE_LEVEL, RESCUE_BONUS, RESCUE_HEIGHT, rescueBeacon, PASSAGES, passageAward, stageIndex, STAGES,
+  SKIM_STEP, skimAward,
   OUTCROPS, RECOVERY, SIGNAL_LANES, SIGNALS_REQUIRED, signalWidth, clamp, clashPos, courseDistance, rockfall, standings, station,
 } from '@mach/shared';
 import type { CanyonClash } from '../../flight/CanyonClash';
@@ -363,7 +364,7 @@ export function drawClash(g: CanvasRenderingContext2D, width: number, height: nu
       g.fillRect(cx-202,h-105,404,61);
       text(`HOLD ${chaseKey} TO CHASE EMBER`,cx,h-85,19,mint);
       text(pad ? 'Or steer with the left stick to start' : 'Or steer with WASD to start',cx,h-60,12);
-    } else if (!me.dead && !controls.routeMap && (!beacon || attacker || chase || chaseEnded) && !warmup?.finishTime) {
+    } else if (!me.dead && !controls.routeMap && (!(beacon || me.skim) || attacker || chase || chaseEnded) && !warmup?.finishTime) {
       const readyToFire=target>=0 && hitAge>.55 && !me.hot && !me.incoming;
       const prompt=chaseEnded ? `RELEASE, THEN HOLD ${chaseKey} TO CHASE AGAIN`
         : chase ? `CHASING   ${chase.name}   /   RELEASE ${chaseKey} TO STEER`
@@ -375,6 +376,19 @@ export function drawClash(g: CanvasRenderingContext2D, width: number, height: nu
       if (chase && readyToFire) text(`HOLD ${pad?'A':'CLICK OR SPACE'}   /   SCORE HITS`,cx,h-83,13,amber);
       if (chase && target<0 && !me.hot && !me.incoming) text('WAIT FOR AMBER BRACKETS',cx,h-83,12,white);
       if (prompt) text(prompt,cx,h-62,14,chase || attacker || target<0 ? mint : amber);
+    }
+    if (me.skim>0 && !me.dead && !controls.routeMap) {
+      const award=skimAward(me.skim);
+      const blue='#75edff';
+      const up=pad ? 'STICK UP' : mouse ? controls.settings.invertMouseY ? 'MOUSE DOWN' : 'MOUSE UP' : 'W';
+      const hint=award ? `${up}  PULL UP FOR +${award}` : `SKIM  ${Math.floor(me.skim)} / ${SKIM_STEP} M`;
+      text(hint,26,100,12,blue,'left',212);
+      for (let i=0;i<3;i++) {
+        g.fillStyle='#152133';
+        g.fillRect(26+i*58,112,54,4);
+        g.fillStyle=blue;
+        g.fillRect(26+i*58,112,54*clamp(me.skim/SKIM_STEP-i,0,1),4);
+      }
     }
     if (!attacker && !me.dead && target<0 && guide) {
       const {turn}=bearing(me,guide,time,me.az);
