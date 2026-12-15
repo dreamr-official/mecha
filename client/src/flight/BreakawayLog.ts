@@ -1,4 +1,30 @@
-import { PASSAGES, STAGES, passagePoint, stageIndex, type Fighter } from '@mach/shared';
+import { DOWN_BONUS, HIT_POINTS, PASSAGES, RESCUE_BONUS, STAGES, passageAward, passagePoint, stageIndex, type Fighter } from '@mach/shared';
+
+export function heatStanding(me:Fighter, rank:readonly Fighter[]) {
+  const rival=rank[0]===me ? rank[1] : rank[0];
+  const gap=rival.points-me.points;
+  const tied=rank[0].points===rank[1].points;
+  const leader=tied || rank[0]===me ? undefined : rank[0];
+  const label=gap<0 ? `${-gap} PTS AHEAD OF ${rival.name}`
+    : gap>0 ? `${gap} PTS BEHIND ${leader?.name ?? 'LEADERS'}`
+    : !me.points ? 'MOST POINTS WINS' : 'TIED FOR FIRST';
+  const hits=Math.floor(gap/HIT_POINTS)+1;
+  const hint=gap>0 && hits<=10 ? `${hits} HIT${hits===1?'':'S'} TO LEAD  /  ANY RIVAL`
+    : me.kills ? `${me.kills} DOWN   /   +${DOWN_BONUS} EACH`
+    : `HIT +${HIT_POINTS}   /   DOWN +${DOWN_BONUS}`;
+  return {leader, gap, label, hint};
+}
+
+export function rematchTip(me:Fighter, gap:number, pad:boolean) {
+  if (gap<0) return `Won by ${-gap} points   /   ECHO: Mara, I’ve got him. He wants to know how the dog is.`;
+  const margin=gap ? `${gap} points back` : 'Tied for first';
+  const hits=Math.floor(gap/HIT_POINTS)+1;
+  const tip=hits<=10 ? `${hits} more hit${hits===1?'':'s'} on any rival would have won it.`
+    : !me.kills ? `Hold ${pad?'L3':'F'} to chase. Hold ${pad?'A':'Space'} on amber for a +${DOWN_BONUS} takedown bonus.`
+    : !me.signals && gap<RESCUE_BONUS ? `Fly low through red SOS smoke first for +${RESCUE_BONUS} and full boost.`
+    : `Hold ${pad?'View':'T'} for the map. Chain two different passages in one life for +${passageAward(1)+passageAward(2)} total.`;
+  return `${margin}   /   ${tip}`;
+}
 
 export function nextPin(current:number, cleared:number, step:1|-1) {
   const count=PASSAGES.length+1;

@@ -14,6 +14,8 @@ Fly anywhere for 78 seconds. Turn back over Mirror Lake, climb over the ridge or
 
 **Lost the fight?** The red arc points toward the pilot who hit you: top is ahead, bottom is behind. Hold **F** (gamepad: click and hold the left stick) to turn toward that pilot, the rival in amber brackets or a nearby rival, in that order. Chase helps with turns but doesn't guarantee clearance. You still control firing; while chasing, shots wait for the selected rival to enter the brackets. Release **F** to fly and fire freely. After a takedown or manual steering override, release and hold **F** again for a new chase. If you overheat, release fire to cool faster.
 
+**Catching up:** Check the gap under your score. A square on radar and **#1** in flight mark the outright leader when you're behind. In a close fight, the hit count shows what would put you ahead at the current scores, before takedown bonuses.
+
 Watch for an optional **SOS** on the radar. The first pilot to fly low over the red smoke (within 165 m, below 145 m above the lake) scores **180** and refills boost. Three signals appear per round, in a different order on rematches. No checkpoints are required.
 
 **Lake run:** From the Mirror Lake start, hold **S** to dive. Watch the blue bars under your score. Each 100 m skimming at or below 27 m above water builds 60 points, up to 180. Hold **W** to pull up to 45 m over the water before reaching shore to bank the points and recharge one boost bar. You can bank three runs per heat. Shielded flight doesn't count.
@@ -23,6 +25,8 @@ Eight mountain passages offer another way to score. Fly through from either side
 Try Eagle Window just left of your starting heading at Mirror Lake. Nearby arches appear on radar. Hold **T** (gamepad View) for a north-up map: your jet is gold, rivals are red, and mint lines show passage headings and center altitudes. While holding the map, press **1–8** to pin an opening or **0** to clear it (gamepad D-pad left/right cycles through available openings and off). The gold arc marks the nearer entrance, then the exit. It's a bearing, not a safe route through terrain. Flight continues while the map is open.
 
 Stay for three heats to play a **Breakaway Cup**. Start at Mirror Lake, Braid River, then Red Span. Earn one Cup point for each rival you outscore in a heat; tied pilots get the same points. The most Cup points wins the series. The next Cup starts fresh. Stage and Cup bests stay in this browser if local storage is available.
+
+The first load generates the landscape. Later loads reuse up to 136 MiB of terrain in IndexedDB (`mach-terrain`) when available. Removing just this database rebuilds the landscape without clearing local records.
 
 **Host friends** creates a private Breakaway lobby. Press **Esc → Copy invite link**, send it to up to two friends, then resume. They press **Enter** to join. When you see their names, press **Enter** for the countdown. AI fills vacant seats.
 

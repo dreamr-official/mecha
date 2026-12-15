@@ -33,6 +33,8 @@ const names = ['ROOK', 'EMBER', 'HALO', 'KITE'];
 const aircraft: AircraftId[] = ['phantom', 'viper', 'ghost', 'titan'];
 export const ROLL_SECONDS = .62;
 export const PASS_BONUS = 85;
+export const HIT_POINTS = 10;
+export const DOWN_BONUS = 100;
 export type Stick = Pick<PilotInput, 'roll' | 'pitch' | 'boost' | 'brake' | 'fire' | 'missile' | 'flare'> &
   { cursor?:boolean; dodge?:number; focus?:number };
 export const idle = (): Stick => ({ roll: 0, pitch: 0, boost: false, brake: false, fire: false, missile: false, flare: false });
@@ -353,14 +355,14 @@ export class Clash {
   private hurt(f: Fighter, amount: number, pos: Vec3, from?: Fighter) {
     if (f.dead || f.shield) return;
     f.hp = Math.max(0, f.hp - amount);
-    if (from && !from.extracted) from.points += 10;
+    if (from && !from.extracted) from.points += HIT_POINTS;
     if (f.hp) return;
     f.skim=0;
     f.entrance=0;
     f.chain=0;
     if (from && !from.extracted) {
       from.kills++;
-      from.points += 100;
+      from.points += DOWN_BONUS;
     }
     f.dead = 1.6;
     f.closest = 100;

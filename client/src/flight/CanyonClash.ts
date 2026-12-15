@@ -15,7 +15,7 @@ import { ClashPlayback } from './ClashPlayback';
 import { FlightCues } from './FlightCues';
 import { Warmup } from './Warmup';
 import { duelBest, nextPin, recordFinish } from './BreakawayLog';
-import { PASSAGES, passageAward } from '@mach/shared';
+import { DOWN_BONUS, PASSAGES, passageAward } from '@mach/shared';
 
 export class CanyonClash {
   private sim = new Clash();
@@ -377,7 +377,7 @@ export class CanyonClash {
     } else if (e.type === 'down') {
       if (p.local) this.flash=0;
       events.emit('game', { type: 'destroyed', id, by: this.planes[e.by]?.id, pos: e.pos, vel: p.flight.vel });
-      if (e.by === this.slot) this.notice(`${this.frame.pack[e.slot].name} DOWN   +100`, 1.3);
+      if (e.by === this.slot) this.notice(`${this.frame.pack[e.slot].name} DOWN   +${DOWN_BONUS}`, 1.3);
     } else if (e.type === 'return') {
       events.emit('game', { type: 'spawn', id });
     } else if (e.type === 'rock' || e.type === 'collision' || e.type === 'cliff') {

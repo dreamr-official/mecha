@@ -1,8 +1,41 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { Clash, PASSAGES, passagePoint } from '@mach/shared';
-import { approach, duelBest, nextPin, recordFinish } from './BreakawayLog';
+import { Clash, PASSAGES, passagePoint, standings } from '@mach/shared';
+import { approach, duelBest, heatStanding, nextPin, recordFinish, rematchTip } from './BreakawayLog';
 
 afterEach(()=>vi.unstubAllGlobals());
+
+it('marks a unique leader without inventing a rival on ties or when ahead',()=>{
+  const pack=new Clash(true).pack;
+  const [ember,halo,me]=pack;
+  const standing=()=>heatStanding(me,[...pack].sort(standings));
+  expect(standing()).toMatchObject({leader:undefined,label:'MOST POINTS WINS'});
+  ember.points=halo.points=100;
+  expect(standing()).toMatchObject({leader:undefined,label:'100 PTS BEHIND LEADERS'});
+  me.points=100;
+  expect(standing()).toMatchObject({gap:0,leader:undefined,label:'TIED FOR FIRST'});
+  me.points=105;
+  expect(standing()).toMatchObject({gap:-5,leader:undefined,label:`5 PTS AHEAD OF ${ember.name}`});
+  halo.points=130;
+  expect(standing()).toMatchObject({gap:25,leader:halo,label:`25 PTS BEHIND ${halo.name}`,hint:'3 HITS TO LEAD  /  ANY RIVAL'});
+});
+
+it('counts hits to beat rather than match a score and adapts the next heat tip',()=>{
+  const pack=new Clash(true).pack;
+  const [top,me]=pack;
+  for (const [gap,hits] of [[5,1],[10,2],[90,10]]) {
+    top.points=gap;
+    expect(heatStanding(me,pack).hint).toBe(`${hits} HIT${hits>1?'S':''} TO LEAD  /  ANY RIVAL`);
+    expect(rematchTip(me,gap,false)).toContain(`${hits} more hit`);
+  }
+  expect(rematchTip(me,0,false)).toContain('Tied for first');
+  expect(rematchTip(me,-20,false)).toContain('Won by 20');
+  expect(rematchTip(me,155,true)).toContain('Hold L3');
+  me.kills=1;
+  expect(rematchTip(me,155,false)).toContain('SOS');
+  expect(rematchTip(me,180,false)).toContain('+375 total');
+  me.signals=1;
+  expect(rematchTip(me,155,true)).toContain('Hold View');
+});
 
 it('records only faster duel wins in a separate key and tolerates blocked storage',()=>{
   const saved=new Map<string,string>();
