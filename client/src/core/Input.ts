@@ -37,6 +37,8 @@ export const controls = {
   device: 'keyboard' as InputDevice,
   /** True while the pointer is captured and the mouse steers an aim point the aircraft follows. */
   mouseAim: false,
+  routeMap: false,
+  cursor: { active:false, x:0, y:0 },
   /** Orientation of the aim point in mouse-aim flight; follows the nose otherwise. Forward is -Z. */
   aim: new THREE.Quaternion(),
   view: 'chase' as ViewMode,
@@ -135,11 +137,13 @@ export class InputSystem implements System {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (!e.repeat && e.code === 'KeyV') controls.view = controls.view === 'chase' ? 'cockpit' : 'chase';
       this.keys.add(e.code);
-      controls.device = controls.mouseAim ? 'mouse' : 'keyboard';
+      if (/^(Key[WASD]|Arrow)/.test(e.code)) controls.cursor.active=false;
+      controls.device = controls.mouseAim || controls.cursor.active ? 'mouse' : 'keyboard';
       if (e.code === 'Space' || e.code.startsWith('Arrow') || (controls.mouseAim && e.code !== 'Escape' && !e.code.startsWith('F'))) e.preventDefault();
     });
     on(window, 'keyup', (e) => this.keys.delete(e.code));
     on(window, 'blur', () => {
+      controls.cursor.active=false;
       this.keys.clear();
       this.buttons.clear();
     });
@@ -165,6 +169,14 @@ export class InputSystem implements System {
       if (controls.mouseAim || ctx.clash) e.preventDefault();
     });
     on(window, 'mousemove', (e) => {
+      if (ctx.clash && !ctx.clash.paused && !ctx.clash.lobby && ctx.clash.frame.time>=-3 &&
+          !ctx.clash.finished && !this.buttons.has(1) && !this.down('KeyC','KeyB')) {
+        controls.cursor.active=true;
+        controls.cursor.x=e.clientX/window.innerWidth;
+        controls.cursor.y=e.clientY/window.innerHeight;
+        controls.device='mouse';
+        return;
+      }
       if (!controls.mouseAim && !this.buttons.has(1) && !this.keys.has('KeyC')) return;
       this.mouseDX += e.movementX;
       this.mouseDY += e.movementY;
@@ -201,8 +213,9 @@ export class InputSystem implements System {
     return (this.down(...pos) ? 1 : 0) - (this.down(...neg) ? 1 : 0);
   }
 
-  update(ctx: GameContext, dt: number) {
+  fixedUpdate(ctx: GameContext, dt: number) {
     const i = ctx.input;
+    controls.routeMap = this.down('KeyT');
     const set = controls.settings;
     const look = controls.look;
     const flip = ctx.canyon || ctx.clash || set.invertPitch ? -1 : 1;
@@ -246,7 +259,10 @@ export class InputSystem implements System {
       const lt = b(6);
       const pyaw = (b(5) > 0.5 ? 1 : 0) - (b(4) > 0.5 ? 1 : 0);
       const used = px || py || rx || ry || rt > 0.05 || lt > 0.05 || pyaw || pad.buttons.some((x) => x.pressed);
-      if (used) controls.device = 'gamepad';
+      if (used) {
+        controls.device = 'gamepad';
+        controls.cursor.active=false;
+      }
       if (controls.device === 'gamepad') {
         // Stick back (positive Y axis) pulls the nose up; stick right rolls right.
         pitch = clamp(pitch + py * flip, -1, 1);
@@ -260,6 +276,7 @@ export class InputSystem implements System {
         missile ||= b(1) > 0.5;
         flare ||= b(2) > 0.5;
         lookBack ||= b(11) > 0.5;
+        controls.routeMap ||= b(8) > 0.5;
         if (rx || ry) {
           padLook = true;
           lookYaw = rx * GAMEPAD_LOOK_YAW;
@@ -328,9 +345,17 @@ export class InputSystem implements System {
       }
     }
 
+    if (ctx.clash) {
+      if (kp || kr || ctx.clash.paused || ctx.clash.finished || ctx.clash.lobby) controls.cursor.active=false;
+      if (controls.cursor.active) {
+        const sensitivity = set.mouseSensitivity / DEFAULTS.mouseSensitivity;
+        roll = clamp((controls.cursor.x-.5)*2.6*sensitivity,-1,1);
+        pitch = clamp((.5-controls.cursor.y)*2.6*sensitivity*(set.invertMouseY ? -1 : 1),-1,1);
+      }
+    }
     i.pitch = pitch;
     i.roll = roll;
-    i.yaw = yaw;
+    i.yaw = ctx.clash && controls.device!=='gamepad' ? ky : yaw;
     i.throttle = throttle;
     i.boost = boost;
     i.brake = brake;

@@ -1,5 +1,5 @@
 import { Room, ServerError, type Client } from 'colyseus';
-import { AIRCRAFT, Clash, clamp, ERR_ROOM_FULL, MAX_PLAYERS, RECONNECT_WINDOW, TICK_RATE, type AircraftId, type Stick } from '@mach/shared';
+import { AIRCRAFT, ARENA_ROOM, Clash, clamp, ERR_ROOM_FULL, MAX_PLAYERS, RECONNECT_WINDOW, TICK_RATE, type AircraftId, type Stick } from '@mach/shared';
 
 const axis = (v: number) => Number.isFinite(v) ? clamp(v, -1, 1) : 0;
 
@@ -23,12 +23,14 @@ export class ClashRoom extends Room {
   override onDispose() { ClashRoom.live.delete(this); }
 
   stats() {
-    return { mode: 'clash', humans: this.connected.size, bots: this.match.pack.length - this.seats.size,
+    return { mode: this.match.arena ? ARENA_ROOM : 'clash', humans: this.connected.size, bots: this.match.pack.length - this.seats.size,
       waiting: this.waiting, ...this.lastLoad };
   }
 
   override onCreate(options?: { friends?: boolean }) {
     ClashRoom.live.add(this);
+    this.match = new Clash(this.roomName===ARENA_ROOM);
+    this.match.beginBriefing();
     this.waiting = options?.friends === true;
     if (this.waiting) void this.setPrivate();
     this.onMessage('start', client => {
@@ -36,12 +38,16 @@ export class ClashRoom extends Room {
         this.countdown = 3 * TICK_RATE;
       }
     });
+    this.onMessage('skip', client => {
+      if (!this.waiting && this.seats.get(client.sessionId)===this.host) this.match.skipBriefing();
+    });
     this.onMessage('stick', (client, data: Stick & { inputTick?: number }) => {
       const slot = this.seats.get(client.sessionId);
-      if (slot === undefined || !data || this.waiting || this.match.finished) return;
+      if (slot === undefined || !data || this.waiting || this.match.time < 0 || this.match.finished) return;
       this.match.pack[slot].inputTick = Number.isSafeInteger(data.inputTick) ? data.inputTick! : 0;
       this.sticks.set(slot, {
-        roll: axis(data.roll), pitch: axis(data.pitch), boost: data.boost === true, brake: data.brake === true,
+        roll: axis(data.roll), pitch: axis(data.pitch), cursor:data.cursor===true, dodge:axis(data.dodge ?? 0),
+        boost: data.boost === true, brake: data.brake === true,
         fire: data.fire === true, missile: data.missile === true, flare: data.flare === true,
       });
     });
@@ -93,7 +99,11 @@ export class ClashRoom extends Room {
       this.broadcast('frame', result);
       const replay = { ...result, events: [] };
       for (const id of this.seats.keys()) this.results.set(id, replay);
-    } else if (++this.ticks % 3 === 0) this.broadcast('frame', this.match.frame());
+    } else if (++this.ticks % 3 === 0) {
+      const frame = this.match.frame();
+      if (frame.time<0) frame.director=this.host;
+      this.broadcast('frame',frame);
+    }
   }
 
   private get host() { return this.connected.values().next().value ?? -1; }

@@ -1,16 +1,18 @@
 import { Client, type Room } from '@colyseus/sdk';
 import * as THREE from 'three';
 import {
-  AIRCRAFT, CLASH_ROOM, Clash, HEAT_SECONDS, PACE, clamp, clashPos, createFlightState, heightAt, idle,
-  rival, v3, type ClashEvent, type ClashFrame, type Stick,
+  AIRCRAFT, ARENA_ROOM, CLASH_ROOM, RESCUE_BONUS, arenaSpeed, forward, Clash, COUNTDOWN_SECONDS, HEAT_SECONDS, PACE, clamp, clashPos, createFlightState, damp, heightAt, idle,
+  rival, v3, CROSSINGS, OUTCROPS, THREAD_BONUS, RELAY_BONUS, RELAYS, EXTRACTION_BONUS, ROLL_SECONDS, PASS_BONUS, type ClashEvent, type ClashFrame, type Stick,
 } from '@mach/shared';
 import { createAircraftObject, viewOf } from '../aircraft/createAircraft';
 import { CombatEffects } from '../combat/Effects';
 import type { AircraftEntity, GameContext } from '../core/types';
+import { controls } from '../core/Input';
 import { serverUrl, waitForServer } from '../net/server';
 import { OFFLINE } from '../ui/session';
 import { BattleScene } from './BattleScene';
 import { ClashPlayback } from './ClashPlayback';
+import { PASSAGES, PASSAGE_BONUS } from '@mach/shared';
 
 export class CanyonClash {
   private sim = new Clash();
@@ -21,6 +23,7 @@ export class CanyonClash {
   private scene: BattleScene;
   private euler = new THREE.Euler(0, 0, 0, 'YXZ');
   private rotation = new THREE.Quaternion();
+  private previous = this.sim.pack.map(() => ({ pos:new THREE.Vector3(), quat:new THREE.Quaternion(), body:new THREE.Quaternion() }));
   private offline = OFFLINE;
   private joining = false;
   lobby?: ClashFrame['lobby'];
@@ -38,12 +41,22 @@ export class CanyonClash {
   get target() { return rival(this.me, this.frame.pack, this.planes.map(p => p.flight.pos)); }
   get finished() { return this.frame.time >= HEAT_SECONDS; }
   get solo() { return this.offline; }
+  get canSkip() {
+    return this.frame.time < -COUNTDOWN_SECONDS && (this.solo || this.frame.director===this.slot);
+  }
+  skip() {
+    if (!this.canSkip) return;
+    if (this.solo) this.sim.skipBriefing();
+    else this.room?.send('skip',{});
+  }
   get invite() {
-    return this.room ? `${location.origin}${location.pathname}?clash=${encodeURIComponent(this.room.roomId)}` : '';
+    return this.room ? `${location.origin}${location.pathname}?clash=${encodeURIComponent(this.room.roomId)}${this.arena ? '&arena=1' : ''}` : '';
   }
 
-  constructor(private ctx: GameContext, private friends = false) {
-    this.scene = new BattleScene(ctx);
+  constructor(private ctx: GameContext, private friends = false, readonly arena = false) {
+    this.sim = new Clash(arena);
+    this.scene = new BattleScene(ctx,arena);
+    this.sim.beginBriefing();
     this.sim.seat(0, ctx.player!.name, ctx.player!.aircraft);
     this.frame = this.sim.frame();
     this.seat(0);
@@ -108,13 +121,14 @@ export class CanyonClash {
     const options = { name: this.ctx.player!.name, aircraft: this.ctx.player!.aircraft };
     const timeout = window.setTimeout(() => this.fallback('JOIN TIMED OUT'), 15000);
     try {
-      const room = this.friends ? await client.create(CLASH_ROOM, { ...options, friends: true })
-        : id ? await client.joinById(id, options) : await client.joinOrCreate(CLASH_ROOM, options);
+      const mode = this.arena ? ARENA_ROOM : CLASH_ROOM;
+      const room = this.friends ? await client.create(mode, { ...options, friends: true })
+        : id ? await client.joinById(id, options) : await client.joinOrCreate(mode, options);
       if (this.offline) {
         void room.leave();
         return;
       }
-      if (room.name !== CLASH_ROOM) {
+      if (room.name !== mode) {
         void room.leave();
         throw new Error('Wrong room');
       }
@@ -153,7 +167,7 @@ export class CanyonClash {
     this.remote.reset();
     this.status = `${reason} · SOLO`;
     this.offline = true;
-    if (this.frame.time > 0) this.sim.continueSolo(this.frame, this.slot);
+    if (this.frame.pack[this.slot].human) this.sim.continueSolo(this.frame, this.slot);
     else this.seat(0);
     this.frame = this.sim.frame();
     CombatEffects.current?.clear();
@@ -176,7 +190,7 @@ export class CanyonClash {
   step(dt: number) {
     if (this.paused && this.solo) return;
     const { roll, pitch, boost, brake, fire, missile, flare } = this.ctx.input;
-    const stick = this.paused ? idle() : { roll, pitch, boost, brake, fire, missile, flare };
+    const stick = this.paused ? idle() : { roll, pitch, boost, brake, fire, missile, flare, cursor:controls.cursor.active, dodge:this.ctx.input.yaw };
     this.flash = Math.max(0, this.flash - dt);
     this.hurt = Math.max(0, this.hurt - dt);
     if (this.offline) {
@@ -192,6 +206,15 @@ export class CanyonClash {
       this.frame = frame;
       this.pose();
       frame.events.forEach(e => this.effect(e));
+    }
+  }
+
+  interpolate(alpha: number) {
+    for (const [i,p] of this.planes.entries()) {
+      if (p.local) continue;
+      const prev = this.previous[i];
+      p.object.position.fromArray(p.flight.pos).lerp(prev.pos,1-alpha);
+      p.object.quaternion.fromArray(p.flight.quat).slerp(prev.quat,1-alpha);
     }
   }
 
@@ -214,23 +237,37 @@ export class CanyonClash {
       const view = viewOf(p.object);
       if (view && view.destroyed !== !!f.dead) view.setDestroyed(!!f.dead);
       const flight = p.flight;
+      const prev = this.previous[f.slot];
+      prev.pos.fromArray(flight.pos);
+      prev.quat.fromArray(flight.quat);
       const pos = flight.pos = clashPos(time, f);
-      const path = v3.add(clashPos(time + 0.36, f), pos, -1);
-      const heading = -Math.atan2(path[0], -path[2]);
-      const pitch = Math.atan2(path[1], -path[2]);
-      const next = v3.add(clashPos(time + 0.96, f), pos, -1);
-      const turn = heading + Math.atan2(next[0], -next[2]);
-      const bank = clamp(f.dx * 0.008 + turn * 2, -0.95, 0.95);
-      this.rotation.setFromEuler(this.euler.set(pitch + f.dy * 0.004, heading - f.dx * 0.003, -bank, 'YXZ'));
+      const path = f.arena ? forward(f) : v3.add(clashPos(time + 0.36, f), pos, -1);
+      const heading = f.arena ? -f.az : -Math.atan2(path[0], -path[2]);
+      const pitch = f.arena ? f.el : Math.atan2(path[1], -path[2]);
+      const next = f.arena ? path : v3.add(clashPos(time + 0.96, f), pos, -1);
+      const turn = f.arena ? 0 : heading + Math.atan2(next[0], -next[2]);
+      const bank = clamp(f.dx * 0.007 + turn * 1.65, -0.95, 0.95);
+      const cut = Math.hypot(pos[0]-prev.pos.x,pos[1]-prev.pos.y,pos[2]-prev.pos.z)>55 || this.lobby || this.status === 'LOADING';
+      this.rotation.setFromEuler(this.euler.set(f.arena ? pitch : pitch + f.dy * 0.003, f.arena ? heading : heading - f.dx * 0.002, -bank, 'YXZ'));
+      if (!cut) this.rotation.slerp(prev.body,1-damp(16,1/60));
+      prev.body.copy(this.rotation);
+      if (f.spin) {
+        const t=1-f.spin/ROLL_SECONDS;
+        this.rotation.multiply(this.eulerQuat.setFromEuler(this.euler.set(0,0,-f.spinDir*Math.PI*2*t*t*(3-2*t))));
+      }
+      if (cut) {
+        prev.pos.fromArray(pos);
+        prev.quat.copy(this.rotation);
+      }
       this.rotation.toArray(flight.quat);
       const speed = PACE + f.thrust * 81 - f.ahead * 0.42;
-      flight.vel = v3.add(v3.scale(path, speed / -path[2]), [f.dx, f.dy, 0]);
+      flight.vel = f.arena ? v3.scale(path,arenaSpeed(f)) : v3.add(v3.scale(path, speed / -path[2]), [f.dx, f.dy, 0]);
       flight.speed = v3.len(flight.vel);
       flight.mach = flight.speed / 340;
       flight.agl = pos[1] - heightAt(pos[0], pos[2]);
       flight.boost = Math.max(0, f.thrust);
       flight.thrust = 0.6 + f.thrust * 0.4;
-      flight.g = 1 + Math.abs(bank) * 3;
+      flight.g = 1 + Math.abs(bank) * (f.arena ? 5.5 : 3) + (f.spin ? 1.2 : 0);
       flight.surfaces.airbrake = Math.max(0, -f.thrust);
       flight.surfaces.aileron = f.dx / 100;
       flight.surfaces.elevator = f.dy / 80;
@@ -243,15 +280,44 @@ export class CanyonClash {
         p.object.quaternion.copy(this.rotation);
       }
     }
-    this.scene.update(time);
+    this.scene.update(time,this.frame.round,this.frame.claimed);
   }
+
+  private eulerQuat = new THREE.Quaternion();
 
   private effect(e: ClashEvent) {
     const { events } = this.ctx;
     const p = this.planes[e.slot];
     const id = p.id;
     const tick = Math.floor(this.frame.time * 60);
-    if (e.type === 'pulse') {
+    if (e.type === 'rescue') {
+      if (p.local) events.emit('ui',{cue:'select'});
+      this.notice(`${p.local ? 'YOU' : p.name}   /   SOS +${RESCUE_BONUS}${p.local ? '   /   FULL BOOST' : ''}`,1.4);
+    } else if (e.type === 'relay') {
+      const finish = e.index === RELAYS.length;
+      if (p.local) events.emit('ui', { cue: 'select' });
+      this.notice(`${p.local ? 'YOU' : p.name}   /   ${finish ? 'UPLINK' : `RELAY 0${e.index+1}`}   +${finish ? EXTRACTION_BONUS : RELAY_BONUS}`, 1.4);
+    } else if (e.type === 'pass') {
+      if (p.local) {
+        events.emit('ui',{cue:'ignite'});
+        this.notice(`FLYBY   +${PASS_BONUS}   /   BOOST REFILL`,1.15);
+      }
+    } else if (e.type === 'signal') {
+      if (p.local) {
+        events.emit('ui',{ cue:e.secured ? 'select' : 'deny' });
+        this.notice(e.secured ? 'SIGNAL CAPTURED' : 'SIGNAL MISSED',1);
+      }
+    } else if (e.type === 'passage') {
+      if (p.local) {
+        events.emit('ui',{cue:'select'});
+        this.notice(`${PASSAGES[e.index].name}   +${PASSAGE_BONUS}   /   +2 BOOST`,1.4);
+      }
+    } else if (e.type === 'thread') {
+      if (p.local) {
+        events.emit('ui', { cue: 'select' });
+        this.notice(`CLOSE PASS   +${THREAD_BONUS}   /   BOOST REFILL`,1);
+      }
+    } else if (e.type === 'pulse') {
       const vel = v3.add(v3.scale(v3.add(e.end, e.origin, -1), 6), p.flight.vel);
       events.emit('game', { type: 'fire', id, shot: e.shot, tick, origin: e.origin, vel, seed: e.shot });
       if (e.target < 0) return;
@@ -263,9 +329,13 @@ export class CanyonClash {
       if (e.by === this.slot) this.notice(`${this.frame.pack[e.slot].name} DOWN   +100`, 1.3);
     } else if (e.type === 'return') {
       events.emit('game', { type: 'spawn', id });
-    } else if (e.type === 'rock') {
+    } else if (e.type === 'rock' || e.type === 'collision' || e.type === 'cliff') {
       CombatEffects.current?.explode(e.pos, [0, -30, 0], 0.48);
-      if (p.local) { this.hurt = 0.6; this.notice('ROCK IMPACT', 1); }
+      if (p.local) {
+        this.hurt = 0.6;
+        const name = e.type === 'rock' ? 'ROCK' : e.type === 'cliff' ? OUTCROPS[e.index].name : CROSSINGS[e.index].name;
+        this.notice(`${name} IMPACT`, 1);
+      }
     } else if (e.type === 'launch') {
       events.emit('game', { type: 'missile', mid: e.mid, id, pos: e.pos, vel: p.flight.vel, target: this.planes[e.target].id });
     } else {

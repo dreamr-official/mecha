@@ -1,35 +1,61 @@
 import { Vector3, type PerspectiveCamera } from 'three';
-import { clamp, clashPos, HEAT_SECONDS, rockfall, station } from '@mach/shared';
+import {
+  BRIEFING_SECONDS, CROSSINGS, EXTRACTION_BONUS, HEAT_SECONDS, RELAYS, RELAY_BONUS, UPLINK,
+  LAKE_LEVEL, RESCUE_BONUS, RESCUE_HEIGHT, rescueBeacon, PASSAGES, PASSAGE_BONUS, stageIndex, STAGES,
+  OUTCROPS, RECOVERY, SIGNAL_LANES, SIGNALS_REQUIRED, signalWidth, clamp, clashPos, courseDistance, rockfall, standings, station,
+} from '@mach/shared';
 import type { CanyonClash } from '../../flight/CanyonClash';
+import { shot } from '../../flight/Prologue';
 import { controls } from '../../core/Input';
+import type { Settings } from '../settings';
+import { drawRouteMap, prepareRelief } from './routeMap';
 
 const mint = '#98ffe6', amber = '#ffbd60', red = '#ff7350', white = '#fff6df';
 const point = new Vector3();
-const ready = (t: number) => t > 0 ? `${Math.ceil(t)}s` : 'RDY';
+const cooldown = (t: number) => t > 0 ? `${Math.ceil(t)}s` : 'RDY';
+const sectors = [
+  [0,'RUST NARROWS'], [11300,'MIRROR LAKE'], [13900,'RED SPAN'], [15350,'AMBER WOOD'],
+  [16600,'CABLE PASS'], [17800,'BRAID RIVER'], [19300,'ICEFIELD'], [21200,'SUMMIT STATION'],
+] as const;
+const gates = [...RELAYS,UPLINK];
 
-export function drawClash(g: CanvasRenderingContext2D, width: number, height: number, camera: PerspectiveCamera, battle: CanyonClash) {
+let edgeShade: HTMLCanvasElement | undefined;
+function shadeEdges(g:CanvasRenderingContext2D,w:number,h:number) {
+  if (!edgeShade) {
+    edgeShade=document.createElement('canvas');
+    edgeShade.width=1;
+    edgeShade.height=512;
+    const strip=edgeShade.getContext('2d')!;
+    const gradient=strip.createLinearGradient(0,0,0,512);
+    gradient.addColorStop(0,'#060d16db');
+    gradient.addColorStop(.5,'#060d1600');
+    gradient.addColorStop(1,'#060d16ea');
+    strip.fillStyle=gradient;
+    strip.fillRect(0,0,1,512);
+  }
+  g.drawImage(edgeShade,0,0,1,256,0,0,w,h*.17);
+  g.drawImage(edgeShade,0,256,1,256,0,h*.86,w,h*.14);
+}
+
+export function drawClash(g: CanvasRenderingContext2D, width: number, height: number, camera: PerspectiveCamera, battle: CanyonClash, hud:Settings['hud']) {
   if (battle.paused) return;
   const { time, pack, round } = battle.frame;
-  const { me, finished } = battle;
-  const rank = [...pack].sort((a,b) => b.points - a.points);
+  const { me, finished, arena } = battle;
+  if (arena) prepareRelief();
+  const rank = [...pack].sort(standings);
+  const stage=stageIndex(round);
   const humans = pack.filter(p => p.human).length;
   const s = Math.min(width / 920, height / 610, 1.65);
   const w = width / s, h = height / s, cx = w / 2;
   const pad = controls.device === 'gamepad';
+  const mouse = controls.cursor.active;
   g.save();
   g.scale(s, s);
   g.textBaseline = 'middle';
-  const shade = g.createLinearGradient(0, 0, 0, h);
-  shade.addColorStop(0, '#060d16db');
-  shade.addColorStop(0.17, '#060d1600');
-  shade.addColorStop(0.86, '#060d1600');
-  shade.addColorStop(1, '#060d16ea');
-  g.fillStyle = finished ? '#06111ee6' : battle.lobby ? '#06111ebd' : shade;
-  if (finished || battle.lobby) g.fillRect(0, 0, w, h);
-  else {
-    g.fillRect(0, 0, w, h*.17);
-    g.fillRect(0, h*.86, w, h*.14);
-  }
+  if (finished || battle.lobby) {
+    g.fillStyle = finished ? '#06111ee6' : '#06111ebd';
+    g.fillRect(0, 0, w, h);
+  } else if (time>=0) shadeEdges(g,w,h);
   if (battle.hurt && !finished) {
     const glow = g.createRadialGradient(cx,h/2,h*0.3,cx,h/2,w*0.52);
     glow.addColorStop(0,'#fc3e0900');
@@ -37,17 +63,17 @@ export function drawClash(g: CanvasRenderingContext2D, width: number, height: nu
     g.fillStyle = glow;
     g.fillRect(0,0,w,h);
   }
-  g.shadowBlur = 4;
-  g.shadowColor = '#02070b';
   function text(label: string, x: number, y: number, size = 13, color = white, align: CanvasTextAlign = 'center', max = w * 0.94) {
     g.textAlign = align;
     g.font = size >= 19 ? `600 ${size}px Saira, Archivo, sans-serif` : `bold ${size}px "B612 Mono", monospace`;
+    g.fillStyle = '#02070bcc';
+    g.fillText(label,x+1,y+1,max);
     g.fillStyle = color;
     g.fillText(label,x,y,max);
   }
   if (battle.lobby) {
     const { host, countdown } = battle.lobby;
-    text('PRIVATE CLASH   /   ' + (battle.status === 'LIVE' ? `${humans} OF 3 PILOTS` : battle.status), cx, h/2-174, 15, mint);
+    text(`${arena ? 'BREAKAWAY CUP' : 'LAST LIGHT'}   /   ` + (battle.status === 'LIVE' ? `${humans} OF 3 PILOTS` : battle.status), cx, h/2-174, 15, mint);
     text(countdown ? `START IN   ${countdown}` : 'FLIGHT LINE', cx, h/2-124, 46);
     pack.filter(p => p.human).forEach((p,i) => text(
       `${p.name}${p === me ? '   / YOU' : ''}${p.slot === host ? '   / HOST' : ''}`,
@@ -60,15 +86,67 @@ export function drawClash(g: CanvasRenderingContext2D, width: number, height: nu
     return;
   }
   if (finished) {
-    const tie = rank[0].points === rank[1].points;
-    text(`CANYON CLASH    /    HEAT ${round}`, cx, h/2-180, 15, mint);
-    text(tie ? 'DEAD HEAT' : rank[0] === me ? 'VICTORY' : `${rank[0].name} WINS`, cx, h/2-125, 48);
-    rank.forEach((p,i) => text(`${p === me ? 'YOU' : p.name}    ${p.kills} DOWN    ${p.points} PTS`, cx,h/2-46+i*34,17,p === me ? mint : white));
-    text(battle.solo ? 'ENTER   Race again' : 'Next heat starts automatically',cx,h/2+144,16,mint);
+    const tie = !standings(rank[0],rank[1]);
+    text(arena ? `BREAKAWAY CUP    /    ${STAGES[stage]}    /    HEAT ${stage+1} OF ${STAGES.length}` : `LAST LIGHT    /    HEAT ${round}    /    UPLINK CLOSED`, cx, h/2-193, 15, mint);
+    text(!arena && !rank[0].extracted ? 'SIGNAL LOST' : tie ? 'DEAD HEAT' : rank[0] === me ? 'VICTORY' : `${rank[0].name} WINS`, cx, h/2-140, 48);
+    const col = arena ? [cx-338,cx-145,0,cx-39,cx+68,cx+180,cx+338] : [cx-348,cx-171,cx-96,cx-16,cx+85,cx+185,cx+348];
+    ['PILOT','DOWNS','RELAYS',arena?'RESCUES':'SIGNALS',arena?'PASSAGES':'CLOSE PASSES',arena?'CUP PTS':'UPLINK','SCORE'].forEach((label,i) =>
+      col[i] && text(label,col[i],h/2-77,12,amber,i===0 ? 'left' : i===6 ? 'right' : 'center'));
+    rank.forEach((p,i) => {
+      const color = p === me ? mint : white;
+      const y = h/2-43+i*34;
+      text(p === me ? 'YOU' : p.name,col[0],y,16,color,'left',143);
+      text(String(p.kills),col[1],y,16,color);
+      text(String(p.signals),col[3],y,16,color);
+      text(String(p.brushes),col[4],y,16,color);
+      if (arena) text(String(p.cup),col[5],y,16,amber);
+      else {
+        text(String(p.relays),col[2],y,16,color);
+        text(p.firstOut ? `+${EXTRACTION_BONUS}` : p.extracted ? 'IN' : 'DNF',col[5],y,16,p.extracted ? color : red);
+      }
+      text(String(p.points),col[6],y,16,color,'right');
+    });
+    text(arena ? tie ? 'RESCUE CONTROL CONTESTED' : rank[0]===me ? 'ECHO   /   Mara, I’ve got him. He wants to know how the dog is.' : `RESCUE CONTROL   /   ${rank[0].name}` : me.extracted && rank[0]===me && !tie ? 'DISPATCH   /   I just heard the train pull in. You brought her home. Thank you.' :
+      me.extracted ? 'Highest score across the line wins' : me.signals<SIGNALS_REQUIRED ?
+      'Uplink locked. Fly between the glowing columns at two relays.' : 'You missed the uplink. Cross alive to qualify.',cx,h/2+112,14,me.extracted ? white : amber);
+    if (arena) {
+      const top=Math.max(...pack.map(f=>f.cup));
+      const winners=pack.filter(f=>f.cup===top);
+      const title=winners.length>1 ? 'CUP TIED' : `${winners[0]===me?'YOU':winners[0].name}   /   CUP CHAMPION`;
+      text(stage===STAGES.length-1 ? `${title}    ·    ${top} PTS` : 'CUP   /   +1 POINT PER RIVAL BEATEN',cx,h/2+149,15,amber);
+    }
+    const next=arena ? `   /   ${STAGES[stageIndex(round+1)]}` : '';
+    text((battle.solo ? 'ENTER   Play again' : 'Next heat starts automatically')+next,cx,h/2+189,16,mint);
     g.restore();
     return;
   }
-  const place = rank.findIndex(p => p.points === me.points) + 1;
+  if (time < 0) {
+    const t = time+BRIEFING_SECONDS;
+    const cut = shot(time,arena);
+    const slide = clamp(cut.u*12,0,1);
+    const x = 42+24*(1-slide)**2;
+    const bottom = h*.88;
+    g.fillStyle = '#040910';
+    g.fillRect(0,0,w,h*.083);
+    g.fillRect(0,bottom,w,h-bottom);
+    const vignette = g.createLinearGradient(0,bottom-168,0,bottom);
+    vignette.addColorStop(0,'#03071000');
+    vignette.addColorStop(1,'#030710eb');
+    g.fillStyle = vignette;
+    g.fillRect(0,bottom-168,w,168);
+    text(arena ? (cut.index%2 ? 'ECHO    /    07.4' : 'MARA    /    TOWER') : 'D U S T     /     DISPATCH   07.4',42,h*.041,12,mint,'left');
+    if (battle.canSkip) text('ENTER   /   SKIP STORY',cx,h*.041,12,amber);
+    text(battle.status === 'LOADING' || battle.status === 'JOINING' ? battle.status : `LAUNCH   T−${Math.ceil(-time)}`,w-42,h*.041,13,white,'right');
+    text(cut.title,x,bottom-53,cut.index===0 ? 57 : 32,white,'left');
+    text(cut.line,42,bottom+h*.057,17,mint,'left',w-84);
+    if (time>-6) text('MOUSE / WASD   STEER      CLICK   FIRE      SHIFT   BOOST',w-42,bottom-53,14,white,'right');
+    g.fillStyle = amber;
+    g.fillRect(0,bottom-3,w*t/BRIEFING_SECONDS,3);
+    g.restore();
+    return;
+  }
+  const place = rank.findIndex(p => !standings(p,me)) + 1;
+  g.globalAlpha=hud.brightness;
   text(`${place} / ${pack.length}    ${me.points} PTS`,26,31,21,white,'left');
   text(`${Math.ceil(HEAT_SECONDS-time)}s`,cx,31,23);
   const draft = me.drafting && me.reserve < 1 && !me.dead;
@@ -83,8 +161,38 @@ export function drawClash(g: CanvasRenderingContext2D, width: number, height: nu
   }
   text(`${Math.round(me.reserve * 100)}%`,cx+47,52,11,boostColor,'left');
   text(battle.status === 'LIVE' ? `LIVE  ${humans}/3 PILOTS` : battle.status,w-26,31,13,mint,'right');
-  const distance = station(time, me);
-  if (!me.dead && distance >= 11800 && distance < 15000) {
+  const distance = arena ? -me.z : station(time, me);
+  const rival = rank[0] === me ? rank[1] : rank[0];
+  const delta = me.points-rival.points;
+  text(`${rival.name}   ${delta > 0 ? '+' : ''}${delta} PTS`,26,75,11,delta >= 0 ? mint : amber,'left',214);
+  const gate = arena ? -1 : gates.findIndex(d => distance < d);
+  const ready = me.signals>=SIGNALS_REQUIRED;
+  const recovery = !ready && gate===RELAYS.length && distance<RECOVERY;
+  const finish = gate===RELAYS.length && !recovery;
+  const gap = (recovery ? RECOVERY : gates[gate]) - distance;
+  const close = gate >= 0 && gap < 860;
+  const label = recovery ? 'LAST CHANCE' : finish ? 'UPLINK' : `RELAY 0${gate+1}`;
+  const sector = sectors.filter(([d]) => distance >= d).at(-1)?.[1] ?? 'DUST SEA';
+  text(sector,w-26,76,11,white,'right');
+  if (arena) text(`CUP  ${stage+1}/${STAGES.length}    ${me.cup} PTS`,w-26,54,11,amber,'right');
+  if (gate >= 0) {
+    const meters = gap < 1000 ? `${Math.ceil(gap)} M` : `${(gap/1000).toFixed(1)} KM`;
+    const prize = recovery ? 'RESTORE LINK' : finish && !ready ? 'LOCKED' :
+      battle.frame.claimed & (1<<gate) ? finish ? 'CROSS ALIVE' : 'TAKE SIGNAL' :
+      `FIRST +${finish ? EXTRACTION_BONUS : RELAY_BONUS}`;
+    text(`${label}   /   ${meters}   /   ${prize}`,cx,h-(time<7 ? 90 : 63),close ? 16 : 12,close ? amber : white);
+  }
+  if (!arena) text(`SIGNAL   ${Math.min(me.signals,2)} / 2`,w-26,97,12,ready ? mint : amber,'right');
+  g.fillStyle = '#152133';
+  g.fillRect(0,0,w,3);
+  const progress = (d:number) => w*clamp((d-courseDistance(0))/(UPLINK-courseDistance(0)),0,1);
+  g.fillStyle = mint;
+  g.fillRect(0,0,arena ? w*time/HEAT_SECONDS : progress(distance),3);
+  g.fillStyle = amber;
+  if (!arena) for (const d of RELAYS) g.fillRect(progress(d)-2,0,4,7);
+  const crossing = arena ? undefined : CROSSINGS.find(({d}) => d > distance && d-distance < 430);
+  const cliff = arena ? undefined : OUTCROPS.find(({d}) => d > distance && d-distance < 540 && (gate<0 || finish || d-distance < gap));
+  if (!arena && !me.dead && !cliff && !crossing && distance >= 11800 && distance < 15000) {
     const exit = distance > 14760 && me.lift < -36;
     const hint = exit ? (pad ? 'STICK UP   /   CLIMB' : 'W   /   CLIMB') :
       me.skim > 0 ? 'SKIMMING   +15 / s' : `${pad ? 'STICK DOWN' : 'S'}   SKIM   +15 / s`;
@@ -92,27 +200,152 @@ export function drawClash(g: CanvasRenderingContext2D, width: number, height: nu
   }
 
   const target = battle.target;
-  const leader = pack.filter(p => !p.dead).sort((a,b) => b.ahead - a.ahead)[0];
-  if (!me.dead && leader) {
+  const leader = pack.filter(p => !p.dead && !p.extracted).sort((a,b) => b.ahead - a.ahead)[0];
+  if (arena) {
+    text(`FREE FOR ALL   /   ${me.kills} DOWN`,26,55,11,mint,'left');
+    const rx=w-82, ry=h-153;
+    if (hud.radar) {
+      g.fillStyle='#041521aa';
+      g.strokeStyle='#98ffe68c';
+      g.lineWidth=1;
+      g.beginPath();
+      g.arc(rx,ry,54,0,2*Math.PI);
+      g.fill();
+      g.stroke();
+      g.beginPath();
+      g.moveTo(rx-28,ry-46);
+      g.lineTo(rx,ry);
+      g.lineTo(rx+28,ry-46);
+      g.stroke();
+      text('▲',rx,ry,12,mint);
+    }
+    text(`${pad ? 'VIEW' : 'T'}   HOLD MAP`,rx,h-84,11,mint);
+    g.strokeStyle='#98ffe68c';
+    g.beginPath();
+    g.arc(cx,h/2,4,0,Math.PI*2);
+    g.stroke();
+    const beacon=rescueBeacon(time,round,battle.frame.claimed);
+    let closest=1250;
+    let route:string|undefined;
+    for (const [i,p] of PASSAGES.entries()) {
+      if (me.dead || me.passages & (1<<i)) continue;
+      const dx=p.x-me.x,dz=p.z-me.z;
+      const range=Math.hypot(dx,dz,p.y-me.y);
+      if (hud.radar && range<1400) {
+        const angle=Math.atan2(dx,-dz)-me.az;
+        const r=clamp(Math.hypot(dx,dz)/28,8,50);
+        const x=rx+r*Math.sin(angle),y=ry-r*Math.cos(angle);
+        g.beginPath();
+        g.arc(x,y,4,Math.PI,2*Math.PI);
+        g.strokeStyle=mint;
+        g.lineWidth=1.4;
+        g.stroke();
+      }
+      if (range>=closest || Math.abs(dx*p.sin-dz*p.cos)<.76*range) continue;
+      point.set(p.x,p.y,p.z).project(camera);
+      if (point.z<=0 || point.z>=1 || Math.abs(point.x)>.74 || Math.abs(point.y)>.56) continue;
+      closest=range;
+      route=`${p.name}   /   FLY THROUGH +${PASSAGE_BONUS}`;
+    }
+    if (route && !me.incoming) text(route,w-26,98,11,mint,'right');
+    if (beacon && !me.dead) {
+      const angle=Math.atan2(beacon.x-me.x,me.z-beacon.z)-me.az;
+      const range=Math.hypot(beacon.x-me.x,me.z-beacon.z);
+      const radius=clamp(range/28,7,50);
+      const color='#75edff';
+      if (hud.radar) text('◆',rx+radius*Math.sin(angle),ry-radius*Math.cos(angle),14,color);
+      const direction=Math.cos(angle)>.94 ? me.y>RESCUE_HEIGHT ? 'DIVE' : 'AHEAD' : Math.sin(angle)>0 ? 'RIGHT  ›' : '‹  LEFT';
+      const meters=range>999 ? `${(range/1000).toFixed(1)} KM` : `${Math.ceil(range)} M`;
+      text(`SOS   /   ${beacon.name}    ${meters}    ${direction}    ${Math.ceil(beacon.end-time)}s`,cx,h-76,13,color);
+      text(`FLY LOW OVER RED SMOKE   +${RESCUE_BONUS}   /   FULL BOOST`,cx,h-56,11);
+      point.set(beacon.x,LAKE_LEVEL+45,beacon.z).project(camera);
+      if (point.z>0 && point.z<1 && Math.abs(point.x)<.96 && Math.abs(point.y)<.62) {
+        text('◆ SOS',(1+point.x)*cx,(1-point.y)*h/2,12,color);
+      }
+    }
+    let nearest=Infinity, turn=0, elevation=0;
+    for (const f of pack) {
+      if (f===me || f.dead) continue;
+      const angle=Math.atan2(f.x-me.x,me.z-f.z)-me.az;
+      const range=Math.hypot(f.x-me.x,f.z-me.z);
+      if (range<nearest) {
+        nearest=range;
+        turn=Math.atan2(Math.sin(angle),Math.cos(angle));
+        elevation=Math.atan2(f.y-me.y,range)-me.el;
+      }
+      const r=clamp(range/28,7,50);
+      const color=f.slot===target ? amber : f===rank[0] ? red : white;
+      if (hud.radar) {
+        g.fillStyle=color;
+        g.beginPath();
+        g.arc(rx+r*Math.sin(angle),ry-r*Math.cos(angle),3.3,0,Math.PI*2);
+        g.fill();
+      }
+      if (f.slot===target) continue;
+      point.set(f.x,f.y,f.z).project(camera);
+      if (point.z>=0 && point.z<1 && Math.abs(point.x)<.94 && Math.abs(point.y)<.69) {
+        text(`◇  ${Math.round(Math.hypot(range,f.y-me.y))} M`,(1+point.x)*cx,(1-point.y)*h/2-16,11,color);
+      }
+    }
+    if (time<9 && !pad) text(time<4 && target>=0 ? 'AMBER BRACKETS   /   HOLD CLICK OR SPACE' : 'CENTER MOUSE TO LEVEL   /   X TO TURN TIGHTER',cx,h-94,12,mint);
+    if (!me.dead && target<0 && nearest<Infinity) {
+      if (Math.abs(turn)>.85) text(turn<0 ? '‹  RIVAL' : 'RIVAL  ›',turn<0 ? 54 : w-54,h*.48,13,white);
+      else if (Math.abs(elevation)>.54) text(elevation>0 ? '▲  RIVAL' : '▼  RIVAL',cx,elevation>0 ? 121 : h-148,13,white);
+    }
+  } else if (!me.dead && !me.extracted && leader) {
     const gap = Math.ceil(leader.ahead - me.ahead);
     text(gap ? `${gap} M TO LEAD` : 'LEADING   +45 / 2s',26,55,11,gap ? white : mint,'left');
   }
-  const hazards = rockfall(time);
+  const hazards = arena ? [] : rockfall(time);
   const danger = hazards.find(r => {
     const gap = -r.pos[2] - station(time, me);
     return gap > 0 && gap < 255 && r.pos[1] > 75;
   });
-  const alert = me.dead ? `REJOINING  ${me.dead.toFixed(1)}`
-    : me.incoming ? me.flare ? 'INCOMING' : `${pad ? 'X' : 'G'}   FLARES NOW`
+  const dx = (cliff?.lane ?? 0)-me.side, dy = (cliff?.lift ?? 0)-me.lift;
+  const move = crossing?.move ?? (Math.abs(dx)>Math.abs(dy) ? dx>0 ? 'RIGHT' : 'LEFT' : dy>0 ? 'CLIMB' : 'DIVE');
+  const key = pad || mouse ? '' : { CLIMB:'W  ', DIVE:'S  ', RIGHT:'D  ', LEFT:'A  ' }[move];
+  const safe = cliff ? Math.max(Math.abs(dx),Math.abs(dy)) < 16 :
+    move === 'CLIMB' ? me.lift > 21 : move === 'DIVE' ? me.lift < -28 : me.side > 48;
+  const obstacle = cliff ?? crossing;
+  const steer = !finish && gate>=0 && gap<550;
+  const offset = SIGNAL_LANES[gate]-me.side;
+  const linedUp = Math.abs(offset)<signalWidth(gate)-4;
+  const direction = offset>0 ? (pad || mouse ? 'RIGHT' : 'D   RIGHT') : (pad || mouse ? 'LEFT' : 'A   LEFT');
+  if (mouse && !me.dead && !me.extracted) {
+    const x = controls.cursor.x*w, y=controls.cursor.y*h;
+    const scale = .0022/controls.settings.mouseSensitivity/2.6;
+    const goalX = cliff?.lane ?? (crossing ? crossing.move==='RIGHT' ? 64 : 0 : steer ? SIGNAL_LANES[gate] : undefined);
+    const goalY = cliff?.lift ?? (crossing?.move==='CLIMB' ? 39 : crossing?.move==='DIVE' ? -40 : 0);
+    if (goalX!==undefined) {
+      const gx = clamp(cx+w*scale*goalX/126,24,w-24);
+      const gy = clamp(h*(.5+(controls.settings.invertMouseY ? 1 : -1)*scale*goalY/106),110,h-100);
+      g.lineWidth=2;
+      g.strokeStyle=(obstacle ? safe : linedUp) ? mint : amber;
+      g.beginPath();
+      g.arc(gx,gy,19,0,2*Math.PI);
+      g.stroke();
+      text('STEER',gx,gy+31,10,g.strokeStyle);
+    }
+    g.strokeStyle=white;
+    g.lineWidth=1.5;
+    g.beginPath();
+    g.arc(x,y,8,0,2*Math.PI);
+    g.stroke();
+  }
+  const alert = me.extracted ? 'UPLINK SECURED' : !arena && distance >= UPLINK ? 'UPLINK MISSED' :
+    me.dead ? `REJOINING  ${me.dead.toFixed(1)}`
+    : me.incoming ? me.flare ? me.reserve>=.25 ? `${pad ? 'LB / RB' : 'Q / E'}   ROLL` : 'INCOMING' : `${pad ? 'X' : 'G'}   FLARES NOW`
     : danger ? `ROCKFALL   /   BREAK ${danger.side < 0 ? 'RIGHT' : 'LEFT'}`
+    : obstacle ? `${obstacle.name}   /   ${safe ? 'ON COURSE' : key+move}`
+    : steer ? `${recovery ? 'RECOVERY' : 'SIGNAL'}   /   ${linedUp ? 'HOLD LINE' : direction}`
     : me.hot ? me.heat === 1 ? `RELEASE ${pad ? 'A' : 'SPACE'} TO COOL` : 'COOLING'
     : me.reserve === 0 ? `RELEASE ${pad ? 'RT' : 'SHIFT'} TO RECHARGE` : '';
-  if (alert) text(alert,cx,80,19,me.incoming || danger ? amber : mint);
-  else if (!me.dead && me.reserve < .7 && !draft && leader && leader.ahead > me.ahead + 24 && time < 16)
+  if (alert) text(alert,cx,80,19,me.incoming || danger || (obstacle ? !safe : steer && !linedUp) ? amber : mint);
+  else if (!arena && !me.dead && me.reserve < .7 && !draft && leader && leader.ahead > me.ahead + 24 && time < 16)
     text('Line up behind a rival for 2× recharge',cx,80,12,white);
-  if (target < 0 && !me.dead) {
+  if (!arena && target < 0 && !me.dead) {
     // One small cue for where to steer when no rival is in the firing lane.
-    const chase = pack.filter(f => !f.dead && !f.shield && f.ahead > me.ahead + 12)
+    const chase = pack.filter(f => !f.dead && !f.shield && !f.extracted && f.ahead > me.ahead + 12)
       .sort((a,b) => a.ahead - b.ahead)[0];
     if (chase) {
       point.fromArray(clashPos(time, chase)).project(camera);
@@ -132,7 +365,7 @@ export function drawClash(g: CanvasRenderingContext2D, width: number, height: nu
     point.fromArray(clashPos(time, f)).project(camera);
     if (point.z < -1 || point.z > 1 || Math.abs(point.x)>1 || Math.abs(point.y)>0.86) continue;
     const x = (1 + point.x) * cx, y = (1 - point.y) * h/2;
-    const r = clamp(2200 / (f.ahead-me.ahead+38),15,41);
+    const r = arena ? clamp(7200/Math.hypot(f.x-me.x,f.y-me.y,f.z-me.z),16,41) : clamp(2200 / (f.ahead-me.ahead+38),15,41);
     const color = amber;
     g.lineWidth = 2;
     g.strokeStyle = color;
@@ -143,7 +376,7 @@ export function drawClash(g: CanvasRenderingContext2D, width: number, height: nu
       g.lineTo(x+sx*r, y+sy*r*0.34);
     }
     g.stroke();
-    text(f.name,x,y-r-13,11,color,'center',110);
+    if (hud.names) text(f.name,x,y-r-13,11,color,'center',110);
     g.fillStyle = '#11191dcc';
     g.fillRect(x-23,y-r-3,46,4);
     g.fillStyle = color;
@@ -152,13 +385,18 @@ export function drawClash(g: CanvasRenderingContext2D, width: number, height: nu
   if (battle.flash) text(battle.message,cx,h*0.76,22,white);
   const hp = me.hp <= 35 ? red : mint;
   text(`HULL   ${me.hp}`,26,h-40,13,hp,'left');
+  text(`${pad ? 'LB / RB' : 'Q / E'}   ROLL`,26,h-61,11,me.reserve>=.25 && !me.spin ? mint : amber,'left');
   text(`HEAT   ${Math.round(me.heat*100)}%`,w-26,h-40,13,me.hot ? red : white,'right');
   g.fillStyle = hp;
   g.fillRect(26,h-25,1.25*me.hp,3);
   g.fillStyle = me.hot ? red : amber;
   g.fillRect(w-26-125*me.heat,h-25,125*me.heat,3);
-  text(`${pad ? 'B' : 'M'}  MISSILE ${ready(me.seeker)}     ${pad ? 'X' : 'G'}  FLARES ${ready(me.flare)}`,cx,h-32,12,mint);
+  text(`${pad ? 'B' : 'M'}  MISSILE ${cooldown(me.seeker)}     ${pad ? 'X' : 'G'}  FLARES ${cooldown(me.flare)}`,cx,h-32,12,mint);
   if (time < 7) text(pad ? 'STICK  Steer      A  Fire      RT  Boost      LT  Brake' :
-    `WASD  Steer     SPACE  Fire     SHIFT  Boost     X  Brake     ESC  ${battle.solo ? 'Pause' : 'Invite'}`,cx,h-63,13);
+    `MOUSE / WASD  Steer     CLICK / SPACE  Fire     SHIFT  Boost     X  Brake     ESC  ${battle.solo ? 'Pause' : 'Invite'}`,cx,h-63,13);
+  if (arena && controls.routeMap) {
+    g.globalAlpha=1;
+    drawRouteMap(g,h,battle.frame,me);
+  }
   g.restore();
 }

@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import type { Client } from 'colyseus';
-import { HEAT_SECONDS, type ClashFrame } from '@mach/shared';
+import { BRIEFING_SECONDS, HEAT_SECONDS, type ClashFrame } from '@mach/shared';
 import { ClashRoom } from './ClashRoom';
 
 it('publishes one final result even when a seat changes before the next heat', () => {
@@ -14,7 +14,8 @@ it('publishes one final result even when a seat changes before the next heat', (
     room.onCreate();
     room.onJoin(first, { name: 'ACE' });
     room.onJoin(pilot('two'), { name: 'WING' });
-    vi.advanceTimersByTime(HEAT_SECONDS * 1000 + 100);
+    vi.advanceTimersByTime((BRIEFING_SECONDS + HEAT_SECONDS) * 1000 + 100);
+    expect(frames[0].time).toBeLessThan(0);
     const result = frames.at(-1)!;
     expect(result.time).toBe(HEAT_SECONDS);
     room.onLeave(first);

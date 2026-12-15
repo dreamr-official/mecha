@@ -122,6 +122,7 @@ function sunTransmittance(altitude: number, mie: number): THREE.Vector3 {
 export interface SkyOptions { clouds: boolean }
 
 export class Sky {
+  private skyline = new THREE.TextureLoader().load('/assets/textures/skyline.webp');
   readonly dome: THREE.Mesh;
   readonly sun: THREE.DirectionalLight;
   readonly fill: THREE.HemisphereLight;
@@ -130,6 +131,7 @@ export class Sky {
   private domeMaterial: THREE.ShaderMaterial;
 
   constructor(renderer: THREE.WebGLRenderer, opts: SkyOptions) {
+    this.skyline.wrapS = THREE.RepeatWrapping;
     const sunIrradiance = 15.5;
     const mie = 16e-6; // dusty desert air
     const altitude = 900;
@@ -215,6 +217,7 @@ export class Sky {
     this.domeMaterial = new THREE.ShaderMaterial({
       uniforms: {
         ...atmosphereUniforms,
+        uSkyline: { value:this.skyline },
         uInvProjection: { value: new THREE.Matrix4() },
         uCameraWorld: { value: new THREE.Matrix4() },
       },
@@ -233,6 +236,8 @@ export class Sky {
       fragmentShader: /* glsl */ `
         ${ATMOSPHERE_GLSL}
         varying vec3 vDir;
+        uniform sampler2D uSkyline;
+        uniform vec4 uStorm;
         float n2(vec2 p) { return texture2D(uNoiseTex, p / 256.0).r; }
         float fbm(vec2 p) {
           float s = 0.0, a = 0.5;
@@ -279,6 +284,44 @@ export class Sky {
             }
           }
           #endif
+          if (uFront.x > .001 && dir.y > 0.) {
+            vec2 uv = dir.xz / (.1+dir.y) * 6. + cameraPosition.xz*.009 + vec2(uTime*.47,0.);
+            float billow = .57*n2(uv) + .29*n2(uv*2.1) + .14*n2(uv*5.);
+            float bank = smoothstep(.20,.64,billow) * smoothstep(.0,.13,dir.y) * uFront.x;
+            col = mix(col, vec3(.24,.33,.46)*(1.5-billow), bank);
+            sun *= 1.-bank;
+          }
+          float dusk = uStorm.x;
+          float aureole = pow(max(mu,0.),8.);
+          float gold = exp(-abs(dir.y-.24)*4.) * dusk;
+          col *= mix(vec3(1.),vec3(.58,.26,.36),dusk);
+          col += vec3(2.8,.68,.16)*gold*(.18+aureole);
+          if (uStorm.y > .001 && dir.y > .0) {
+            float x = dir.x + .46*sin(uStorm.z*4.7);
+            float ragged = .10*n2(vec2(dir.y*18.,uStorm.z))+.032*n2(vec2(dir.y*94.,2.))+.014*n2(vec2(dir.y*220.,1.));
+            float arc = abs(x+ragged-.075);
+            float discharge = exp(-arc*430.)*(1.-smoothstep(.42,.62,dir.y));
+            col += vec3(.52,.72,1.)*uStorm.y*max(-dir.z,0.)*(discharge*7.+exp(-arc*8.));
+          }
+          // Three ridgelines packed as depth, sunlight and snow. The horizon
+          // moves with altitude, while low windblown mist separates the layers.
+          float elevation = dir.y + cameraPosition.y/47000.;
+          if (elevation < .38 && uStorm.w > .001) {
+            vec2 uv = vec2(atan(dir.x,-dir.z)/(2.*PI)+.5, elevation/.38);
+            vec3 ridge = texture2D(uSkyline,uv).rgb;
+            float cover = smoothstep(.01,.22,ridge.r)*uStorm.w;
+            float sunward = .75+.5*aureole;
+            vec3 rock = mix(vec3(.062,.108,.19),vec3(.42,.56,.81),ridge.b);
+            vec3 snow = mix(vec3(1.88,1.91,2.),vec3(3.,1.12,.42),uFront.y);
+            rock += snow*ridge.g*sunward*(1.-.73*uFront.x);
+            float mist = n2(vec2(uv.x*270.+uTime*.5,elevation*55.));
+            float valley = smoothstep(.015,.195,elevation+mist*.035);
+            float clarity = (.28+.67*ridge.r)*valley*(1.-.57*uFront.x);
+            vec3 air = mix(hazeColor(dir),mix(vec3(.51,.68,.92),vec3(1.3,.49,.28),dusk)*(1.-.5*uFront.x),valley);
+            col = mix(col,mix(air,rock,clarity),cover);
+            sun *= 1.-cover;
+          }
+          col = mix(hazeColor(dir),col,smoothstep(.0,.08,elevation));
           gl_FragColor = vec4(col + sun, 1.0);
           ${OUTPUT_GLSL}
         }`,
@@ -302,6 +345,7 @@ export class Sky {
   }
 
   dispose(): void {
+    this.skyline.dispose();
     this.skyTarget.dispose();
     this.domeMaterial.dispose();
     this.dome.geometry.dispose();

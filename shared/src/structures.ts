@@ -517,7 +517,7 @@ function build(): void {
   monolith(-8200, 1500, 0.4, 900);
   monolith(-6500, -9500, 1.2, 760);
   monolith(7000, -6000, 2.2, 680);
-  for (const z of [-7000, -12500, -19000]) gate(trenchX(z), z, trenchYaw(z), 170, 200);
+  for (const z of [-7000, -19000]) gate(trenchX(z), z, trenchYaw(z), 170, 200);
   viaduct();
   // Natural bridges left across the canyons, high above the floor.
   for (const z of [-9800, -16200, -22500]) bridge(trenchX(z), z, trenchYaw(z), 330);

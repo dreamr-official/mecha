@@ -35,7 +35,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  graphics: { quality: 'high', renderScale: 1 },
+  graphics: { quality: 'medium', renderScale: 1 },
   audio: { master: 0.8, engine: 0.8, effects: 0.9, music: 0.6, interface: 0.7, spatial: true },
   controls: { mouseSensitivity: 0.0022, invertMouseY: false, invertPitch: false, gamepadDeadzone: 0.14, cameraShake: 1 },
   hud: { speedUnit: 'kmh', brightness: 0.9, radar: true, names: true },

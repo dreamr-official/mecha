@@ -6,6 +6,8 @@
 import { DefaultLoadingManager } from 'three';
 
 export const SAMPLE_PATHS = {
+  dispatch: 'dispatch.ogg',
+  breakaway: 'breakaway.ogg',
   afterburner: 'engine/afterburner_loop.ogg',
   thrust: 'engine/engine_thrust_loop.ogg',
   windStrong: 'wind/wind_strong_loop.ogg',

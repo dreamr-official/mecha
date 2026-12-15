@@ -3,7 +3,7 @@ import {
   type ClashFrame, type Fighter, type Stick,
 } from '@mach/shared';
 
-const motion = ['side', 'lift', 'ahead', 'dx', 'dy', 'thrust', 'brakeTime', 'reserve'] as const;
+const motion = ['side', 'lift', 'ahead', 'dx', 'dy', 'thrust', 'brakeTime', 'reserve','x','y','z','az','el'] as const;
 
 /** Smooth the pack a snapshot behind the server. Only predict the local jet's motion;
  * hits, targets, health, score and respawns always come from the room. */
@@ -12,6 +12,7 @@ export class ClashPlayback {
   private base?: ClashFrame;
   private clock = 0;
   private predicted?: Fighter;
+  private correction?: Fighter;
   private history: { tick: number; stick: Stick }[] = [];
   private tick = 0;
   private silence = 0;
@@ -27,7 +28,7 @@ export class ClashPlayback {
 
   reset() {
     this.queue = [];
-    this.base = this.predicted = undefined;
+    this.base = this.predicted = this.correction = undefined;
     this.history = [];
     this.drawnAt = this.yieldUntil = 0;
   }
@@ -52,23 +53,25 @@ export class ClashPlayback {
     const latest = this.queue.at(-1) ?? this.base;
     if (!latest) return;
     this.silence += dt;
-    if (this.silence > .2) this.predicted = undefined;
+    if (this.silence > .2) this.predicted = this.correction = undefined;
     const cut = !this.base || this.base.round !== latest.round || latest.time - this.clock > .32;
     if (cut) {
       this.queue = this.queue.filter(f => f.round === latest.round);
       this.history = [];
-      this.predicted = undefined;
+      this.predicted = this.correction = undefined;
     }
     const previous = this.history.at(-1)?.stick;
     const changed = !previous || previous.fire !== stick.fire || previous.flare !== stick.flare ||
       previous.missile !== stick.missile || previous.boost !== stick.boost || previous.brake !== stick.brake ||
-      previous.roll !== stick.roll || previous.pitch !== stick.pitch;
+      previous.dodge !== stick.dodge || previous.cursor !== stick.cursor || previous.roll !== stick.roll || previous.pitch !== stick.pitch;
     this.history.push({ tick: ++this.tick, stick });
-    if (this.history.length > 12) this.history.shift();
-    if (changed || this.tick % 2 === 0) send(this.tick);
+    if (this.history.length > 30) this.history.shift();
+    if (latest.time >= 0 && (changed || this.tick % 2 === 0)) send(this.tick);
 
     const buffered = latest.time - this.clock;
-    const rate = clamp(1 + (buffered - .075) * 1.5, .93, 1.15);
+    // Keep two snapshots in reserve. Avoid a speed change every packet.
+    const drift = buffered - .125;
+    const rate = 1 + clamp(Math.sign(drift)*Math.max(0,Math.abs(drift)-.026)*2, -.09, .09);
     this.clock = cut ? Math.max(this.queue[0].time, latest.time - .05)
       : Math.min(this.clock + dt * rate, latest.time);
     const events: ClashFrame['events'] = [];
@@ -87,12 +90,14 @@ export class ClashPlayback {
         const b = next.pack[f.slot];
         if (!!f.dead === !!b.dead && f.human === b.human) {
           for (const k of motion) f[k] = lerp(f[k], b[k], fraction);
+          if (b.spin<f.spin) f.spin=lerp(f.spin,b.spin,fraction);
         }
       }
     }
     const me = pack[slot];
-    if (me.dead || this.clock >= HEAT_SECONDS || this.silence > .2) {
-      this.predicted = undefined;
+    if (this.clock < 0) this.history = [];
+    if (this.clock < 0 || me.dead || me.extracted || this.clock >= HEAT_SECONDS || this.silence > .2) {
+      this.predicted = this.correction = undefined;
     } else {
       const p = this.predicted ??= { ...me };
       flyFormation(p, stick, dt, this.clock, formationFlow(p, pack, this.clock));
@@ -104,12 +109,22 @@ export class ClashPlayback {
           replayTime += dt;
           flyFormation(corrected, input.stick, dt, replayTime, formationFlow(corrected, pack, replayTime));
         }
-        const error = Math.hypot(p.side - corrected.side, p.ahead - corrected.ahead, p.lift - corrected.lift);
-        const blend = error > 30 ? 1 : damp(9, .05);
-        for (const k of motion) p[k] = lerp(p[k], corrected[k], blend);
+        this.correction = corrected;
+      } else if (this.correction) {
+        flyFormation(this.correction,stick,dt,this.clock,formationFlow(this.correction,pack,this.clock));
+      }
+      // Reconcile over simulation ticks, never in one visible jump per packet.
+      const target = this.correction;
+      if (target) {
+        const error = p.arena ? Math.hypot(p.x-target.x,p.y-target.y,p.z-target.z)
+          : Math.hypot(p.side-target.side,p.ahead-target.ahead,p.lift-target.lift);
+        const blend = error > (p.arena ? 180 : 45) ? 1 : damp(10,dt);
+        for (const k of motion) p[k] = lerp(p[k],target[k],blend);
       }
       for (const k of motion) me[k] = p[k];
+      me.spin=p.spin;
+      me.spinDir=p.spinDir;
     }
-    return { pack, events, round: base.round, time: this.clock };
+    return { pack, events, round: base.round, claimed: base.claimed, time: this.clock, director:base.director };
   }
 }

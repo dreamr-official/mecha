@@ -1,6 +1,25 @@
 import { expect, it } from 'vitest';
-import { CASCADES, cliffEdge, heightAt, LAKE_LEVEL, trenchLine, VIADUCT, type Vec3 } from '@mach/shared';
+import { Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three';
+import { escarpment } from '../flight/Passages';
+import { CASCADES, cliffEdge, heightAt, LAKE_LEVEL, PASSAGES, passagePoint, trenchLine, VIADUCT, type Vec3 } from '@mach/shared';
 import { advanceTracer, contact, Ripples, surfaceKind } from './Surface';
+
+it('finds the near edge of a tunnel above water without blocking the opening',()=>{
+  const p=PASSAGES[3];
+  const shot=(side:number)=>({pos:passagePoint(p,side,0,-p.depth-90),
+    vel:[3600*p.sin,0,-3600*p.cos] as Vec3,life:.19});
+  expect(advanceTracer(shot(0),.19,13000,true)).toBeUndefined();
+  const hit=advanceTracer(shot(-1.45*p.rx),.19,13000,true)!;
+  expect(hit).toBeDefined();
+  expect(surfaceKind(hit)).toBe('stone');
+  const mesh=new Mesh(escarpment(p),new MeshBasicMaterial());
+  const {pos,vel}=shot(-1.45*p.rx);
+  const ray=new Raycaster(new Vector3(...pos),new Vector3(...vel).normalize());
+  const face=ray.intersectObject(mesh)[0];
+  expect(new Vector3(...hit).distanceTo(face.point)).toBeLessThan(2);
+  mesh.geometry.dispose();
+  mesh.material.dispose();
+});
 
 it('shows a splash during the last partial frame but not for a miss above the lake', () => {
   const make = (y: number) => ({pos: [trenchLine(13100),y,-13100] as Vec3, vel: [0,-400,-1500] as Vec3, life: .19});

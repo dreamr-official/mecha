@@ -19,6 +19,8 @@ export const atmosphere = {
   /** x: dust extinction per metre at y = 0, y: dust scale height, z: rayleigh multiplier, w: ground dust layer strength. */
   uHaze: { value: new THREE.Vector4(4.8e-5, 1200, 1, 1) },
   uTime: { value: 0 },
+  uFront: { value: new THREE.Vector2() },
+  uStorm: { value: new THREE.Vector4() },
 };
 
 export const INNER_HALF = (GRID_SIZE * GRID_SPACING) / 2;
@@ -30,7 +32,12 @@ vec2 skyUv(vec3 d) {
   float v = 0.5 + 0.5 * sign(el) * sqrt(abs(el) / (0.5 * PI));
   return vec2(atan(d.z, d.x) / (2.0 * PI) + 0.5, v);
 }
-vec3 skyRadiance(vec3 d) { return textureLod(uSkyTex, skyUv(d), 0.0).rgb; }
+uniform vec2 uFront;
+vec3 skyRadiance(vec3 d) {
+  vec3 c = textureLod(uSkyTex, skyUv(d), 0.0).rgb;
+  c *= mix(vec3(1.), vec3(.35,.52,.76), uFront.x);
+  return c * mix(vec3(1.),vec3(1.54,.77,.52),uFront.y);
+}
 `;
 
 const HAZE_CORE_GLSL = /* glsl */ `
@@ -58,7 +65,7 @@ vec4 hazeTransmittance(vec3 cam, vec3 dir, float dist) {
   dust += uHaze.w * 1.0e-4 * layerDepth(max(-dy, 0.0), dy, dist, 45.0);
   float ray = uHaze.z * layerDepth(cam.y, dy, dist, 8500.0);
   vec3 tau = dust * vec3(0.94, 1.0, 1.1) + ray * vec3(5.8e-6, 13.6e-6, 33.1e-6);
-  return vec4(exp(-tau), 1.0 - exp(-dust));
+  return vec4(exp(-tau)*(1.-smoothstep(15500.,26500.,dist)), 1.0 - exp(-dust));
 }
 `;
 
@@ -187,7 +194,9 @@ export function setForwardHaze(on: boolean): void {
 export const atmosphereUniforms = atmosphere as unknown as Record<string, THREE.IUniform>;
 
 /** The uniforms TRANSPARENT_HAZE_GLSL needs; the same objects every world material shares. */
-export const hazeUniforms: Record<string, THREE.IUniform> = { uSkyTex: atmosphere.uSkyTex, uHaze: atmosphere.uHaze };
+export const hazeUniforms: Record<string, THREE.IUniform> = {
+  uSkyTex: atmosphere.uSkyTex, uHaze: atmosphere.uHaze, uFront: atmosphere.uFront,
+};
 
 /** Tiling RGBA noise, four independent channels of smooth value noise. */
 export function makeNoiseTexture(size = 256): THREE.DataTexture {

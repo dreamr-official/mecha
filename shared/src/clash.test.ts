@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { Clash, HEAT_SECONDS, clashPos, flyFormation, formationFlow, idle, rockfall } from './clash';
+import { Clash, HEAT_SECONDS, clashPos, flyFormation, formationFlow, idle, rockfall,
+  BRIEFING_SECONDS, EXTRACTION_BONUS, RELAY_BONUS, RELAYS, RECOVERY, SIGNAL_LANES, standings, station, UPLINK, PACE } from './clash';
 import { LAKE_LEVEL } from './terrain';
 import { hitsWorld } from './structures';
 import { TICK_RATE } from './protocol';
@@ -7,6 +8,115 @@ import { TICK_RATE } from './protocol';
 const dt = 1 / TICK_RATE;
 
 describe('Canyon Clash', () => {
+  it('spends one bar on a held dodge and clears a late incoming threat', () => {
+    const m=new Clash();
+    m.seat(0,'ACE');
+    const p=m.pack[0];
+    Object.assign(p,{incoming:.37,source:1});
+    const inputs=new Map([[0,{...idle(),dodge:1}]]);
+    m.step(inputs,dt);
+    expect(p.incoming).toBe(0);
+    expect(p.reserve).toBeCloseTo(.75,2);
+    for (let i=0;i<48;i++) m.step(inputs,dt);
+    expect(p.spin).toBe(0);
+    expect(p.side).toBeGreaterThan(40);
+  });
+
+  it('rewards a close boosted overtake but not a distant one', () => {
+    for (const side of [20,90]) {
+      const m=new Clash();
+      m.pack.forEach(p=>m.seat(p.slot,'ACE'));
+      Object.assign(m.pack[0],{ahead:-31,side,thrust:1});
+      m.pack[1].side=0;
+      m.step(new Map([[0,{...idle(),boost:true}]]),dt);
+      expect(m.events.some(e=>e.type==='pass')).toBe(side===20);
+    }
+  });
+  it('settles at the mouse position without drifting and reverses across the centre', () => {
+    const p = new Clash().pack[0];
+    for (const sign of [1,-1,0]) {
+      const input={ ...idle(),cursor:true,roll:.5*sign,pitch:.4*sign };
+      for (let i=0; i<150; i++) {
+        flyFormation(p,input,dt,i*dt,{separation:0,wake:false});
+        expect(Math.abs(p.side)).toBeLessThan(64);
+      }
+      expect(p.side).toBeCloseTo(63*sign,1);
+      expect(p.lift).toBeCloseTo(42.4*sign,1);
+    }
+  });
+  it('keeps the formation on rails and scores nothing during the opening flyby', () => {
+    const m = new Clash();
+    m.seat(0, 'ACE');
+    m.beginBriefing();
+    const before = m.frame();
+    const inputs = new Map([[0, { ...idle(), boost: true, fire: true, pitch: 1 }]]);
+    for (let i = 0; i < TICK_RATE * BRIEFING_SECONDS; i++) m.step(inputs,dt);
+    expect(m.time).toBeCloseTo(0);
+    expect(m.pack).toEqual(before.pack);
+    expect(m.events).toEqual([]);
+  });
+
+  function approach(distance: number) {
+    const m = new Clash();
+    for (const f of m.pack) m.seat(f.slot, `P${f.slot}`);
+    m.pack.forEach((f,i) => { f.ahead = i < 2 ? 0 : -50; });
+    m.time = (distance - station(0,m.pack[0]) - 1) / PACE;
+    const sim = new Clash();
+    sim.continueSolo(m.frame(),0);
+    sim.pack.forEach(f => f.human = true);
+    return sim;
+  }
+
+  it('shares a photo finish, without reopening a claimed relay on seat change or fallback', () => {
+    const m = approach(RELAYS[0]);
+    m.pack.forEach(f => f.side=SIGNAL_LANES[0]);
+    m.step(new Map(),dt);
+    expect(m.pack.map(f => f.points)).toEqual([RELAY_BONUS, RELAY_BONUS, 0, 0]);
+    m.seat(0);
+    m.seat(1);
+    const solo = new Clash();
+    solo.continueSolo(m.frame(),2);
+    for (let i=0; i<30; i++) solo.step(new Map(),dt);
+    expect(solo.pack.map(f => f.relays)).toEqual([0,0,0,0]);
+    expect(solo.pack[2].signals).toBe(1);
+  });
+
+  it('locks out a coasting pilot and restores a lost link only in the narrow recovery lane', () => {
+    const missed = approach(UPLINK);
+    missed.pack[0].points=9999;
+    missed.step(new Map(),dt);
+    expect(missed.pack[0].extracted).toBe(false);
+    const m = approach(RECOVERY);
+    m.pack[0].side=SIGNAL_LANES[3];
+    m.pack[1].side=SIGNAL_LANES[3]+27;
+    m.step(new Map(),dt);
+    expect(m.pack.map(p=>p.signals)).toEqual([2,0,0,0]);
+  });
+
+  it('requires a live crossing even with the best score, and protects extracted pilots', () => {
+    const m = approach(UPLINK);
+    m.pack.forEach(f => f.signals=2);
+    const [first, down, late] = m.pack;
+    down.dead = 1.6;
+    down.points = 5000;
+    m.step(new Map(),dt);
+    expect(first.points).toBe(EXTRACTION_BONUS);
+    expect(first.firstOut).toBe(true);
+    const inputs = new Map([[2, { ...idle(), fire: true }]]);
+    while (!m.finished) m.step(inputs,dt);
+    expect(first.hp).toBe(100);
+    expect(first.points).toBe(EXTRACTION_BONUS);
+    expect(late.extracted).toBe(true);
+    expect(late.firstOut).toBe(false);
+    expect(late.points).toBeLessThan(EXTRACTION_BONUS);
+    expect(m.events.filter(e=>e.type==='relay').map(e=>e.slot)).toEqual([first.slot]);
+    expect(down.extracted).toBe(false);
+    expect([...m.pack].sort(standings).at(-1)).toBe(down);
+    m.restart();
+    expect(m.frame().claimed).toBe(0);
+    expect(m.pack.some(f => f.extracted || f.firstOut || f.relays)).toBe(false);
+  });
+
   it('pulls up on the first tick even after holding a dive at the lake floor', () => {
     const me = new Clash().pack[0];
     const flow = formationFlow(me, [me], 23);

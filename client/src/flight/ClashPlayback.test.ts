@@ -8,7 +8,8 @@ it('responds on the first tick, reconciles with delayed inputs and never predict
   const server = new Clash();
   server.seat(0, 'ACE');
   const playback = new ClashPlayback();
-  playback.push(server.frame());
+  const delivered = [server.frame()];
+  playback.push(delivered[0]);
   const inputs = new Map<number, Stick>();
   const wire: { tick: number; stick: Stick }[] = [];
   const frames: ReturnType<typeof server.frame>[] = [];
@@ -28,6 +29,7 @@ it('responds on the first tick, reconciles with delayed inputs and never predict
     if (tick % 10 !== 0) while (frames.length && frames[0].time <= (tick - 4) * dt) {
       const frame = frames.shift()!;
       score = frame.pack[0].points;
+      delivered.unshift(frame);
       playback.push(frame);
     }
     const stick = { ...idle(), roll: tick < 32 ? 1 : tick < 63 ? -1 : 0, fire: tick < 64 };
@@ -38,8 +40,9 @@ it('responds on the first tick, reconciles with delayed inputs and never predict
     }
     if (tick > 40 && view.time === time) stalls++;
     expect(view.time).toBeGreaterThanOrEqual(time);
-    expect(view.pack[0].points).toBeLessThanOrEqual(score);
-    expect(view.pack[0].hp).toBe(100);
+    const authoritative = delivered.find(f => f.time <= view.time + 1e-6)!.pack[0];
+    expect(view.pack[0].points).toBe(authoritative.points);
+    expect(view.pack[0].hp).toBe(authoritative.hp);
     if (tick > 100) expect(Math.abs(view.pack[0].side - server.pack[0].side)).toBeLessThan(4);
     time = view.time;
     seen += view.events.filter(e => e.type === 'pulse' && e.slot === 0).length;
@@ -47,6 +50,7 @@ it('responds on the first tick, reconciles with delayed inputs and never predict
   expect(stalls).toBeLessThan(3);
   expect(seen).toBeGreaterThan(4);
   expect(score).toBeGreaterThan(0);
+  expect(delivered.some(f => f.events.some(e => e.type === 'cliff' && e.slot === 0))).toBe(true);
 });
 
 it('lets queued snapshots catch up after an expensive draw without blocking on a silent server', () => {

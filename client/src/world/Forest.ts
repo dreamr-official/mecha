@@ -117,17 +117,17 @@ export class Forest {
 
     const shadows = new Uint8Array(WIDTH * HEIGHT);
     const batches = new Map<number, number[]>();
-    for (let grove = 0; grove < 1250; grove++) {
-      const z0 = -11600 - random() * 10400;
+    for (let grove = 0; grove < 1500; grove++) {
+      const z0 = -11600 - random() * (grove<1250 ? 10400 : 3600);
       const x0 = trenchX(z0) + (random() < .5 ? 1 : -1) * (95 + 770 * random() ** 1.6);
       const scale = 12 + 19 * random();
       for (let i = 0; i < 80; i++) {
         const x = x0 + (random() - .5) * 165, z = z0 + (random() - .5) * 255;
         const y = heightAt(x, z);
         const clearing = 55 + 20 * Math.sin(z / 131) + 16 * Math.sin(z / 49);
-        if (y < 27 || y > 550 || Math.abs(x - trenchX(z)) < clearing) continue;
+        if (y < 27 || y > 680 || Math.abs(x - trenchX(z)) < clearing) continue;
         const slope = Math.hypot(heightAt(x + 5, z) - y, heightAt(x, z + 5) - y);
-        if (slope > 4.3) continue;
+        if (slope > 6) continue;
         const h = scale * (.58 + .68 * random());
         const cell = Math.floor(x / 600) + 100 * Math.floor(z / 600);
         const batch = batches.get(cell) ?? [];

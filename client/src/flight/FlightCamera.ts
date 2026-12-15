@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { AIRCRAFT, clamp, damp, heightAt } from '@mach/shared';
+import { AIRCRAFT, BEACONS, LAKE_LEVEL, clamp, damp, heightAt } from '@mach/shared';
+import { shot } from './Prologue';
+import { clearBoom } from './Passages';
 import { controls, type ViewMode } from '../core/Input';
 import type { AircraftEntity, GameContext, System } from '../core/types';
 import { AimReticle } from './AimReticle';
@@ -56,6 +58,7 @@ export class FlightCamera implements System {
   private fov = 62;
   private view: ViewMode = controls.view;
   private blend = 1;
+  private boom = 1;
   private from = { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), fov: 62 };
   private target: Pose = { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), fov: 62 };
   private tracked: AircraftEntity | null = null;
@@ -103,6 +106,7 @@ export class FlightCamera implements System {
       this.accel.set(0, 0, 0);
       this.lastVel.copy(this.vel);
       this.blend = 1;
+      this.boom = 1;
       this.view = controls.view;
     }
 
@@ -125,7 +129,7 @@ export class FlightCamera implements System {
     const degrees =
       0.03 * rush + 0.09 * rush * rush * lowLevel + 0.1 * f.boost + clamp(surge * 0.004, 0, 0.25) + 0.4 * f.stall +
       0.3 * smoothstep(spec.maxG * 0.6, spec.maxG, Math.abs(f.g)) + 0.3 * transonic + 0.2 * f.surfaces.airbrake * rush;
-    this.shake = clamp(degrees * controls.settings.cameraShake, 0, 1);
+    this.shake = clamp(degrees * controls.settings.cameraShake * (ctx.clash ? .22 : 1), 0, 1);
 
     // Begin a transition from wherever the camera is now, held relative to the aircraft.
     if (controls.view !== this.view) {
@@ -141,7 +145,8 @@ export class FlightCamera implements System {
     const route = ctx.canyon ?? ctx.clash;
     if (route) {
       // Keep the route readable while the jet banks underneath the chase camera.
-      this.q.setFromEuler(this.euler.set(ctx.clash?.pitch ?? 0, route.heading, -route.bank * 0.23, 'YXZ'));
+      this.q.setFromEuler(this.euler.set(ctx.clash?.pitch ?? 0, route.heading, -route.bank * (ctx.clash ? .11 : .23), 'YXZ'));
+      if (jumped) this.rig.copy(this.q);
       this.rig.slerp(this.q, damp(10, dt));
     } else if (controls.mouseAim) this.rig.slerp(controls.aim, damp(14, dt));
     else this.rig.slerp(body, damp(6, dt));
@@ -178,9 +183,39 @@ export class FlightCamera implements System {
     }
     // The placeholder airframe has no interior; hide it once the camera is inside.
     p.object.visible = !(this.view === 'cockpit' && this.blend > 0.55);
+    if (ctx.clash?.arena && ctx.clash.frame.time>=0 && this.view==='chase' && !ctx.clash.me.dead) {
+      const clear=clearBoom(pos,cam.position);
+      this.boom=Math.min(clear,this.boom+(1-this.boom)*damp(9,dt));
+      if (this.boom<1) {
+        cam.position.lerp(pos,1-this.boom);
+        if (this.boom<.45) p.object.visible=false;
+      }
+    } else this.boom=1;
 
-    if (Math.abs(cam.fov - this.fov) > 0.005) {
-      cam.fov = this.fov;
+    let fov = this.fov;
+    if (ctx.clash && !ctx.clash.lobby && ctx.clash.frame.time < 0) {
+      const time = ctx.clash.frame.time;
+      const cut = shot(time,ctx.clash.arena);
+      const blend = smoothstep(-4,-.45,time);
+      this.v.set(cut.x,cut.y,cut.z);
+      this.v.applyQuaternion(this.rig).add(pos);
+      this.v.y = Math.max(this.v.y,heightAt(this.v.x,this.v.z)+10);
+      this.v2.set(0,0,cut.index===5 || cut.index===9 ? -30 : -1).applyQuaternion(this.rig).add(pos);
+      if (ctx.clash.arena && cut.index<2) {
+        const {x,z}=BEACONS[(ctx.clash.frame.round-1)%BEACONS.length];
+        const u=cut.u;
+        if (!cut.index) this.v.set(x+260-181*u, LAKE_LEVEL+107-80*u, z+180-89*u);
+        else this.v.set(x-10+23*u, LAKE_LEVEL+4+5*u, z+24-9*u);
+        this.v2.set(x,LAKE_LEVEL+2,z);
+      }
+      this.q.setFromRotationMatrix(this.m.lookAt(this.v,this.v2,Y_AXIS));
+      cam.position.lerp(this.v,1-blend);
+      cam.quaternion.slerp(this.q,1-blend);
+      fov += (cut.fov-fov)*(1-blend);
+      if (blend < .9) p.object.visible = true;
+    }
+    if (Math.abs(cam.fov - fov) > 0.005) {
+      cam.fov = fov;
       cam.updateProjectionMatrix();
     }
     cam.updateMatrixWorld();
@@ -226,7 +261,7 @@ export class FlightCamera implements System {
     const ahead = 45 + 15 * speedT;
     this.v.set(0, 0, -1).applyQuaternion(controls.mouseAim ? controls.aim : this.body);
     this.v2.set(0, 0, -1).applyQuaternion(frame);
-    this.v.lerp(this.v2, canyon ? 0.7 + orbit * 0.3 : orbit).normalize().multiplyScalar(ahead * (1 - orbit)).add(pivot);
+    this.v.lerp(this.v2, canyon ? 0.88 + orbit * 0.12 : orbit).normalize().multiplyScalar(ahead * (1 - orbit)).add(pivot);
     this.up.set(0, 1, 0).applyQuaternion(frame);
     this.m.lookAt(this.target.pos, this.v, this.up);
     this.target.quat.setFromRotationMatrix(this.m);

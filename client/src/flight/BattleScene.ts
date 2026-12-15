@@ -1,7 +1,10 @@
 import * as THREE from 'three';
-import { heightAt, rockfall, ROCKS_PER_SLIDE } from '@mach/shared';
+import { courseDistance, heightAt, rockfall, ROCKS_PER_SLIDE } from '@mach/shared';
 import { fx, style } from '../combat/Particles';
 import type { GameContext } from '../core/types';
+import { MissionRoute } from './MissionRoute';
+import { Outcrops } from './Outcrops';
+import { addPassages } from './Passages';
 
 const dust = style({ life: 1.6, size0: 4, size1: 18, r: 0.69, g: 0.52, b: 0.35, alpha: 0.28, drag: 2, lift: 5 });
 
@@ -18,12 +21,15 @@ function stone() {
 }
 
 export class BattleScene {
+  private route: MissionRoute;
+  private outcrops: Outcrops;
   private rocks: THREE.InstancedMesh;
   private pose = new THREE.Object3D();
   private last = -1;
   private impacted = new Set<number>();
 
-  constructor(ctx: GameContext) {
+  constructor(private ctx: GameContext, private arena=false) {
+    this.route = new MissionRoute(ctx.scene,arena);
     const load = (kind: string) => {
       const map = new THREE.TextureLoader().load(`/assets/textures/cliff_side/cliff_side_${kind}_1k.webp`);
       map.wrapS = map.wrapT = THREE.RepeatWrapping;
@@ -32,17 +38,24 @@ export class BattleScene {
     };
     const map = load('color');
     map.colorSpace = THREE.SRGBColorSpace;
-    const material = new THREE.MeshStandardMaterial({ map, normalMap: load('normal_gl'), roughness: 0.9 });
+    const normalMap = load('normal_gl');
+    this.outcrops = new Outcrops(ctx.scene,normalMap);
+    if (arena) addPassages(ctx.scene,map);
+    const material = new THREE.MeshStandardMaterial({ map, normalMap, roughness: 0.9 });
     this.rocks = new THREE.InstancedMesh(stone(), material, ROCKS_PER_SLIDE);
     this.rocks.count = 0;
     this.rocks.frustumCulled = false;
     ctx.scene.add(this.rocks);
   }
 
-  update(time: number) {
+  update(time: number, round: number, claimed:number) {
     if (time === this.last) return;
     if (time < this.last) this.impacted.clear();
     this.last = time;
+    const distance = this.arena ? -this.ctx.player!.flight.pos[2] : courseDistance(time);
+    this.route.update(time,round,distance,claimed);
+    this.outcrops.update(distance,this.arena ? courseDistance(time) : undefined);
+    if (this.arena) return;
     const p = this.pose;
     let n = 0;
     for (const { id, pos: [x,y,z], size } of rockfall(time)) {

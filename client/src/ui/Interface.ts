@@ -143,7 +143,7 @@ export class Interface implements System {
     // The session places the aircraft at its launch point (fast, level, afterburner) and joins as it
     // leaves the hangar, so the server spawns it now and not mid-sequence.
     // The pilot flies solo until, or unless, the room answers.
-    if (this.mode === 'clash') ctx.clash = new CanyonClash(ctx, this.friends);
+    if (this.mode === 'clash' || this.mode === 'arena') ctx.clash = new CanyonClash(ctx, this.friends, this.mode==='arena');
     else if (ctx.canyon) ctx.canyon.place(ctx.player!.flight);
     else this.session.connect();
     this.fade.color = WHITE;
@@ -182,6 +182,11 @@ export class Interface implements System {
           if (!e.repeat) this.ctx.clash.startHeat();
           e.preventDefault();
           e.stopPropagation();
+          return;
+        }
+        if (flying && this.ctx.clash?.canSkip && (e.code==='Enter' || e.code==='NumpadEnter')) {
+          if (!e.repeat) this.ctx.clash.skip();
+          e.preventDefault();
           return;
         }
         if (flying && this.ctx.clash?.finished && e.code === 'Enter') {

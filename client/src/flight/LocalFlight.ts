@@ -130,6 +130,7 @@ export class LocalFlight implements System {
     const p = ctx.player;
     if (!p) return;
     // Render between the last two simulation steps so motion stays smooth at any refresh rate.
+    ctx.clash?.interpolate(alpha);
     a.copy(this.prevPos);
     b.fromArray(p.flight.pos);
     // A correction or respawn larger than a step could cover is shown at once.

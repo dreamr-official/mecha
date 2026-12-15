@@ -77,6 +77,21 @@ export class Music {
     this.drum(t+.66,.33);
   }
 
+  discovery() {
+    const t=this.sh.ac.currentTime+.015;
+    const chord=FLIGHT[Math.floor(Math.max(0,this.beat-1)/BEATS_PER_CHORD)%FLIGHT.length];
+    for (const [i,note] of chord.notes.slice(1,4).entries()) this.bell(note+12,t+i*.105,.055);
+    this.drum(t+.21,.21);
+  }
+
+  finish(won:boolean) {
+    const t=this.sh.ac.currentTime+.04;
+    this.drum(t,.36);
+    for (const [i,n] of (won ? [62,69,74,77,81] : [69,65,62]).entries())
+      this.bell(n,t+i*.19,.052);
+    if (won) this.horn(62,t+.35,2.7,.54);
+  }
+
   private schedule(beat: number, t: number) {
     const chords = this.mode === 'menu' ? MENU : FLIGHT;
     const index = Math.floor(beat / BEATS_PER_CHORD) % chords.length;

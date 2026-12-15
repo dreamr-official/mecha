@@ -475,14 +475,15 @@ export class PostFX implements System {
     this.composer?.setSize(this.width, this.height);
   }
 
-  /** Step the render scale to hold 60 FPS: drop in proportion to the overrun, recover slowly. */
+  /** Keep the shader set stable through a heat. Scale pixels before switching tiers. */
   private adapt(world: boolean): void {
     // Wall-clock frame time: the simulation's dt is clamped, which would hide how far over budget a frame is.
     const now = performance.now();
     const dt = Math.min((now - this.lastFrame) / 1000, 1);
     this.lastFrame = now;
     if (document.hidden) return;
-    this.frameAvg += (dt - this.frameAvg) * (dt > this.frameAvg ? 0.25 : 0.05);
+    // A single shader compile or resize should not permanently drop two tiers.
+    this.frameAvg += (Math.min(dt,.25) - this.frameAvg) * .12;
     this.cooldown -= dt;
     if (!quality.dynamicResolution || this.cooldown > 0) return;
     this.cooldown = 0.5;
@@ -498,10 +499,14 @@ export class PostFX implements System {
     }
     let scale = quality.scale;
     // Fill cost goes with the square of the scale, so aim straight for the budget instead of stepping.
-    if (ms > 19.5) scale = Math.max(s.minScale, scale * Math.max(0.6, Math.sqrt(17 / ms)));
-    else if (ms < 15.2) scale = Math.min(1, scale + 0.05);
-    // At minimum resolution, a consistently slow hangar already predicts a costly launch.
-    this.starved = ms > (world ? 34 : 80) && quality.scale <= s.minScale ? this.starved + 1 : 0;
+    const floor = ms < 46 && !quality.constrained ? .75 : s.minScale;
+    if (ms > 23 && scale > floor) scale = Math.max(floor, scale * Math.max(0.6, Math.sqrt(19 / ms)));
+    else if (ms < 17.6 || (ms < 33 && scale < floor)) scale = Math.min(1, scale + 0.125);
+    // Shader and texture changes can block a frame. Reserve in-flight switches
+    // for sustained overload, not a momentary dip as a landmark comes into view.
+    const playing = this.ctx.clash && !this.ctx.clash.finished && this.ctx.clash.frame.time >= 0;
+    const threshold = !world ? 80 : playing ? 75 : 50;
+    this.starved = ms > threshold && quality.scale <= s.minScale ? this.starved + 1 : 0;
     if (this.starved >= (ms > 80 ? 2 : 5) && quality.degrade()) {
       this.starved = 0;
       this.frameAvg = 1 / 60;

@@ -11,8 +11,31 @@
   "paths": "relative to client/public/assets/, served at /assets/"
  },
  "verifiedWith": "three r187 GLTFLoader/RGBELoader/EXRLoader/TextureLoader, Web Audio decodeAudioData and FontFace in headless Chrome",
- "totalBytes": 41566673,
+ "totalBytes": 43803741,
  "assets": [
+  {
+   "path": "textures/skyline.webp",
+   "type": "texture",
+   "bytes": 1673352,
+   "author": "MACH",
+   "notes": "Original procedural alpine panorama, packed ridge depth, diffuse light and snow."
+  },
+  {
+   "path": "audio/breakaway.ogg",
+   "type": "audio",
+   "bytes": 274374,
+   "sourceUrl": "https://huggingface.co/hexgrad/Kokoro-82M",
+   "author": "MACH",
+   "notes": "Original Breakaway dialogue rendered using Kokoro v1 (Apache-2.0), af_heart and am_michael, with radio processing. No model distributed."
+  },
+  {
+   "path": "audio/dispatch.ogg",
+   "type": "audio",
+   "bytes": 289342,
+   "sourceUrl": "https://huggingface.co/hexgrad/Kokoro-82M",
+   "author": "MACH",
+   "notes": "Original Last Light dialogue rendered using Kokoro v1 (Apache-2.0), af_heart, with radio processing. No model distributed."
+  },
   {
    "path": "models/aircraft/challenger.glb",
    "type": "model",

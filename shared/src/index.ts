@@ -8,3 +8,7 @@ export * from './protocol';
 export * from './combat';
 export * from './ai';
 export * from './clash';
+export * from './crossings';
+export * from './outcrops';
+export * from './arena';
+export * from './passages';

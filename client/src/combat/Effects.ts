@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  AIRCRAFT,
+  AIRCRAFT, courseDistance,
   LOADOUT, SNAPSHOT_RATE, LAKE_LEVEL, heightAt, hitsWorld, overWater, stepFlare, stepMissile, v3,
   type CombatSim, type GameEvent, type MissileSpec, type Vec3,
 } from '@mach/shared';
@@ -32,6 +32,7 @@ const S = {
   debrisSmoke: style({ life: 2.2, size0: 0.5, size1: 3.2, r: 0.28, g: 0.255, b: 0.23, alpha: 0.35, drag: 1.5, lift: 1.5 }),
   debrisFire: style({ life: 0.3, size0: 1.1, size1: 0.4, r: 1, g: 0.5, b: 0.15, alpha: 0.9, glow: 1 }),
   dust: style({ life: 3.2, size0: 3, size1: 16, r: 0.62, g: 0.55, b: 0.45, alpha: 0.55, drag: 1.8, lift: 1.2 }),
+  fracture: style({ life: 1.4, size0: 7, size1: 26, r: .88, g: .69, b: .49, alpha: .72, drag: 1.4, lift: 3 }),
   mist: style({ life: 1.25, size0: 2, size1: 10, r: .74, g: .9, b: 1, alpha: .71, drag: 1.3, lift: -12 }),
   spray: style({ life: 1.6, size0: .83, size1: .13, r: .82, g: .96, b: 1, streak: .065, lift: -36, shape: 2 }),
   chip: style({ life: 1.3, size0: .53, size1: .16, r: .22, g: .14, b: .09, lift: -27, shape: 2 }),
@@ -110,7 +111,7 @@ interface FlareFx {
 
 const MAX_DEBRIS = 160;
 /** Hull tones for wreckage: graphite, scorched graphite, bone panel, bare titanium. */
-const DEBRIS_TONES = [0x2b2a2c, 0x121212, 0x8f887c, 0x6a6966].map((c) => new THREE.Color(c));
+const DEBRIS_TONES = [0x2b2a2c, 0x121212, 0x8f887c, 0x6a6966, 0x766352, 0xc0a078, 0x444544, 0xc9eeff].map((c) => new THREE.Color(c));
 
 /** A torn chunk of structure: a low-poly lump with every vertex pushed off the sphere, flat shaded so each facet catches the sun. */
 function fragmentGeometry(): THREE.BufferGeometry {
@@ -308,13 +309,34 @@ export class CombatEffects implements System {
     for (let i = 0; i < 9; i++) p.spawn(pos[0], pos[1], pos[2], vel[0] * 0.6 + rnd(45), vel[1] * 0.6 + rnd(45), vel[2] * 0.6 + rnd(45), S.spark);
   }
 
-  private impact(pos: Vec3, scale: number) {
+  private spall(pos:Vec3,velocity:Vec3,scale:number) {
+    const [x,y,z]=pos;
+    const n=va.fromArray(velocity).normalize().negate();
+    const ice=z<-18100 && y>730;
+    const count=fx.quality==='low' ? 3 : 6;
+    for (let i=0;i<count && this.debris.length<MAX_DEBRIS;i++) {
+      const size=scale*(i===0 ? 6.8 : 3.1+rnd(1.5));
+      const speed=(47+rnd(17))*scale;
+      this.debris.push({
+        pos:new THREE.Vector3(x,y,z).addScaledVector(n,3),
+        vel:new THREE.Vector3(rnd(29),12+rnd(28),rnd(29)).addScaledVector(n,speed),
+        axis:new THREE.Vector3(rnd(),rnd(),rnd()).normalize(),spin:rnd(11),angle:rnd(3),
+        life:3.5+rnd(1),size:new THREE.Vector3(size,size*.61,size*.8),
+        tone:ice ? 7 : 4+i%3, bounced:false,burning:false,
+      });
+      this.particles?.spawn(x+n.x*4,y+n.y*4,z+n.z*4,
+        n.x*speed+rnd(16),n.y*speed+rnd(18),n.z*speed+rnd(16),ice ? S.mist : S.fracture,scale*1.45);
+    }
+  }
+
+  private impact(pos: Vec3, scale: number, velocity?:Vec3) {
     const p = this.particles;
     if (!p) return;
     const kind = surfaceKind(pos);
     const [x,y,z] = pos;
     const water = kind === 'water', metal = kind === 'metal';
     const ground = water ? LAKE_LEVEL : y;
+    if (kind==='stone' && velocity) this.spall(pos,velocity,scale);
     if (water) this.ripples.add(x,z,scale);
     this.ctx.events.emit('surface', {pos, kind, scale});
     if (metal) p.spawn(x,y,z,0,0,0,S.hitFlash,scale);
@@ -348,7 +370,7 @@ export class CombatEffects implements System {
       const s = 130 * Math.sqrt(scale);
       p.spawn(x, y, z, drift[0] + rnd(s), drift[1] + rnd(s) + (ground ? s * 0.4 : 0), drift[2] + rnd(s), S.ember);
     }
-    if (ground) this.impact(pos, 2.2 * scale);
+    if (ground) this.impact(pos, 2.2 * scale,vel);
     if (wreck) {
       const count = 44 * few;
       for (let i = 0; i < count; i++) {
@@ -365,7 +387,7 @@ export class CombatEffects implements System {
           pos: new THREE.Vector3(x + rnd(4), y + rnd(2) + (ground ? 3 : 0), z + rnd(4)),
           vel: new THREE.Vector3(vel[0] * 0.55 + rnd(out), vel[1] * 0.55 + rnd(out * 0.8) + (ground ? 40 : 8), vel[2] * 0.55 + rnd(out)),
           axis: new THREE.Vector3(rnd(), rnd(), rnd()).normalize(), spin: (big ? 3 : 6) + Math.random() * 12, angle: Math.random() * 6,
-          life: 5 + Math.random() * 3, size, tone: Math.floor(Math.random() * DEBRIS_TONES.length), bounced: false, burning: big,
+          life: 5 + Math.random() * 3, size, tone: Math.floor(Math.random() * 4), bounced: false, burning: big,
         });
       }
     }
@@ -394,9 +416,9 @@ export class CombatEffects implements System {
     for (let i = this.tracers.length - 1; i >= 0; i--) {
       const t = this.tracers[i]!;
       t.age += dt;
-      const impact = advanceTracer(t, dt);
+      const impact = advanceTracer(t,dt,ctx.clash ? courseDistance(ctx.clash.frame.time) : undefined,ctx.clash?.arena);
       if (impact || t.life <= 0) {
-        if (impact && p) this.impact(impact, .85);
+        if (impact && p) this.impact(impact, .85,t.vel);
         this.tracers.splice(i, 1);
         continue;
       }
@@ -501,7 +523,8 @@ export class CombatEffects implements System {
     for (let i = this.debris.length - 1; i >= 0; i--) {
       const d = this.debris[i]!;
       d.life -= dt;
-      d.vel.y -= 9.81 * dt;
+      const rock=d.tone>=4;
+      d.vel.y -= (rock ? 34 : 9.81) * dt;
       d.vel.multiplyScalar(Math.exp(-0.35 * dt));
       d.pos.addScaledVector(d.vel, dt);
       d.angle += d.spin * dt;
@@ -509,6 +532,8 @@ export class CombatEffects implements System {
         const ground = heightAt(d.pos.x, d.pos.z);
         const onGround = d.pos.y <= ground + 0.3;
         const wet = onGround && overWater(d.pos.x, d.pos.z);
+        if (wet && rock && d.size.x>2) this.ripples.add(d.pos.x,d.pos.z,.45);
+        if (wet && rock && p) p.spawn(d.pos.x,ground+1,d.pos.z,0,22,0,S.mist,.9);
         if (onGround && p) p.spawn(d.pos.x, ground + 0.5, d.pos.z, rnd(3), 3 + Math.random() * 4, rnd(3), wet ? S.mist : S.dust, 0.25);
         // One skip off the sand, then it stays down; pieces that strike a structure just stop.
         if (onGround && !wet && !d.bounced && d.vel.y < -6) {
@@ -526,6 +551,8 @@ export class CombatEffects implements System {
       m4.compose(d.pos, q.setFromAxisAngle(d.axis, d.angle), va.copy(d.size).multiplyScalar(Math.min(1, d.life * 2)));
       this.debrisMesh.setMatrixAt(di, m4);
       this.debrisMesh.setColorAt(di++, DEBRIS_TONES[d.tone]!);
+      if (p && rock && d.size.x>4 && !d.bounced && Math.random()<dt*14)
+        p.spawn(d.pos.x,d.pos.y,d.pos.z,d.vel.x*.12,d.vel.y*.12,d.vel.z*.12,d.tone===7 ? S.mist : S.dust,.58);
       if (p && d.burning && Math.random() < 0.7) {
         p.spawn(d.pos.x, d.pos.y, d.pos.z, d.vel.x * 0.2, d.vel.y * 0.2, d.vel.z * 0.2, S.debrisSmoke);
         p.spawn(d.pos.x, d.pos.y, d.pos.z, d.vel.x * 0.8, d.vel.y * 0.8, d.vel.z * 0.8, S.debrisFire);

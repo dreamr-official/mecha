@@ -8,6 +8,7 @@ import { Boulders } from './Boulders';
 import { Forest } from './Forest';
 import { Cascades } from './Cascades';
 import { Flocks } from './Flocks';
+import { Front } from './Front';
 import { PIXEL_ANGLE, Structures, castStructureShadows, loadStructureTextures } from './Structures';
 import { Terrain, loadTerrainTextures } from './Terrain';
 import { buildTerrainData, shadowTexture, type TerrainData } from './terrainData';
@@ -23,6 +24,7 @@ export class DustWorld implements System {
   private forest!: Forest;
   private cascades = new Cascades();
   private flocks = new Flocks();
+  private front!: Front;
   private data!: TerrainData;
   private shadowTex: import('three').Texture | null = null;
 
@@ -45,6 +47,7 @@ export class DustWorld implements System {
     atmosphere.uShaftTex.value = data.shaftTex;
 
     this.sky = new Sky(renderer, { clouds: q.clouds > 0 });
+    this.front = new Front(scene,this.sky.sun);
     scene.background = null;
     scene.fog = null;
     scene.environment = this.sky.environment;
@@ -92,6 +95,7 @@ export class DustWorld implements System {
   }
 
   update(ctx: GameContext) {
+    if (ctx.clash && ctx.player) this.front.update(ctx.camera.position,ctx.clash.frame.time,-ctx.player.flight.pos[2],ctx.clash.arena);
     const wake: THREE.Vector4 = this.terrain.material.uniforms.uSkimmer.value;
     wake.w = 0;
     if (ctx.player && ctx.player.hp > 0) {
@@ -121,6 +125,7 @@ export class DustWorld implements System {
     this.forest.dispose();
     this.cascades.dispose();
     this.flocks.dispose();
+    this.front.dispose();
     this.sky.dispose();
   }
 }

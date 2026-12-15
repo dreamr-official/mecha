@@ -90,11 +90,16 @@ export class Hud {
   }
 
   private constrained = false;
+  private result?: GameContext['clash'];
+  private resultRound = -1;
+  private resultSolo = false;
   private resize = () => {
+    this.result = undefined;
     this.constrained = quality.constrained;
     this.w = window.innerWidth;
     this.h = window.innerHeight;
-    const limit = this.constrained ? Math.sqrt(1280 * 720 / Math.max(1, this.w * this.h)) : 2;
+    const pixels = this.constrained ? 1280 * 720 : 1920 * 1080;
+    const limit = Math.sqrt(pixels / Math.max(1, this.w * this.h));
     this.dpr = Math.min(window.devicePixelRatio || 1, limit, 2);
     this.canvas.width = Math.round(this.w * this.dpr);
     this.canvas.height = Math.round(this.h * this.dpr);
@@ -223,16 +228,28 @@ export class Hud {
   update(ctx: GameContext, dt: number, visible: boolean) {
     if (!this.bound) this.bind(ctx);
     if (this.constrained !== quality.constrained) this.resize();
+    const p = ctx.player;
+    if (!visible || !p || this.bootT < 0 || ctx.clash?.paused) {
+      if (!this.canvas.hidden) this.canvas.hidden = true;
+      this.lastHp = -1;
+      this.result = undefined;
+      return;
+    }
+    if (this.canvas.hidden) this.canvas.hidden = false;
+    const battle = ctx.clash;
+    // Final standings are frozen for the intermission. Don't repaint a full
+    // screen of translucent pixels and labels while waiting for the next heat.
+    if (battle?.finished && battle.status !== 'RECONNECTING' && document.fonts.status === 'loaded') {
+      if (this.result === battle && this.resultRound === battle.frame.round && this.resultSolo === battle.solo) return;
+      this.result = battle;
+      this.resultRound = battle.frame.round;
+      this.resultSolo = battle.solo;
+    } else this.result = undefined;
     const g = this.g;
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     g.clearRect(0, 0, this.w, this.h);
-    const p = ctx.player;
-    if (!visible || !p || this.bootT < 0) {
-      this.lastHp = -1;
-      return;
-    }
     if (ctx.clash) {
-      drawClash(g, this.w, this.h, ctx.camera, ctx.clash);
+      drawClash(g, this.w, this.h, ctx.camera, ctx.clash, this.settings.hud);
       return;
     }
     if (ctx.canyon) {

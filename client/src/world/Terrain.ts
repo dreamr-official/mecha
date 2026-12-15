@@ -299,6 +299,10 @@ vec3 lakeColor(vec3 P, vec3 V, float coverage, float sun) {
   vec2 flow = vec2(.002, .005 - .026*river) * uTime;
   vec4 swell = noiseSample(P.xz / vec2(310., 115.) + flow, 130.) - .5;
   vec2 waves = swell.rg + .45 * (noiseSample(P.zx / 64. - uTime * vec2(.009, .003), 64.).ba - .5);
+  if (uFront.x>.01 && gDist<650.) {
+    vec2 rain = noiseSample(P.xz/12.+vec2(.11,-.27)*uTime,12.).rg-.5;
+    waves += rain*uFront.x*(1.-smoothstep(180.,650.,gDist));
+  }
   float wash = 0.;
   if (uSkimmer.w > 0.) {
     vec2 delta = P.xz - uSkimmer.xy;
@@ -334,10 +338,10 @@ vec3 lakeColor(vec3 P, vec3 V, float coverage, float sun) {
   // A coarser water mask gives a shallow shelf at the foot of islands and cliffs.
   float depth = textureLod(uMask, gUvI, 1.7).a;
   float shelf = 1. - smoothstep(.47, .99, depth + .045*swell.b);
-  vec3 body = mix(vec3(.014, .162, .182), vec3(.114,.395,.307), shelf);
+  vec3 body = mix(vec3(.012,.214,.25), vec3(.124,.49,.369), shelf);
   body *= 1. + .25 * waves.y + .18 * waves.x;
   body += vec3(.18,.24,.21) * (1. - smoothstep(.55,.95,coverage + waves.x * .22));
-  body *= .56 + .44 * sun;
+  body *= (.63 + .37 * sun)*(1.-.48*uFront.x);
   float glint = pow(max(dot(R, uSunDir), 0.), 480.);
   float fresnel = .045 + .9 * pow(1. - clamp(dot(N, V), 0., 1.), 4.);
   float foam = wash * smoothstep(-.44,.29,swell.b) +
@@ -574,16 +578,19 @@ void main() {
   float dNorth = -P.z;
   if (wet > 0.) {
     float mottling = noiseSample(P.xz / 36000., 36000.).r * .62 + noiseSample(P.xz / 5400., 5400.).g * .38;
-    float granite = smoothstep(12700., 17300., dNorth);
+    float granite = .48*smoothstep(11100.,12600.,dNorth)+.52*smoothstep(13300., 17300., dNorth);
     vec3 stone = mix(albedo, dot(albedo, vec3(.3,.54,.16)) * vec3(.62,.66,.68), granite);
-    float growth = (1. - smoothstep(.12, .41, slope)) * (1. - smoothstep(460., 820., P.y + 220. * mottling));
+    float growth = (1. - smoothstep(.18, .58, slope)) * (1. - smoothstep(580., 920., P.y + 175. * mottling));
     growth *= smoothstep(23., 32., P.y) * smoothstep(.12, .44, mottling);
-    vec3 meadow = mix(vec3(.042,.081,.026), vec3(.29,.32,.109), mottling);
+    vec3 meadow = mix(vec3(.023,.064,.043), vec3(.19,.32,.103), mottling);
     vec3 bed = mix(stone, meadow * (.5 + albedo), growth);
     float pass = smoothstep(19400., 20400., dNorth) * (1. - smoothstep(21000., 22100., dNorth));
     float grain = noiseSample(P.xz / 850., 850.).r;
     float snow = smoothstep(760., 970., P.y + pass * 907. + 330. * (mottling - .5) - 490. * slope + 85.*(grain-.5));
     bed *= .83 + .34 * grain;
+    float cloudShadow = noiseSample(P.xz/3400.+uTime*vec2(.006,-.003),3400.).g;
+    bed *= 1.-(.16+.26*uFront.x)*smoothstep(.41,.65,cloudShadow);
+    bed *= 1.-uFront.x*.17;
     bed *= mix(vec3(1.), vec3(.42,.59,.63), (1.-smoothstep(22.,27.,P.y)) * (1.-slope));
     bed = mix(bed, vec3(.84, .9, .95) * (.79 + .35 * mottling), snow * granite);
     vec2 groveUv = (P.xz - uForestBounds.xy) / uForestBounds.zw;

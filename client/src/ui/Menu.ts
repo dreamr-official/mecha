@@ -12,7 +12,7 @@ import { getSettings, onSettings, updateSettings, type QualityLevel, type Settin
 
 export type MenuScreen = 'title' | 'hangar' | 'launch' | 'flight' | 'pause';
 
-export type FlightMode = 'sandbox' | 'practice' | 'clash';
+export type FlightMode = 'sandbox' | 'practice' | 'clash' | 'arena';
 export interface MenuHost {
   session: SessionAdapter;
   cue(cue: UiCue): void;
@@ -127,18 +127,22 @@ export class Menu {
 
   private buildTitle(invited: boolean) {
     const enter = this.button('primary', '', () => this.startDefault());
-    const clashInvite = !OFFLINE && new URLSearchParams(location.search).has('clash');
-    enter.append(h('span', invited ? 'Join flight' : clashInvite ? 'Join Clash' : 'Canyon Clash'), h('span.key', 'Enter'));
+    const params = new URLSearchParams(location.search);
+    const clashInvite = !OFFLINE && params.has('clash');
+    const arena = !clashInvite || params.has('arena');
+    enter.append(h('span', invited ? 'Join flight' : clashInvite ? 'Join fight' : 'Breakaway'), h('span.key', 'Enter'));
     const lede = h('p.lede.rise', { style: '--i:6' });
     if (invited) lede.append('You have been invited to flight ', h('b.num', this.plan.room), '. Pick an aircraft and launch to join.');
-    else lede.append(OFFLINE ? 'You against three AI rivals. ' : clashInvite ? 'Your squad is already in the canyon. ' : 'Up to three pilots. AI fills the formation. ',
-      'Steer with the ', h('b', 'arrows'), '. Hold ', h('b', 'Space'), ' on amber brackets, release to cool. Boost into the lead with ', h('b', 'Shift'), ' to earn points.');
+    else lede.append(OFFLINE ? 'You against three AI rivals. ' : clashInvite ? 'Your flight is waiting. ' : 'Four jets. Up to three human pilots. ',
+      arena ? 'Free for all. Fly anywhere. ' : 'Take two signals and cross the summit alive. ',h('b','Highest score wins. '),
+      'Steer with ',h('b','mouse or WASD'),', fire with ',h('b','click or Space'),' and boost with ',h('b','Shift'),'.');
     const el = h('section.screen.title',
       this.topbar(false),
       h('div.block', wordmark(9), lede, h('div.actions.rise', { style: '--i:8' }, enter,
-        !OFFLINE && !invited && this.button('textbtn', 'Host friends', () => { this.mode = 'clash'; this.commit(true); }),
+        !OFFLINE && !invited && this.button('textbtn', 'Host friends', () => { this.mode = 'arena'; this.commit(true); }),
+        !invited && !clashInvite && this.button('textbtn', 'Last Light · Race', () => { this.mode = 'clash'; this.commit(); }),
         !invited && this.button('textbtn', 'Ring practice', () => { this.mode = 'practice'; this.commit(); }),
-        !invited && this.button('textbtn', 'Free flight & combat', () => this.toHangar()))),
+        !invited && this.button('textbtn', 'Hangar', () => this.toHangar()))),
       h('div.foot.label.rise', { style: '--i:10' }, 'Sound on. Headphones recommended.'),
     );
     this.screens.title = el;
@@ -231,8 +235,9 @@ export class Menu {
   private renderLink() {
     if (this.mode !== 'sandbox') {
       this.link.textContent = this.mode === 'practice' ? 'Canyon Run   /   Arrows to steer   /   Shift to boost'
-        : 'Canyon Clash   /   Hold Space to fire   /   Dodge falling rocks';
-      if (this.mode === 'clash') this.refreshInvite();
+        : this.mode === 'arena' ? 'Breakaway   /   Free for all   /   78 seconds'
+        : 'Last Light   /   Take the relays   /   Reach the uplink';
+      if (this.mode !== 'practice') this.refreshInvite();
       flag(this.link, 'on', this.screen === 'launch');
       return;
     }
@@ -269,10 +274,11 @@ export class Menu {
     const copy = item('Copy invite link', '', () => void this.copyInvite(copy.firstElementChild as HTMLElement, 'Copy invite link'));
     const hint = h('p.hint.rise', { style: '--i:2' });
     this.refreshInvite = () => {
-      copy.hidden = this.mode === 'practice' || (this.mode === 'clash' && !this.host.clashInvite());
+      copy.hidden = this.mode === 'practice' || (this.mode !== 'sandbox' && !this.host.clashInvite());
       hint.textContent = this.host.inLobby() ? 'Send this link to up to two friends. Resume to see who joined. The host presses Enter to begin.'
         : this.mode === 'practice' ? 'Run paused. Steer with arrows or WASD. Shift boosts, X slows down. Press R in flight to start over.'
-        : this.mode === 'clash' ? `${this.host.clashInvite() ? 'Live match continues.' : 'Canyon Clash.'} +10 per hit, +100 per takedown, +45 every two seconds in front.`
+        : this.mode === 'arena' ? `${this.host.clashInvite() ? 'Live match continues.' : 'Breakaway.'} Center the mouse to level out. Hold Space on amber brackets. Q / E rolls, X tightens turns. Hold T for the map. Score +10 per hit, +100 per takedown, +125 per passage and +180 per SOS.`
+        : this.mode === 'clash' ? `${this.host.clashInvite() ? 'Live match continues.' : 'Last Light.'} +10 per hit, +100 per takedown, +45 every two seconds in front. Close pass +65 and one boost bar. First to a relay +120. First to the uplink +300. Cross alive to qualify.`
         : 'The sky does not stop while you are here. Your aircraft holds its last heading.';
     };
     this.refreshers.push(this.refreshInvite);
@@ -374,7 +380,7 @@ export class Menu {
 
   private async copyInvite(labelEl: HTMLElement, restore = 'Copy invite link') {
     // In the hangar nothing is joined yet, so the link is built from the code on screen.
-    const url = this.mode === 'clash' ? this.host.clashInvite()
+    const url = this.mode === 'clash' || this.mode === 'arena' ? this.host.clashInvite()
       : this.screen === 'pause' ? this.host.session.inviteUrl(this.host.session.active().room)
       : `${location.origin}${location.pathname}?room=${encodeURIComponent(this.plan.room)}&bots=${this.plan.bots}`;
     let ok = false;
@@ -396,7 +402,8 @@ export class Menu {
 
   private startDefault() {
     if (this.host.session.invited()) return this.toHangar();
-    this.mode = 'clash';
+    const params = new URLSearchParams(location.search);
+    this.mode = !OFFLINE && params.has('clash') && !params.has('arena') ? 'clash' : 'arena';
     this.commit();
   }
 
@@ -464,11 +471,11 @@ export class Menu {
           () => 'Binaural places other aircraft and weapons around your head. Use stereo on speakers.'),
       ),
       Controls: h('div.pane',
-        h('div.opt', 'Canyon modes: arrows, WASD or left stick to steer. Up climbs. Shift / RT boosts, X / LT slows. In Clash use Space / A to fire, M / B for missiles, G / X for flares. Controls below are for free flight.'),
-        this.segOpt<boolean>('Flight stick', [[false, 'Normal'], [true, 'Inverted']], (s) => s.controls.invertPitch, (s, v) => { s.controls.invertPitch = v; },
+        h('div.opt', 'Breakaway and Last Light: steer with the mouse, WASD or left stick. Up climbs. Shift / RT boosts, X / LT brakes, Q or E / bumpers roll. Click or Space / A fires, M / B launches a missile, G / X drops flares. Hold T / View for the Breakaway map. The table below is for free flight.'),
+        this.segOpt<boolean>('Free flight stick', [[false, 'Normal'], [true, 'Inverted']], (s) => s.controls.invertPitch, (s, v) => { s.controls.invertPitch = v; },
           (s) => (s.controls.invertPitch ? 'W or stick forward pulls the nose up; S pushes it down.' : 'S or stick back pulls the nose up; W pushes it down.')),
         this.segOpt<boolean>('Mouse aim', [[false, 'Forward is up'], [true, 'Back is up']], (s) => s.controls.invertMouseY, (s, v) => { s.controls.invertMouseY = v; },
-          () => 'Click the view in flight to capture the mouse; the aircraft follows the aim point. Esc releases it.'),
+          () => 'Center the mouse to level out in Breakaway. In free flight only, click to capture the pointer and press Esc to release it.'),
         this.sliderOpt('Mouse sensitivity', (s) => s.controls.mouseSensitivity, (s, v) => { s.controls.mouseSensitivity = v; }, 0.0008, 0.005, 0.0002, (v) => (v / 0.0022).toFixed(1) + ' x'),
         this.sliderOpt('Gamepad dead zone', (s) => s.controls.gamepadDeadzone, (s, v) => { s.controls.gamepadDeadzone = v; }, 0.04, 0.3, 0.02),
         this.sliderOpt('Camera shake', (s) => s.controls.cameraShake, (s, v) => { s.controls.cameraShake = v; }),

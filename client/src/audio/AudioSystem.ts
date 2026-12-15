@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { AIRCRAFT, CASCADES, heightAt, overWater, trenchX, VIADUCT } from '@mach/shared';
+import { AIRCRAFT, BRIEFING_SECONDS, CASCADES, HEAT_SECONDS, PASSAGES, heightAt, overWater, passageSection, standings, trenchX, VIADUCT } from '@mach/shared';
 import type { AircraftEntity, ClientEvents, GameContext, GamePhase, System, UiCue } from '../core/types';
 import { combatOf, readEvent, type CombatEvent } from '../ui/combat';
 import { isStalling, terrainAhead } from '../ui/cues';
@@ -48,6 +48,12 @@ export class AudioSystem implements System {
   private canopy!: GainNode;
   private nextImpact = 0;
   private lastStation = 0;
+  private lastBolt = -1;
+  private nextRumble = 0;
+  private lastPassages = 0;
+  private lastRescues = 0;
+  private resultRound = 0;
+  private radio?: { source:AudioBufferSourceNode; start:number; ending:boolean };
   private layers: { burn?: GainNode; thrust?: GainNode; wind?: GainNode } = {};
   private music!: Music;
   private remotes = new Map<string, RemoteEngine>();
@@ -305,6 +311,17 @@ export class AudioSystem implements System {
     chain(src, tone, g, out);
     src.start(t);
     src.stop(t+.7);
+    if (kind==='stone' && now>=this.nextRumble) {
+      this.nextRumble=now+.39;
+      for (let i=0;i<5;i++) {
+        const at=t+.065+i*.09+Math.random()*.065;
+        const chunk=ac.createBufferSource(), volume=gain(ac,0);
+        chunk.buffer=sh.pink;
+        envelope(volume.gain,at,[[0,.0001],[.006,scale*(.49-.07*i)],[.18,.0001]]);
+        chain(chunk,filter(ac,'bandpass',260+Math.random()*800,1.5),volume,out);
+        chunk.start(at,i*.4,.19);
+      }
+    }
   }
 
   private onGame(e: CombatEvent) {
@@ -319,7 +336,7 @@ export class AudioSystem implements System {
     const late = Math.min(3, dist / SPEED_OF_SOUND);
     switch (e.type) {
       case 'fire':
-        this.combatT = 14;
+        if (own || dist<650) this.combatT = Math.max(this.combatT,own ? 6 : 3);
         if (own) shots.cannon(sh, this.bus.fx, t, true);
         else shots.cannon(sh, this.at(pos, 70, 2), t + late, false);
         break;
@@ -356,6 +373,30 @@ export class AudioSystem implements System {
 
   // ---------------------------------------------------------------- frame
 
+  private transmission(ctx: GameContext, ac: AudioContext, flying: boolean) {
+    const battle = ctx.clash;
+    const time = battle?.frame.time ?? 0;
+    const ending = !!battle?.finished && (battle.arena || battle.me.extracted) &&
+      battle.frame.pack.every(p => p===battle.me || standings(battle.me,p)<0);
+    const story = flying && battle && !battle.lobby && !battle.paused &&
+      (battle.solo || battle.status==='LIVE') && (time<0 || ending);
+    const offset = BRIEFING_SECONDS + (ending ? 0 : time);
+    if (this.radio && (!story || this.radio.ending!==ending ||
+      (!ending && Math.abs(ac.currentTime-this.radio.start-offset)>.45))) {
+      this.radio.source.stop();
+      this.radio = undefined;
+    }
+    const track = this.samples.get(battle?.arena ? 'breakaway' : 'dispatch');
+    if (story && track && !this.radio) {
+      const source = ac.createBufferSource();
+      source.buffer = track;
+      source.connect(this.bus.ui);
+      source.start(ac.currentTime,offset,ending ? track.duration-offset : -time);
+      this.radio = { source, start:ac.currentTime-offset, ending };
+    }
+    return story && !ending;
+  }
+
   update(ctx: GameContext, dt: number) {
     const sh = this.sh;
     if (!sh || sh.ac.state !== 'running') return;
@@ -363,6 +404,7 @@ export class AudioSystem implements System {
     const now = ac.currentTime;
     const p = ctx.player;
     const flying = this.phase === 'flight' && !!p;
+    const briefing = this.transmission(ctx,ac,flying);
     this.combatT = Math.max(0, this.combatT - dt);
 
     // Listener rides the camera.
@@ -431,8 +473,40 @@ export class AudioSystem implements System {
     // Environment. Close to the ground the engine comes back off the rock a moment later;
     // thin air at altitude takes the top off everything.
     const near = flying ? 1 - smooth(60, 520, agl) : 0;
-    glide(this.echo.wet.gain, 0.5 * near, now, 0.25);
-    glide(this.echo.delay.delayTime, Math.min(1.1, Math.max(0.05, (2 * agl) / SPEED_OF_SOUND)), now, 0.3);
+    const battle=ctx.clash;
+    const me=battle?.me;
+    const active=battle?.arena && me && !battle.finished && !briefing && !battle.paused && !me.dead;
+    let tunnel=0;
+    if (active) {
+      for (const pass of PASSAGES) {
+        if (Math.abs(pass.z-me.z)>550 || Math.abs(pass.x-me.x)>550) continue;
+        const {along,gap}=passageSection(pass,me.x,me.y,me.z);
+        if (gap>0) tunnel=Math.max(tunnel,1-smooth(pass.depth*.5,pass.depth+80,Math.abs(along)));
+      }
+      if (this.lastPassages<me.brushes || this.lastRescues<me.signals) this.music.discovery();
+      const time=battle.frame.time, bolt=Math.floor(time/7);
+      if (bolt!==this.lastBolt && bolt>=3 && bolt<=6 && time%7<.5) {
+        this.lastBolt=bolt;
+        const thunder=ac.createBufferSource(),volume=gain(ac,0);
+        thunder.buffer=sh.brown;
+        const t=now+.65+.19*(bolt%3);
+        envelope(volume.gain,t,[[0,.0001],[.04,.73],[.38,.24],[.55,.47],[2.9,.0001]]);
+        chain(thunder,filter(ac,'lowpass',290),volume,this.bus.fx);
+        volume.connect(this.send.fx);
+        thunder.start(t,bolt%3,3);
+      }
+    }
+    this.lastPassages=me?.brushes ?? 0;
+    this.lastRescues=me?.signals ?? 0;
+    if (battle?.finished && this.resultRound!==battle.frame.round) {
+      this.resultRound=battle.frame.round;
+      this.lastBolt=-1;
+      const won=(battle.arena || battle.me.extracted) && battle.frame.pack.every(f=>f===battle.me || standings(battle.me,f)<0);
+      this.music.finish(won);
+    }
+    glide(this.echo.wet.gain, Math.max(0.5 * near,.74*tunnel), now, 0.15);
+    const delay=Math.min(1.1,Math.max(.05,2*agl/SPEED_OF_SOUND));
+    glide(this.echo.delay.delayTime, delay*(1-tunnel)+.11*tunnel, now, .3);
     const thin = flying ? smooth(4000, 9000, alt) : 0;
     const load = flying ? smooth(6, 9.5, Math.abs(d.g)) : 0;
     glide(this.strain.frequency, 20000 * Math.pow(0.07, Math.max(load, thin * 0.45)), now, 0.25);
@@ -446,18 +520,24 @@ export class AudioSystem implements System {
     glide(this.canopy.gain, valley * smooth(13900,15700,-z) * (1 - .63*water), now, .32);
     glide(this.desert.gain, flying ? (1 - valley) * (1 - smooth(300, 2500, agl)) * Math.max(0,1 - 0.7 * d.speed) * 0.8 : 0, now, 0.5);
     glide(this.hangar.gain, flying ? 0 : 1, now, 0.4);
-    glide(this.engineReverb.gain, flying ? .04 + .19 * near * (1-valley) + .42 * span : .5, now, .16);
+    glide(this.engineReverb.gain, flying ? .04 + .19 * near * (1-valley) + Math.max(.42 * span,.63*tunnel) : .5, now, .12);
 
     if (flying && p) this.updateRemotes(ctx, p, now);
 
     // Score: quiet in the hangar, lifts through the launch, follows afterburner and combat in the air.
     let target = 0.14;
     if (this.phase === 'launch') target = 0.35 + 0.2 * this.launch.stage;
-    else if (flying) target = 0.42 + 0.14 * d.boost + 0.44 * clamp01(this.combatT / 6);
+    else if (briefing) target = .12 + .62*smooth(-42,-1,ctx.clash!.frame.time);
+    else if (battle?.finished) target=.18;
+    else if (flying) {
+      const finale=battle ? smooth(HEAT_SECONDS-18,HEAT_SECONDS-4,battle.frame.time) : 0;
+      target = .38 + .16*d.boost + .34*clamp01(this.combatT/6) + .32*finale + .17*tunnel;
+    }
     this.intensity += (target - this.intensity) * Math.min(1, dt * (target > this.intensity ? 1.2 : 0.25));
     this.music.update(this.intensity, this.phase === 'menu' ? 'menu' : 'flight');
     if (flying && (ctx.clash || ctx.canyon)) {
-      if (-z - this.lastStation < 500 && [11200,20150].some(d => this.lastStation < d && -z >= d)) this.music.vista();
+      const reveals = ctx.clash ? [7700,11200,20150,21900] : [11200,20150];
+      if (-z - this.lastStation < 500 && reveals.some(d => this.lastStation < d && -z >= d)) this.music.vista();
       this.lastStation = -z;
     }
 
@@ -528,9 +608,9 @@ export class AudioSystem implements System {
       const ev = e.flight.vel;
       const closing = -((ev[0] - pv[0]) * dx + (ev[1] - pv[1]) * dy + (ev[2] - pv[2]) * dz) / dist;
       if (voice.update(o.x, o.y, o.z, dist, closing, e.flight.thrust, e.flight.boost)) {
-        const out = this.at([o.x, o.y, o.z], 120, 5);
-        shots.flyby(sh, out, now);
-        this.samples.play('flyby', out, now, 0.9, 1.25, 1.6);
+        // Keep the pass attached to the moving jet rather than its entry point.
+        shots.flyby(sh, voice.panner, now);
+        this.samples.play('flyby', voice.panner, now, .84, 1+clamp01(closing/500)*.31, 1.6);
       }
     }
   }

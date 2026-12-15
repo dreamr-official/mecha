@@ -2,16 +2,31 @@
 
 Cinematic aerial combat over DUST, for one to three pilots in a desktop WebGL 2 browser.
 
-## First flight: Canyon Clash
+## First flight: Breakaway
 
-Press **Enter** for a 78-second chase through a sandstone gorge, across a lake and into a forested mountain pass. Your jet follows the bends. Move into a rival's lane until amber brackets appear, then hold **Space**. Let go to cool down. Every hit scores 10, a takedown adds 100, and the pilot in front earns 45 every two seconds. Highest score wins.
+Press **Enter**. The opening radio story lasts one minute. Press **Enter** again to skip to the launch countdown (host only in multiplayer). Rematches go straight to the fight.
 
-- **Arrows / WASD / left stick:** steer clear of rockfalls. Up climbs.
+Fly anywhere for 78 seconds. Turn back over Mirror Lake, climb over the ridge or dive through the arches. The radar turns with you. Move the mouse away from the center to turn, back to center to level out, or use **WASD**. Hold **X** to turn tighter, **Shift** to boost. **Q/E** rolls left/right for one boost bar. Hold **click** or **Space** with a rival in amber brackets. Most points wins: +10 per hit and +100 per takedown.
+
+Watch for an optional **SOS** on the radar. The first pilot to fly low over the red smoke (within 165 m, below 145 m above the lake) scores **180** and refills boost. Three signals appear per round, in a different order on rematches. No checkpoints are required.
+
+Eight mountain passages offer another way to score. Fly through from either side for **125 points** and up to two boost bars, once per opening per heat. Try Eagle Window just to the left of your opening heading. Nearby arches appear on radar. Hold **T** (gamepad View) for a north-up map: your jet is gold, rivals are red, and mint lines show the passage headings and center altitudes. Flight continues while the map is open.
+
+Stay for three heats to play a **Breakaway Cup**. Start at Mirror Lake, Braid River, then Red Span. Earn one Cup point for each rival you outscore in a heat; tied pilots get the same points. The most Cup points wins the series. The next Cup starts fresh.
+
+**Host friends** creates a private Breakaway lobby. Press **Esc → Copy invite link**, send it to up to two friends, then resume. They press **Enter** to join. When you see their names, press **Enter** for the countdown. AI fills vacant seats.
+
+## Last Light · Race
+
+Fly between the glowing columns at **two of the three relays**. Missing signals? Cut left through the narrow amber recovery beam after the glacier. Cross the summit uplink alive before the 78-second clock runs out. Highest score among finishers wins. First through each relay gets 120 points; first at the summit gets 300.
+
+Your jet follows the bends. Move into a rival's lane until amber brackets appear, then hold **Space**. Let go to cool down. Every hit scores 10, a takedown adds 100, and the pilot in front earns 45 every two seconds.
+
+- **Arrows / WASD / left stick:** follow the amber dodge cues. Up climbs. Pass within 25 m of an outcrop without hitting it for 65 points and a bar of boost.
 - **Down / S** over the reservoir: skim the water for 15 points per second. Stay between the bridge piers and pull up before the far shore.
 - **Shift / RT:** surge ahead for up to four seconds. Release to recharge. Each bar under the timer is one second of boost. **X / LT:** brake briefly to slip behind a rival.
-- **Draft ×2:** line up 24–110 m behind another jet, matching its altitude and lane. Release boost to recharge twice as fast, then surge past.
+- **Draft ×2:** line up 24–110 m behind another jet, matching its altitude and lane. Release boost to recharge twice as fast, then surge past within 38 m for 85 points and a bar of boost.
 - **Space / left click / A:** fire. **M / right click / B:** missile. **G / gamepad X:** flares on the incoming warning.
-- **Host friends** on the title screen creates an invite-only match. **Esc → Copy invite link**, send it to up to two friends, then resume. They press **Enter** to join. When you see their names, press **Enter** for a three-second countdown. AI fills vacant seats.
 - **Esc → Copy invite link** also works during a public heat. Anyone can match into open seats in that mode.
 
 Online heats restart automatically. The match continues during the menu. A full or expired invitation is labelled and falls back to solo. In the offline edition you're up against three bots; **Esc** pauses and **Enter** plays again after the results.
@@ -28,7 +43,7 @@ This timed challenge runs solo in both editions. On the results screen, press **
 
 ## Free flight, combat and multiplayer
 
-1. Click **Free flight & combat** (or press **H**) to enter the hangar. Choose your aircraft with **A / D**. Sandbox invite links open the hangar instead of Canyon Clash.
+1. Click **Hangar** (or press **H**). Choose your aircraft with **A / D**. Sandbox invite links open the hangar instead of Breakaway.
 2. Choose **Open sky** or **Private**. For a private flight, copy the invite link and send it to up to two friends. No player accounts required.
 3. Choose **Off** for free flight or **1–3** AI opponents. The first pilot to launch sets the room's AI count. Press **Enter** to launch.
 

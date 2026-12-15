@@ -18,7 +18,7 @@ function dataUrl(path) {
 }
 for (const file of readdirSync('client/public/assets', { recursive: true })) {
   const path = file.replaceAll('\\', '/');
-  if (/^(aircraft\/.*\.(glb|webp)|audio\/.*\.ogg|textures\/.*_(color|normal_gl|arm)_1k\.webp)$/.test(path)) {
+  if (path === 'textures/skyline.webp' || /^(aircraft\/.*\.(glb|webp)|audio\/.*\.ogg|textures\/.*_(color|normal_gl|arm)_1k\.webp)$/.test(path)) {
     assets[`/assets/${path}`] = dataUrl(`/assets/${path}`);
   }
 }
