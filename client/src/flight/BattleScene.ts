@@ -40,7 +40,7 @@ export class BattleScene {
     map.colorSpace = THREE.SRGBColorSpace;
     const normalMap = load('normal_gl');
     this.outcrops = new Outcrops(ctx.scene,normalMap);
-    if (arena) addPassages(ctx.scene,map);
+    if (arena) addPassages(ctx.scene,map,normalMap);
     const material = new THREE.MeshStandardMaterial({ map, normalMap, roughness: 0.9 });
     this.rocks = new THREE.InstancedMesh(stone(), material, ROCKS_PER_SLIDE);
     this.rocks.count = 0;

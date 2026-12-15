@@ -107,6 +107,8 @@ function strataTexture(): THREE.DataTexture {
   return t;
 }
 
+export const strata = strataTexture();
+
 const VERT = /* glsl */ `
 uniform sampler2D uHeight;
 uniform sampler2D uHeightOuter;
@@ -174,17 +176,49 @@ void main() {
 }
 `;
 
-// Which materials cover a point and how each is tinted. Shared by the terrain shader and the far-field bake.
-const BLEND_GLSL = /* glsl */ `
+export const STRATA_GLSL = /* glsl */ `
 uniform sampler2D uStrata;
-struct Blend {
-  float sand; float gravel; float slab; float playa; float cliff;
-  vec3 sandCol; vec3 gravelCol; vec3 slabCol; vec3 playaCol; vec3 strata;
-};
 // Strata colour by elevation, beds dipping gently to the east.
 vec3 strataColor(vec3 P, float waver) {
   return textureLod(uStrata, vec2((P.y + waver + P.x * 0.004) / 1640.0, 0.5), 0.0).rgb;
 }
+`;
+
+export const BEDS_GLSL = /* glsl */ `
+// Thin bedding: 1-D value noise in elevation. x: bed tone, y: its slope.
+float bedHash(float i) { return fract(sin(i * 12.9898) * 43758.5453); }
+vec2 bedNoise(float y) {
+  float i = floor(y);
+  float f = y - i;
+  float a = bedHash(i);
+  float b = bedHash(i + 1.0);
+  // Hard beds overhang soft ones: the step up is sharp, not a sine.
+  float t = smoothstep(0.55, 0.95, f);
+  return vec2(mix(a, b, t), (b - a) * step(0.55, f) * step(f, 0.95) * 2.5);
+}
+vec2 weathering(vec3 P, float meso, float streak, float fy, float weight) {
+  float by = P.y + 14.0 * (meso - 0.5) + P.x * 0.004 + 2.5 * (streak - 0.5);
+  float fine = 1.0 - smoothstep(0.25, 0.9, fy / 2.7);
+  float coarse = 1.0 - smoothstep(0.25, 0.9, fy / 9.0);
+  vec2 b1 = bedNoise(by / 2.7);
+  vec2 b2 = bedNoise(by / 9.0 + 17.0);
+  float tone = (b1.x - 0.5) * 0.3 * fine + (b2.x - 0.5) * 0.34 * coarse;
+  float slope = b1.y * 0.55 * fine + b2.y * 0.8 * coarse;
+  // Soft beds weather back and sit in the shade of the hard bed above.
+  float light = 1.0 - 0.14 * weight * smoothstep(0.52, 0.8, streak);
+  light *= 1.0 + tone * weight;
+  light *= 1.0 - 0.3 * weight * coarse * smoothstep(0.25, 1.0, -b2.y * 0.4) - 0.16 * weight * fine * smoothstep(0.25, 1.0, -b1.y * 0.4);
+  return vec2(light,slope);
+}
+`;
+
+// Which materials cover a point and how each is tinted. Shared by the terrain shader and the far-field bake.
+const BLEND_GLSL = /* glsl */ `
+${STRATA_GLSL}
+struct Blend {
+  float sand; float gravel; float slab; float playa; float cliff;
+  vec3 sandCol; vec3 gravelCol; vec3 slabCol; vec3 playaCol; vec3 strata;
+};
 // 'noise' is variation at 5 km, 640 m and 60 m.
 Blend surfaceBlend(vec3 P, vec4 surf, vec4 mask, float slope, vec3 noise) {
   Blend b;
@@ -350,19 +384,8 @@ vec3 lakeColor(vec3 P, vec3 V, float coverage, float sun) {
   return mix(color, vec3(.71,.93,.98) * (.48+.52*sun), min(.8,foam));
 }
 
-// Thin bedding: 1-D value noise in elevation at two thicknesses. x: bed tone, y: its slope in elevation.
-float gBed = 0.0;
+${BEDS_GLSL}
 float gBedSlope = 0.0;
-float bedHash(float i) { return fract(sin(i * 12.9898) * 43758.5453); }
-vec2 bedNoise(float y) {
-  float i = floor(y);
-  float f = y - i;
-  float a = bedHash(i);
-  float b = bedHash(i + 1.0);
-  // Hard beds overhang soft ones: the step up is sharp, not a sine.
-  float t = smoothstep(0.55, 0.95, f);
-  return vec2(mix(a, b, t), (b - a) * step(0.55, f) * step(f, 0.95) * 2.5);
-}
 
 vec3 paleRock(vec3 a) {
   float y = dot(a, vec3(0.2126, 0.7152, 0.0722));
@@ -505,19 +528,10 @@ void main() {
       vec2 su = vec2(dot(P.xz, vec2(0.7071, 0.7071)) / 90.0, P.y / 1400.0);
       float streak = textureGrad(uNoiseTex, su, vec2(dot(gDx.xz, vec2(0.7071, 0.7071)) / 90.0, gDx.y / 1400.0), vec2(dot(gDy.xz, vec2(0.7071, 0.7071)) / 90.0, gDy.y / 1400.0)).a;
       TAP(1)
-      b.strata *= 1.0 - 0.14 * b.cliff * smoothstep(0.52, 0.8, streak);
-      // Bedding at 2.7 m and 9 m, wavering with the same field as the formations, fading before it aliases.
-      float by = P.y + 14.0 * (noise.y - 0.5) + P.x * 0.004 + 2.5 * (streak - 0.5);
       float fy = max(abs(gDx.y), abs(gDy.y));
-      float fine = 1.0 - smoothstep(0.25, 0.9, fy / 2.7);
-      float coarse = 1.0 - smoothstep(0.25, 0.9, fy / 9.0);
-      vec2 b1 = bedNoise(by / 2.7);
-      vec2 b2 = bedNoise(by / 9.0 + 17.0);
-      gBed = (b1.x - 0.5) * 0.3 * fine + (b2.x - 0.5) * 0.34 * coarse;
-      gBedSlope = b1.y * 0.55 * fine + b2.y * 0.8 * coarse;
-      // Soft beds weather back and sit in the shade of the hard bed above; joints stain darker.
-      b.strata *= 1.0 + gBed * b.cliff;
-      b.strata *= 1.0 - 0.3 * b.cliff * coarse * smoothstep(0.25, 1.0, -b2.y * 0.4) - 0.16 * b.cliff * fine * smoothstep(0.25, 1.0, -b1.y * 0.4);
+      vec2 bed = weathering(P, noise.y, streak, fy, b.cliff);
+      b.strata *= bed.x;
+      gBedSlope = bed.y;
     }
     // A material under 4% is not worth its samples; the rest are renormalised, so nothing pops.
     const float CUT = 0.04;
@@ -757,7 +771,6 @@ export class Terrain {
     geo.setAttribute('aNode', this.nodeAttr);
     this.geometry = geo;
 
-    const strata = strataTexture();
     const filtered = renderer.extensions.has('OES_texture_float_linear');
     if (filtered) data.heightTex.minFilter = data.heightTex.magFilter = THREE.LinearFilter;
     const half = (GRID_SIZE * GRID_SPACING) / 2;

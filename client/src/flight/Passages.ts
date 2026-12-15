@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { PASSAGES, faceRelief, heightAt, passageAt, passagePoint, profile, type Passage } from '@mach/shared';
 import { ATMOSPHERE_GLSL, OUTPUT_GLSL, atmosphereUniforms, registerSurfaceMaterial } from '../world/atmosphere';
+import { strata, STRATA_GLSL, BEDS_GLSL } from '../world/Terrain';
 
 const colors = {
   lime:[0xa09884,0xe4d3b8], slate:[0x727478,0xbcae9d],
@@ -87,10 +88,10 @@ export function distantRidge(p:Passage,near:THREE.BufferGeometry) {
   return far;
 }
 
-export function addPassages(scene:THREE.Scene,map:THREE.Texture) {
+export function addPassages(scene:THREE.Scene,map:THREE.Texture,normalMap:THREE.Texture) {
   const rock=new THREE.ShaderMaterial({
     vertexColors:true,
-    uniforms:{...atmosphereUniforms,uRock:{value:map}},
+    uniforms:{...atmosphereUniforms,uRock:{value:map},uGrain:{value:normalMap},uStrata:{value:strata}},
     vertexShader: /* glsl */ `
       varying vec3 P, N, tint;
       void main(){
@@ -101,7 +102,9 @@ export function addPassages(scene:THREE.Scene,map:THREE.Texture) {
       }`,
     fragmentShader: /* glsl */ `
       ${ATMOSPHERE_GLSL}
-      uniform sampler2D uRock;
+      ${STRATA_GLSL}
+      ${BEDS_GLSL}
+      uniform sampler2D uRock,uGrain;
       varying vec3 P, N, tint;
       float cliff(vec3 p,vec3 w) {
         vec3 scan=texture2D(uRock,p.zy).rgb*w.x+texture2D(uRock,p.xz).rgb*w.y+texture2D(uRock,p.xy).rgb*w.z;
@@ -110,16 +113,27 @@ export function addPassages(scene:THREE.Scene,map:THREE.Texture) {
       void main(){
         vec3 n=normalize(N);
         vec3 w=n*n; w*=w; w/=dot(w,vec3(1.));
-        float relief=cliff(P/316.,w);
-        float detail=cliff(P/54.,w);
-        float y=P.y+.014*P.x+2.*sin(.03*P.z)+relief*17.;
-        float bedding=texture2D(uNoiseTex,vec2(y*.00048,.4+dot(P.xz,vec2(.00006,.00007)))).r;
-        float light=clamp(.19+4.2*relief+2.6*detail,.24,1.82)*(.84+.27*bedding);
-        vec3 base=tint*light;
+        float relief=cliff(P/370.,w);
+        float detail=cliff(P/44.,w);
+        float bedding=texture2D(uNoiseTex,P.xz/640.+.37).g;
+        float streak=texture2D(uNoiseTex,vec2(dot(P.xz,vec2(.7071))/90.,P.y/1400.)).a;
+        vec3 dx=dFdx(P),dy=dFdy(P);
+        vec2 bed=weathering(P,bedding,streak,max(abs(dx.y),abs(dy.y)),1.-w.y);
+        vec3 formation=strataColor(P,14.*(bedding-.5));
+        float light=clamp(.19+4.2*relief+2.6*detail,.24,1.82)*bed.x;
+        vec3 base=tint*light*mix(vec3(1.),formation/vec3(.55,.45,.36),.68);
         float moss=smoothstep(.26,.84,n.y)*smoothstep(.2,.72,bedding)*(1.-smoothstep(430.,840.,P.y));
         base=mix(base,vec3(.12,.165,.064)*light,moss);
         float snow=smoothstep(760.,970.,P.y-490.*(1.-n.y)+140.*(bedding-.5));
         base=mix(base,vec3(.84,.90,.95)*(.79+.35*bedding),snow);
+        float nearWeight=1.-smoothstep(80.,410.,distance(P,cameraPosition));
+        if (nearWeight>0.) {
+          vec2 a=textureGrad(uGrain,P.zy/14.,dx.zy/14.,dy.zy/14.).xy*2.-1.;
+          vec2 b=textureGrad(uGrain,P.xy/14.,dx.xy/14.,dy.xy/14.).xy*2.-1.;
+          vec3 grain=vec3(0.,a.y,a.x)*w.x+vec3(b,0.)*w.z;
+          n=normalize(n+.67*nearWeight*(grain-n*dot(grain,n)));
+        }
+        n=normalize(n+vec3(0.,.34*clamp(bed.y,-1.,1.)*(1.-w.y),0.));
         float lit=smoothstep(-15.,15.,P.y-shadowCeiling(P.xz));
         vec3 ambient=mix(uGroundBounce,uSkyAmbient,.5+.5*n.y);
         ambient+=uSkyAmbient*(1.-lit)*.85;
