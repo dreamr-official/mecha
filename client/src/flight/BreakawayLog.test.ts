@@ -37,12 +37,27 @@ it('separates stage records and only records a Cup at the final finish',()=>{
   vi.stubGlobal('localStorage',{getItem:(k:string)=>values.get(k)??null,setItem:(k:string,v:string)=>values.set(k,v)});
   const me=new Clash(true).pack[0];
   Object.assign(me,{points:425,cup:3});
-  expect(recordFinish(1,me)).toMatchObject({heat:{score:425,improved:true},cup:undefined});
+  const first=recordFinish(1,me);
+  expect(first).toMatchObject({heat:{score:425,improved:true},cup:undefined});
+  const second=recordFinish(2,me,first);
   Object.assign(me,{points:125,cup:7});
-  expect(recordFinish(3,me)).toMatchObject({heat:{score:125,improved:true},cup:{score:7,improved:true}});
-  expect(recordFinish(4,me).heat).toEqual({score:425,improved:false});
+  const third=recordFinish(3,me,second);
+  expect(third).toMatchObject({heat:{score:125,improved:true},cup:{score:7,improved:true}});
+  const fourth=recordFinish(4,me,third);
+  expect(fourth.heat).toEqual({score:425,improved:false});
   me.cup=5;
-  expect(recordFinish(6,me).cup).toEqual({score:7,improved:false});
+  expect(recordFinish(6,me,recordFinish(5,me,fourth)).cup).toEqual({score:7,improved:false});
   vi.stubGlobal('localStorage',{getItem(){throw Error('Unavailable');}});
-  expect(recordFinish(9,me)).toEqual({round:9,heat:undefined,cup:undefined});
+  expect(recordFinish(9,me)).toMatchObject({round:9,heat:undefined,cup:undefined});
+});
+
+it('preserves stage bests but never writes a Cup best for late joins or missed results',()=>{
+  const setItem=vi.fn();
+  vi.stubGlobal('localStorage',{getItem:()=>null,setItem});
+  const me=new Clash(true).pack[0];
+  Object.assign(me,{points:200,cup:3});
+  expect(recordFinish(3,me)).toMatchObject({heat:{score:200},cup:undefined});
+  expect(recordFinish(3,me,recordFinish(2,me)).cup).toBeUndefined();
+  expect(recordFinish(3,me,recordFinish(1,me)).cup).toBeUndefined();
+  expect(setItem).not.toHaveBeenCalledWith('mach.breakaway.cup',expect.anything());
 });

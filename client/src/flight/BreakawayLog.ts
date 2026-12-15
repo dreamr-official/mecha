@@ -31,11 +31,12 @@ function best(key:string,value:number) {
   }
 }
 
-export function recordFinish(round:number,me:Fighter) {
+export function recordFinish(round:number,me:Fighter,previous?:{round:number; consecutive:number}) {
   const stage=stageIndex(round);
+  const consecutive=stage>0 && previous?.round===round-1 ? previous.consecutive+1 : 1;
   return {
-    round,
+    round,consecutive,
     heat:best(STAGES[stage],me.points),
-    cup:stage===STAGES.length-1 ? best('cup',me.cup) : undefined,
+    cup:consecutive===STAGES.length ? best('cup',me.cup) : undefined,
   };
 }

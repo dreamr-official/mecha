@@ -233,7 +233,7 @@ export class CanyonClash {
     const { time, pack, round } = this.frame;
     if (this.arena) {
       if (this.pin>=0 && (this.me.passages & (1<<this.pin))) this.pin=-1;
-      if (this.finished && this.records?.round!==round) this.records=recordFinish(round,this.me);
+      if (this.finished && this.records?.round!==round) this.records=recordFinish(round,this.me,this.records);
     }
     for (const f of pack) {
       const p = this.planes[f.slot];
