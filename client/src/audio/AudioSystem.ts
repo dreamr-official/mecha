@@ -325,12 +325,21 @@ export class AudioSystem implements System {
     }
   }
 
-  private threatOutput(out:GainNode) {
+  private threatOutput(out:GainNode,by?:string) {
     const battle=this.ctx.clash;
     if (!battle) return out;
-    const source=battle.cues.attacker(battle.frame,battle.me);
-    if (!source) return out;
-    const {turn}=bearing(battle.me,source,battle.frame.time,-battle.heading);
+    let turn:number;
+    if (by) {
+      const source=this.ctx.entities.get(by);
+      if (!source || !this.ctx.player) return out;
+      const [x,,z]=this.ctx.player.flight.pos;
+      const [sx,,sz]=source.flight.pos;
+      turn=Math.atan2(sx-x,z-sz)+battle.heading;
+    } else {
+      const source=battle.cues.attacker(battle.frame,battle.me);
+      if (!source) return out;
+      turn=bearing(battle.me,source,battle.frame.time,-battle.heading).turn;
+    }
     const node=this.sh!.ac.createStereoPanner();
     node.pan.value=.82*Math.sin(turn);
     node.connect(out);
@@ -367,7 +376,7 @@ export class AudioSystem implements System {
       case 'hit':
         this.combatT = 14;
         if (own) {
-          const out=this.threatOutput(this.bus.fx);
+          const out=this.threatOutput(this.bus.fx,e.by);
           shots.hullHit(sh, out, t);
           this.samples.play('impact', out, t, 0.7, 0.9 + Math.random() * 0.2);
         } else if (e.by === me) shots.hitConfirm(this.shUi, this.bus.ui, t, this.ctx.clash?.cues.streak);
