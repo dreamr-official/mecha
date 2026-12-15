@@ -128,8 +128,8 @@ export class Interface implements System {
     const hg = this.hangar;
     if (this.mode==='clash' || this.mode==='arena' || this.mode==='warmup') {
       if (!this.battleScene) this.battleScene=new BattleScene(this.ctx,this.mode!=='clash');
-      else this.battleScene.prepare();
     }
+    const ready = this.battleScene?.prepare() ?? true;
     const w = hg.whiteout;
     if (w > 0) {
       // Eyes adjusting to desert daylight: the frame burns out as the aircraft clears the mouth.
@@ -138,7 +138,7 @@ export class Interface implements System {
     }
     const t = hg.launchTime;
     this.menu.setLaunch(t < 1.3 ? 0 : t < hg.catapultAt ? 1 : 2, Math.min(1, t / (hg.catapultAt + 1.9)));
-    if (hg.launched) this.takeOff();
+    if (hg.launched && ready) this.takeOff();
   }
 
   /** The cut: the hangar goes away behind white and the player is flying. */

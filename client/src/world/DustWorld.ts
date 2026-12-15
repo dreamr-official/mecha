@@ -36,10 +36,11 @@ export class DustWorld implements System {
 
     const progress = (fraction: number) => ctx.events.emit('loadProgress', { label: 'Surveying DUST', fraction });
     const anisotropy = Math.min(q.anisotropy, renderer.capabilities.getMaxAnisotropy());
-    const [data, textures, structureTextures] = await Promise.all([
+    const [data, textures, structureTextures, skyline] = await Promise.all([
       buildTerrainData(progress, castStructureShadows),
       loadTerrainTextures(anisotropy),
       loadStructureTextures(anisotropy),
+      Sky.loadSkyline(renderer),
     ]);
     this.data = data;
     // The dust system drapes its sheets over the same heights.
@@ -47,14 +48,14 @@ export class DustWorld implements System {
     this.setShadowResolution(q.shadowResolution);
     atmosphere.uShaftTex.value = data.shaftTex;
 
-    this.sky = new Sky(renderer, { clouds: q.clouds > 0 });
+    this.sky = new Sky(renderer, { clouds: q.clouds > 0 }, skyline);
     this.front = new Front(scene,this.sky.sun);
     scene.background = null;
     scene.fog = null;
     scene.environment = this.sky.environment;
     scene.add(this.sky.dome, this.sky.sun);
 
-    this.forest = new Forest();
+    this.forest = new Forest(renderer);
     scene.add(this.forest.group, ...this.cascades.meshes, this.flocks.mesh);
     this.terrain = new Terrain(renderer, data, textures, this.forest.shade, { lodRange: q.terrainLodRange, detail: q.terrainDetail, simple: q.terrainSimple, far: q.terrainFar, drawDistance: q.drawDistance });
     // LOD selection has to run before three.js uploads instance buffers, so hook the scene rather than the mesh.
@@ -78,12 +79,9 @@ export class DustWorld implements System {
     this.boulders = new Boulders(q.scatterDensity);
     scene.add(this.boulders.group);
 
-    ctx.events.on('phase',({phase})=>{
-      if (phase!=='launch') return;
-      for (const set of [textures,structureTextures]) this.uploads.push(set.albedo,set.normal,set.arm);
-      this.uploads.push(data.shaftTex,this.forest.shade);
-      if (this.shadowTex) this.uploads.push(this.shadowTex);
-    });
+    for (const set of [textures,structureTextures]) this.uploads.push(set.albedo,set.normal,set.arm);
+    this.uploads.push(data.shaftTex,this.forest.shade);
+    if (this.shadowTex) this.uploads.push(this.shadowTex);
 
     quality.onChange((s) => {
       this.terrain.setOptions({ lodRange: s.terrainLodRange, detail: s.terrainDetail, simple: s.terrainSimple, far: s.terrainFar, drawDistance: s.drawDistance });
@@ -103,7 +101,7 @@ export class DustWorld implements System {
   }
 
   update(ctx: GameContext) {
-    // Spread the large texture-array uploads over the catapult sequence.
+    // Start uploading in the hangar, even before a mode is selected.
     const texture=this.uploads.shift();
     if (texture) ctx.renderer.initTexture(texture);
     if (ctx.clash && ctx.player) this.front.update(ctx.camera.position,ctx.clash.frame.time,-ctx.player.flight.pos[2],ctx.clash.arena);
@@ -124,7 +122,11 @@ export class DustWorld implements System {
   private setShadowResolution(size: number): void {
     const tex = shadowTexture(this.data, size);
     if (tex === atmosphere.uShadowTex.value) return;
-    if (this.shadowTex && this.shadowTex !== this.data.shadowTex) this.shadowTex.dispose();
+    if (this.shadowTex) {
+      const pending = this.uploads.indexOf(this.shadowTex);
+      if (pending >= 0) this.uploads[pending] = tex;
+      if (this.shadowTex !== this.data.shadowTex) this.shadowTex.dispose();
+    }
     this.shadowTex = tex;
     atmosphere.uShadowTex.value = tex;
   }

@@ -32,7 +32,8 @@ export class BattleScene {
   constructor(private ctx: GameContext, readonly arena:boolean) {
     this.route = new MissionRoute(ctx.scene,arena);
     const load = (kind: string) => {
-      const map = new THREE.TextureLoader().load(`/assets/textures/cliff_side/cliff_side_${kind}_1k.webp`);
+      const map = new THREE.TextureLoader().load(`/assets/textures/cliff_side/cliff_side_${kind}_1k.webp`,
+        texture => ctx.renderer.initTexture(texture));
       map.wrapS = map.wrapT = THREE.RepeatWrapping;
       map.repeat.setScalar(3);
       return map;
@@ -49,13 +50,13 @@ export class BattleScene {
     ctx.scene.add(this.rocks);
   }
 
-  // Build one mountain per hangar frame; finish synchronously before the first flight pose.
+  // Build one mountain per hangar frame. Don't spawn until all collision surfaces are visible.
   prepare() {
     if (this.passages?.next().done) this.passages=undefined;
+    return !this.passages;
   }
 
   update(time: number, round: number, claimed:number) {
-    while (this.passages) this.prepare();
     if (time === this.last) return;
     if (time < this.last) this.impacted.clear();
     this.last = time;

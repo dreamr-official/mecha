@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { AircraftId } from '@mach/shared';
+import { AIRCRAFT, type AircraftId } from '@mach/shared';
 
 // Palette from docs/research/visual-board.md: graphite hulls, bone upper panels, titanium engines.
 export const PALETTE = {
@@ -30,16 +30,27 @@ export interface HullUniforms {
 
 const loader = new THREE.TextureLoader();
 const textures = new Map<string, THREE.Texture>();
-function texture(url: string): THREE.Texture {
+function texture(url: string, renderer?: THREE.WebGLRenderer): THREE.Texture {
   let t = textures.get(url);
   if (!t) {
-    t = loader.load(url);
+    t = loader.load(url, loaded => renderer?.initTexture(loaded));
     t.flipY = false;
     t.colorSpace = THREE.NoColorSpace;
     t.anisotropy = 8;
     textures.set(url, t);
   }
   return t;
+}
+
+function hullMaps(id: AircraftId, renderer?: THREE.WebGLRenderer) {
+  return {
+    map: texture(`/assets/aircraft/${id}_m.webp`, renderer),
+    normalMap: texture(`/assets/aircraft/${id}_n.webp`, renderer),
+  };
+}
+
+export function preloadHullMaps(renderer: THREE.WebGLRenderer) {
+  for (const id of Object.keys(AIRCRAFT) as AircraftId[]) hullMaps(id, renderer);
 }
 
 /** Every material that should pick up the sky: they get the fallback environment until the world provides one. */
@@ -110,8 +121,7 @@ export function hullMaterial(id: AircraftId): { material: THREE.MeshStandardMate
     uTime: { value: 0 },
   };
   const material = track(new THREE.MeshStandardMaterial({
-    map: texture(`/assets/aircraft/${id}_m.webp`),
-    normalMap: texture(`/assets/aircraft/${id}_n.webp`),
+    ...hullMaps(id),
     normalScale: new THREE.Vector2(1.25, 1.25),
     metalness: 1, roughness: 1, envMapIntensity: 1.25,
   }));

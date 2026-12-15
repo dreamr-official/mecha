@@ -122,7 +122,12 @@ function sunTransmittance(altitude: number, mie: number): THREE.Vector3 {
 export interface SkyOptions { clouds: boolean }
 
 export class Sky {
-  private skyline = new THREE.TextureLoader().load('/assets/textures/skyline.webp');
+  static async loadSkyline(renderer: THREE.WebGLRenderer) {
+    const texture = await new THREE.TextureLoader().loadAsync('/assets/textures/skyline.webp');
+    texture.wrapS = THREE.RepeatWrapping;
+    renderer.initTexture(texture);
+    return texture;
+  }
   readonly dome: THREE.Mesh;
   readonly sun: THREE.DirectionalLight;
   readonly fill: THREE.HemisphereLight;
@@ -130,8 +135,7 @@ export class Sky {
   private skyTarget: THREE.WebGLRenderTarget;
   private domeMaterial: THREE.ShaderMaterial;
 
-  constructor(renderer: THREE.WebGLRenderer, opts: SkyOptions) {
-    this.skyline.wrapS = THREE.RepeatWrapping;
+  constructor(renderer: THREE.WebGLRenderer, opts: SkyOptions, private skyline: THREE.Texture) {
     const sunIrradiance = 15.5;
     const mie = 16e-6; // dusty desert air
     const altitude = 900;

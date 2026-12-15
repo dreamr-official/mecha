@@ -106,12 +106,14 @@ export class Forest {
   private material: THREE.ShaderMaterial;
   private cells: THREE.Mesh<THREE.InstancedBufferGeometry>[] = [];
 
-  constructor() {
+  constructor(renderer: THREE.WebGLRenderer) {
     let seed = 582;
     const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+    const trees = canopy(random);
+    renderer.initTexture(trees);
     this.material = new THREE.ShaderMaterial({
       vertexShader: vertex, fragmentShader: fragment,
-      uniforms: { ...atmosphereUniforms, uTree: { value: canopy(random) }, uRange: { value: 2650 } },
+      uniforms: { ...atmosphereUniforms, uTree: { value: trees }, uRange: { value: 2650 } },
     });
     registerSurfaceMaterial(this.material);
 

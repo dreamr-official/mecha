@@ -1,6 +1,7 @@
 import { AIRCRAFT, type AircraftId } from '@mach/shared';
 import { DefaultLoadingManager } from 'three';
 import { AircraftSystem } from './aircraft/AircraftSystem';
+import { preloadHullMaps } from './aircraft/materials';
 import { AudioSystem } from './audio/AudioSystem';
 import { CombatEffects, CombatStatus, OfflineCombat } from './combat';
 import { Game } from './core/Game';
@@ -25,6 +26,7 @@ if (import.meta.env.MODE === 'offline') {
 
 async function start() {
   const game = new Game(document.getElementById('view') as HTMLCanvasElement);
+  preloadHullMaps(game.ctx.renderer);
   game.ctx.events.on('loadProgress', ({ label, fraction }) => {
     status.textContent = fraction < 1 ? `${label}  /  ${Math.floor(fraction * 100)}%` : 'Preparing aircraft';
   });
