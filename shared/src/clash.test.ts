@@ -1,13 +1,31 @@
 import { describe, expect, it } from 'vitest';
-import { Clash, HEAT_SECONDS, clashPos, flyFormation, formationFlow, idle, rockfall,
+import { Clash, HEAT_SECONDS, clashPos, courseDistance, flyFormation, formationFlow, idle, rockfall,
   BRIEFING_SECONDS, EXTRACTION_BONUS, RELAY_BONUS, RELAYS, RECOVERY, SIGNAL_LANES, standings, station, UPLINK, PACE } from './clash';
 import { LAKE_LEVEL } from './terrain';
 import { hitsWorld } from './structures';
 import { TICK_RATE } from './protocol';
+import { CROSSINGS } from './crossings';
+import { OUTCROPS } from './outcrops';
 
 const dt = 1 / TICK_RATE;
 
 describe('Canyon Clash', () => {
+  it.each([
+    ['Sky Tram',CROSSINGS[1].d,0,0],
+    ['The Fangs',OUTCROPS[0].d,-50,0],
+  ] as const)('blocks scoring through %s but leaves the open lane clear',(_,distance,side,lift)=>{
+    function play(lane:number) {
+      const m=new Clash();
+      m.time=(distance-courseDistance(0))/PACE-dt;
+      for(let i=0;i<4;i++) m.seat(i,'ACE');
+      for (const f of m.pack) Object.assign(f,{ahead:f.slot===1?60:-60,side:lane,lift});
+      m.step(new Map([[0,{...idle(),fire:true}]]),dt);
+      return [m.pack[0].points,m.pack[1].hp];
+    }
+    expect(play(55)).toEqual([10,92]);
+    expect(play(side)).toEqual([0,100]);
+  });
+
   it('spends one bar on a held dodge and clears a late incoming threat', () => {
     const m=new Clash();
     m.seat(0,'ACE');

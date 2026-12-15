@@ -105,11 +105,11 @@ it('tracks visible rivals at any heading, never behind the jet',()=>{
   m.seat(0,'ACE');
   const me=m.pack[0];
   const pos=m.pack.map(f=>clashPos(0,f));
-  expect(arenaTarget(me,m.pack,pos)).toBe(3);
+  expect(arenaTarget(me,m.pack,pos,0,1)).toBe(3);
   me.az=Math.PI;
-  expect(arenaTarget(me,m.pack,pos)).toBe(-1);
+  expect(arenaTarget(me,m.pack,pos,0,1)).toBe(-1);
   pos[1]=[me.x,me.y,me.z+180];
-  expect(arenaTarget(me,m.pack,pos)).toBe(1);
+  expect(arenaTarget(me,m.pack,pos,0,1)).toBe(1);
 });
 
 it('breaks up turning circles and contests the match through the final seconds',()=>{

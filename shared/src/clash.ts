@@ -1,6 +1,6 @@
 import { lineOfSight } from './combat';
 import { arenaBot, arenaPosition, arenaSpawn, arenaTarget, flyArena, forward, inRescueZone, rescueBeacon, RESCUE_BONUS, stageIndex } from './arena';
-import { CROSSINGS, crossingHit } from './crossings';
+import { CROSSINGS, crossingHit, sceneryBlocksView } from './crossings';
 import { OUTCROPS, THREAD_BONUS, clearance } from './outcrops';
 import { clamp, damp, v3, type Vec3 } from './math';
 import { hitsWorld } from './structures';
@@ -124,8 +124,9 @@ export function rockfall(time: number): Rock[] {
 }
 
 /** Assisted arcade aim: favour the closest rival in the player's lane, never through rock. */
-export function rival(me: Fighter, pack: Fighter[], positions: Vec3[]) {
-  if (me.arena) return arenaTarget(me,pack,positions);
+export function rival(me: Fighter, pack: Fighter[], positions: Vec3[], time:number, round:number) {
+  const distance=courseDistance(time);
+  if (me.arena) return arenaTarget(me,pack,positions,distance,round);
   let best = -1;
   let cost = Infinity;
   for (const f of pack) {
@@ -135,6 +136,7 @@ export function rival(me: Fighter, pack: Fighter[], positions: Vec3[]) {
     const score = drift + gap * 0.18;
     const lane = me.human ? 17 + Math.min(16, gap * .18) : 25 + gap * .13;
     if (drift > lane || gap > 188 || score >= cost || !lineOfSight(positions[me.slot], positions[f.slot])) continue;
+    if (sceneryBlocksView(positions[me.slot],positions[f.slot],distance,round)) continue;
     best = f.slot;
     cost = score;
   }
@@ -477,7 +479,7 @@ export class Clash {
       }
       if (f.dead || (!(stick.missile && !f.seeker) && (!stick.fire || f.cooldown || f.hot))) continue;
       const origin = positions[f.slot];
-      const target = rival(f, this.pack, positions);
+      const target = rival(f, this.pack, positions,this.time,this.round);
       if (stick.missile && !f.seeker && target >= 0 && !this.pack[target].incoming) {
         f.seeker = f.human ? 5 : 18;
         const mid = ++this.shot;

@@ -48,7 +48,7 @@ export class CanyonClash {
     this.selectPin(nextPin(this.pin,this.me.passages,direction));
   }
   get me() { return this.frame.pack[this.slot]; }
-  get target() { return rival(this.me, this.frame.pack, this.planes.map(p => p.flight.pos)); }
+  get target() { return rival(this.me, this.frame.pack, this.planes.map(p => p.flight.pos),this.frame.time,this.frame.round); }
   get finished() { return this.frame.time >= HEAT_SECONDS; }
   get solo() { return this.offline; }
   get canSkip() {

@@ -2,6 +2,7 @@ import { clamp, damp, v3, type Vec3 } from './math';
 import { heightAt, LAKE_LEVEL } from './terrain';
 import { lineOfSight } from './combat';
 import { passageAt, passageBlocked } from './passages';
+import { sceneryBlocksView } from './crossings';
 import type { Fighter, Stick } from './clash';
 
 export const ARENA_ROOM='breakaway';
@@ -49,7 +50,7 @@ export function forward(f:Fighter):Vec3 {
   return [Math.sin(f.az)*Math.cos(f.el),Math.sin(f.el),-Math.cos(f.az)*Math.cos(f.el)];
 }
 
-export function arenaTarget(f:Fighter,pack:Fighter[],positions:Vec3[]) {
+export function arenaTarget(f:Fighter,pack:Fighter[],positions:Vec3[],distance:number,round:number) {
   let best=-1, cost=Infinity;
   const look=forward(f);
   for (const p of pack) {
@@ -61,6 +62,7 @@ export function arenaTarget(f:Fighter,pack:Fighter[],positions:Vec3[]) {
     const score=1-cosine+range*.000009;
     if (cosine<(f.human ? .955 : .98) || score>=cost || !lineOfSight(positions[f.slot],positions[p.slot])) continue;
     if (passageBlocked(positions[f.slot],positions[p.slot])) continue;
+    if (sceneryBlocksView(positions[f.slot],positions[p.slot],distance,round)) continue;
     best=p.slot;
     cost=score;
   }

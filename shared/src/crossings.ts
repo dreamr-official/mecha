@@ -1,6 +1,7 @@
 import { clamp, type Vec3 } from './math';
 import { LAKE_LEVEL, trenchLine } from './terrain';
 import { VIADUCT } from './structures';
+import { OUTCROPS, clearance } from './outcrops';
 
 export const CROSSINGS = [
   { d: 13080, name: 'FREIGHTER', move: 'CLIMB', depth: 23 },
@@ -12,6 +13,27 @@ export const ROTOR_RADIUS = 175;
 export const ROTOR_X = -154;
 export const ROTOR_Y = 266;
 export const trainX = (distance: number) => VIADUCT.x + (distance+VIADUCT.z)*.46;
+
+export function sceneryBlocksView(a:Vec3,b:Vec3,distance:number,round:number) {
+  const near=-Math.max(a[2],b[2]),far=-Math.min(a[2],b[2]);
+  const crossing=CROSSINGS.some(c=>c.d+c.depth>=near && c.d-c.depth<=far);
+  const rocks=OUTCROPS.filter(o=>o.d+100>=near && o.d-100<=far);
+  if (!crossing && !rocks.length) return false;
+  const dx=b[0]-a[0],dy=b[1]-a[1],dz=b[2]-a[2];
+  const steps=Math.ceil(Math.hypot(dx,dy,dz)/6);
+  const point:Vec3=[0,0,0];
+  for (let i=0;i<=steps;i++) {
+    const t=i/Math.max(1,steps);
+    point[0]=a[0]+dx*t;
+    point[1]=a[1]+dy*t;
+    point[2]=a[2]+dz*t;
+    if (crossing && crossingHit(point,distance,round)>=0) return true;
+    for (const o of rocks) {
+      if (Math.abs(point[2]+o.d)<100 && clearance(o,...point,distance)<1) return true;
+    }
+  }
+  return false;
+}
 
 // Local to the centre of the valley. The renderer and collision checks run on the same clock.
 export function crossingPose(index: number, distance: number, round: number) {
