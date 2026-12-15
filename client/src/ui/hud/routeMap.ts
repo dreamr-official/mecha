@@ -1,4 +1,4 @@
-import { PASSAGES, PASSAGE_BONUS, LAKE_LEVEL, clamp, heightAt, rescueBeacon, type ClashFrame, type Fighter } from '@mach/shared';
+import { PASSAGES, passageAward, LAKE_LEVEL, clamp, heightAt, rescueBeacon, type ClashFrame, type Fighter } from '@mach/shared';
 
 const width=320, height=380, scale=.046;
 const centerX=300, centerZ=-15000;
@@ -38,7 +38,7 @@ export function prepareRelief() {
   row+=count;
 }
 
-export function drawRouteMap(g:CanvasRenderingContext2D,h:number,frame:ClashFrame,me:Fighter) {
+export function drawRouteMap(g:CanvasRenderingContext2D,h:number,frame:ClashFrame,me:Fighter,pin:number,pad:boolean) {
   g.save();
   g.translate(26,(h-height)/2);
   g.fillStyle='#05141ff5';
@@ -61,14 +61,20 @@ export function drawRouteMap(g:CanvasRenderingContext2D,h:number,frame:ClashFram
     g.fillStyle=color;
     g.fillText(text,x,y);
   }
-  label('DUST   /   PASSAGES',0,-11,mint);
+  label(pad ? 'D-PAD ‹ ›   PIN' : '1–8 PIN   /   0 CLEAR',0,-11,mint);
   label('1 KM GRID   N ↑',width,-11,'#fff6df',true);
-  label(`FLY THROUGH +${PASSAGE_BONUS}`,0,height+12,mint);
+  label(me.brushes===PASSAGES.length ? 'ALL CLEARED' : `CHAIN ${me.chain}   /   NEXT +${passageAward(me.chain+1)}`,0,height+12,mint);
   label(`ALT ${Math.round(me.y)} M`,width,height+12,gold,true);
   for (const [i,p] of PASSAGES.entries()) {
     const x=xAt(p.x),y=yAt(p.z);
     const done=me.passages & (1<<i);
-    const color=done ? '#a1acaa' : mint;
+    const color=done ? '#a1acaa' : pin===i ? gold : mint;
+    if (pin===i) {
+      g.beginPath();
+      g.arc(x,y,10,0,2*Math.PI);
+      g.strokeStyle=gold;
+      g.stroke();
+    }
     const left=x<width/2;
     const length=Math.max(8,p.depth*scale);
     g.strokeStyle=color;
@@ -78,7 +84,7 @@ export function drawRouteMap(g:CanvasRenderingContext2D,h:number,frame:ClashFram
     g.lineTo(x+length*p.sin,y-length*p.cos);
     g.stroke();
     const tx=x+(left ? -11 : 11);
-    label(p.name,tx,y-6,color,left);
+    label(`${i+1} ${p.name}`,tx,y-6,color,left);
     label(done ? 'CLEARED' : `${p.y} M`,tx,y+7,done ? color : '#fff6df',left);
   }
   const beacon=rescueBeacon(frame.time,frame.round,frame.claimed);

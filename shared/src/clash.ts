@@ -4,7 +4,7 @@ import { CROSSINGS, crossingHit } from './crossings';
 import { OUTCROPS, THREAD_BONUS, clearance } from './outcrops';
 import { clamp, damp, v3, type Vec3 } from './math';
 import { hitsWorld } from './structures';
-import { PASSAGES, PASSAGE_BONUS, passageAt, passageSection } from './passages';
+import { PASSAGES, passageAward, passageAt, passageSection } from './passages';
 import { LAKE_LEVEL, heightAt, overWater, trenchLine } from './terrain';
 import type { PilotInput } from './flight';
 import type { AircraftId } from './aircraft';
@@ -39,7 +39,7 @@ function fighter(slot: number, arena=false,round=1) {
     arena,...arenaSpawn(slot,arena ? round : 1), cup:0,
     slot, name: names[slot], aircraft: aircraft[slot], human: false, hp: 100, points: 0, kills: 0, dead: 0, shield: 0,
     relays: 0, signals: 0, extracted: false, firstOut: false,
-    brushes: 0, scrape: 0, closest: 100, passages:0, entrance:0,
+    brushes: 0, scrape: 0, closest: 100, passages:0, entrance:0, chain:0,
     spin:0, spinDir:0, held:false, passCooldown:0,
     ahead: slot * 62 - 92, side: [0, -26, 22, 4][slot], lift: [0, 8, -7, 18][slot],
     dx: 0, dy: 0, thrust: 0, reserve: 1, drafting: false, cooldown: 0, heat: 0, hot: false, skim: 0,
@@ -61,7 +61,7 @@ export type ClashEvent =
   | { type: 'collision'; slot: number; index: number; pos: Vec3 }
   | { type: 'cliff'; slot: number; index: number; pos: Vec3 }
   | { type: 'thread'; slot: number }
-  | { type: 'passage'; slot:number; index:number }
+  | { type: 'passage'; slot:number; index:number; chain:number }
   | { type: 'launch' | 'burst' | 'evade'; slot: number; target: number; mid: number; pos: Vec3 }
   | { type: 'rock'; slot: number; pos: Vec3 };
 export interface ClashFrame {
@@ -316,9 +316,10 @@ export class Clash {
       if (!crossed) continue;
       f.passages|=1<<i;
       f.brushes++;
-      f.points+=PASSAGE_BONUS;
+      f.chain++;
+      f.points+=passageAward(f.chain);
       f.reserve=Math.min(1,f.reserve+.5);
-      this.events.push({type:'passage', slot:f.slot,index:i});
+      this.events.push({type:'passage', slot:f.slot,index:i,chain:f.chain});
     }
   }
 
@@ -328,6 +329,7 @@ export class Clash {
     if (from && !from.extracted) from.points += 10;
     if (f.hp) return;
     f.entrance=0;
+    f.chain=0;
     if (from && !from.extracted) {
       from.kills++;
       from.points += 100;

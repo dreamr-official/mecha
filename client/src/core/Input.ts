@@ -124,6 +124,7 @@ export class InputSystem implements System {
   private mouseDX = 0;
   private mouseDY = 0;
   private padView = false;
+  private padPin = 0;
   private canvas: HTMLElement | null = null;
   private off: (() => void)[] = [];
 
@@ -137,6 +138,9 @@ export class InputSystem implements System {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (!e.repeat && e.code === 'KeyV') controls.view = controls.view === 'chase' ? 'cockpit' : 'chase';
       this.keys.add(e.code);
+      if (!e.repeat && this.down('KeyT') && /^(Digit|Numpad)[0-8]$/.test(e.code)) {
+        ctx.clash?.selectPin(Number(e.code.at(-1))-1);
+      }
       if (/^(Key[WASD]|Arrow)/.test(e.code)) controls.cursor.active=false;
       controls.device = controls.mouseAim || controls.cursor.active ? 'mouse' : 'keyboard';
       if (e.code === 'Space' || e.code.startsWith('Arrow') || (controls.mouseAim && e.code !== 'Escape' && !e.code.startsWith('F'))) e.preventDefault();
@@ -248,6 +252,7 @@ export class InputSystem implements System {
 
     // Gamepad.
     const pad = navigator.getGamepads?.().find((g) => g && g.connected && g.mapping === 'standard');
+    let pinStep=0;
     if (pad) {
       const dz = set.gamepadDeadzone;
       const b = (n: number) => pad.buttons[n]?.value ?? 0;
@@ -277,6 +282,7 @@ export class InputSystem implements System {
         flare ||= b(2) > 0.5;
         lookBack ||= b(11) > 0.5;
         controls.routeMap ||= b(8) > 0.5;
+        if (controls.routeMap) pinStep=Number(b(15)>.5)-Number(b(14)>.5);
         if (rx || ry) {
           padLook = true;
           lookYaw = rx * GAMEPAD_LOOK_YAW;
@@ -355,6 +361,8 @@ export class InputSystem implements System {
     }
     i.pitch = pitch;
     i.roll = roll;
+    if (pinStep && pinStep!==this.padPin) ctx.clash?.cyclePin(pinStep>0 ? 1 : -1);
+    this.padPin=pinStep;
     i.yaw = ctx.clash && controls.device!=='gamepad' ? ky : yaw;
     i.throttle = throttle;
     i.boost = boost;

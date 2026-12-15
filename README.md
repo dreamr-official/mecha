@@ -10,9 +10,11 @@ Fly anywhere for 78 seconds. Turn back over Mirror Lake, climb over the ridge or
 
 Watch for an optional **SOS** on the radar. The first pilot to fly low over the red smoke (within 165 m, below 145 m above the lake) scores **180** and refills boost. Three signals appear per round, in a different order on rematches. No checkpoints are required.
 
-Eight mountain passages offer another way to score. Fly through from either side for **125 points** and up to two boost bars, once per opening per heat. Try Eagle Window just to the left of your opening heading. Nearby arches appear on radar. Hold **T** (gamepad View) for a north-up map: your jet is gold, rivals are red, and mint lines show the passage headings and center altitudes. Flight continues while the map is open.
+Eight mountain passages offer another way to score. Fly through from either side for **125 points** and up to two boost bars, once per opening per heat. Chain different passages without crashing or getting shot down for **250** on the second and **375** each after that. Respawning resets the multiplier, not the openings you already cleared. Shielded crossings don't count.
 
-Stay for three heats to play a **Breakaway Cup**. Start at Mirror Lake, Braid River, then Red Span. Earn one Cup point for each rival you outscore in a heat; tied pilots get the same points. The most Cup points wins the series. The next Cup starts fresh.
+Try Eagle Window just left of your starting heading at Mirror Lake. Nearby arches appear on radar. Hold **T** (gamepad View) for a north-up map: your jet is gold, rivals are red, and mint lines show passage headings and center altitudes. While holding the map, press **1–8** to pin an opening or **0** to clear it (gamepad D-pad left/right cycles through available openings and off). The gold arc marks the nearer entrance, then the exit. It's a bearing, not a safe route through terrain. Flight continues while the map is open.
+
+Stay for three heats to play a **Breakaway Cup**. Start at Mirror Lake, Braid River, then Red Span. Earn one Cup point for each rival you outscore in a heat; tied pilots get the same points. The most Cup points wins the series. The next Cup starts fresh. Stage and Cup bests stay in this browser if local storage is available.
 
 **Host friends** creates a private Breakaway lobby. Press **Esc → Copy invite link**, send it to up to two friends, then resume. They press **Enter** to join. When you see their names, press **Enter** for the countdown. AI fills vacant seats.
 

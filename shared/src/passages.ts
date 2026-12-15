@@ -1,6 +1,7 @@
 import { clamp, type Vec3 } from './math';
 
 export const PASSAGE_BONUS = 125;
+export const passageAward = (chain:number) => PASSAGE_BONUS * clamp(chain,1,3);
 
 // A passage runs along (sin, 0, -cos). The two radii describe its clear bore.
 function pass(name:string, x:number, y:number, z:number, yaw:number, rx:number, ry:number,

@@ -12,7 +12,8 @@ import { serverUrl, waitForServer } from '../net/server';
 import { OFFLINE } from '../ui/session';
 import { BattleScene } from './BattleScene';
 import { ClashPlayback } from './ClashPlayback';
-import { PASSAGES, PASSAGE_BONUS } from '@mach/shared';
+import { nextPin, recordFinish } from './BreakawayLog';
+import { PASSAGES, passageAward } from '@mach/shared';
 
 export class CanyonClash {
   private sim = new Clash();
@@ -37,6 +38,15 @@ export class CanyonClash {
   message = '';
   flash = 0;
   hurt = 0;
+  pin = -1;
+  records?: ReturnType<typeof recordFinish>;
+  selectPin(index:number) {
+    if (!this.arena || this.paused || this.frame.time<0 || this.finished) return;
+    if (index===-1 || (PASSAGES[index] && !(this.me.passages & (1<<index)))) this.pin=index;
+  }
+  cyclePin(direction:1|-1) {
+    this.selectPin(nextPin(this.pin,this.me.passages,direction));
+  }
   get me() { return this.frame.pack[this.slot]; }
   get target() { return rival(this.me, this.frame.pack, this.planes.map(p => p.flight.pos)); }
   get finished() { return this.frame.time >= HEAT_SECONDS; }
@@ -183,6 +193,7 @@ export class CanyonClash {
   }
 
   private resetEffects() {
+    this.pin=-1;
     this.flash = this.hurt = 0;
     CombatEffects.current?.clear();
   }
@@ -219,7 +230,11 @@ export class CanyonClash {
   }
 
   private pose() {
-    const { time, pack } = this.frame;
+    const { time, pack, round } = this.frame;
+    if (this.arena) {
+      if (this.pin>=0 && (this.me.passages & (1<<this.pin))) this.pin=-1;
+      if (this.finished && this.records?.round!==round) this.records=recordFinish(round,this.me);
+    }
     for (const f of pack) {
       const p = this.planes[f.slot];
       if (!p.local && p.aircraft !== f.aircraft) {
@@ -310,7 +325,8 @@ export class CanyonClash {
     } else if (e.type === 'passage') {
       if (p.local) {
         events.emit('ui',{cue:'select'});
-        this.notice(`${PASSAGES[e.index].name}   +${PASSAGE_BONUS}   /   +2 BOOST`,1.4);
+        const chain=e.chain>1 ? `CHAIN ${e.chain}   /   ` : '';
+        this.notice(`${chain}${PASSAGES[e.index].name}   +${passageAward(e.chain)}   /   +2 BOOST`,1.4);
       }
     } else if (e.type === 'thread') {
       if (p.local) {

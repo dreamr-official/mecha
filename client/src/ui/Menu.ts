@@ -277,7 +277,7 @@ export class Menu {
       copy.hidden = this.mode === 'practice' || (this.mode !== 'sandbox' && !this.host.clashInvite());
       hint.textContent = this.host.inLobby() ? 'Send this link to up to two friends. Resume to see who joined. The host presses Enter to begin.'
         : this.mode === 'practice' ? 'Run paused. Steer with arrows or WASD. Shift boosts, X slows down. Press R in flight to start over.'
-        : this.mode === 'arena' ? `${this.host.clashInvite() ? 'Live match continues.' : 'Breakaway.'} Center the mouse to level out. Hold Space on amber brackets. Q / E rolls, X tightens turns. Hold T for the map. Score +10 per hit, +100 per takedown, +125 per passage and +180 per SOS.`
+        : this.mode === 'arena' ? `${this.host.clashInvite() ? 'Live match continues.' : 'Breakaway.'} Center mouse to level. Hold Space on amber brackets. Q / E rolls, X tightens turns. Hold T + 1–8 to pin. Hits +10, downs +100, SOS +180. Chain different passages in one life: +125, +250, then +375.`
         : this.mode === 'clash' ? `${this.host.clashInvite() ? 'Live match continues.' : 'Last Light.'} +10 per hit, +100 per takedown, +45 every two seconds in front. Close pass +65 and one boost bar. First to a relay +120. First to the uplink +300. Cross alive to qualify.`
         : 'The sky does not stop while you are here. Your aircraft holds its last heading.';
     };
@@ -471,7 +471,7 @@ export class Menu {
           () => 'Binaural places other aircraft and weapons around your head. Use stereo on speakers.'),
       ),
       Controls: h('div.pane',
-        h('div.opt', 'Breakaway and Last Light: steer with the mouse, WASD or left stick. Up climbs. Shift / RT boosts, X / LT brakes, Q or E / bumpers roll. Click or Space / A fires, M / B launches a missile, G / X drops flares. Hold T / View for the Breakaway map. The table below is for free flight.'),
+        h('div.opt', 'Breakaway and Last Light: steer with the mouse, WASD or left stick. Up climbs. Shift / RT boosts, X / LT brakes, Q or E / bumpers roll. Click or Space / A fires, M / B launches a missile, G / X drops flares. Hold T / View for the Breakaway map, then press 1–8 / D-pad left or right to pin. The table below is for free flight.'),
         this.segOpt<boolean>('Free flight stick', [[false, 'Normal'], [true, 'Inverted']], (s) => s.controls.invertPitch, (s, v) => { s.controls.invertPitch = v; },
           (s) => (s.controls.invertPitch ? 'W or stick forward pulls the nose up; S pushes it down.' : 'S or stick back pulls the nose up; W pushes it down.')),
         this.segOpt<boolean>('Mouse aim', [[false, 'Forward is up'], [true, 'Back is up']], (s) => s.controls.invertMouseY, (s, v) => { s.controls.invertMouseY = v; },

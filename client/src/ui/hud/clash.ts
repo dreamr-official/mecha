@@ -1,10 +1,11 @@
 import { Vector3, type PerspectiveCamera } from 'three';
 import {
   BRIEFING_SECONDS, CROSSINGS, EXTRACTION_BONUS, HEAT_SECONDS, RELAYS, RELAY_BONUS, UPLINK,
-  LAKE_LEVEL, RESCUE_BONUS, RESCUE_HEIGHT, rescueBeacon, PASSAGES, PASSAGE_BONUS, stageIndex, STAGES,
+  LAKE_LEVEL, RESCUE_BONUS, RESCUE_HEIGHT, rescueBeacon, PASSAGES, passageAward, stageIndex, STAGES,
   OUTCROPS, RECOVERY, SIGNAL_LANES, SIGNALS_REQUIRED, signalWidth, clamp, clashPos, courseDistance, rockfall, standings, station,
 } from '@mach/shared';
 import type { CanyonClash } from '../../flight/CanyonClash';
+import { approach } from '../../flight/BreakawayLog';
 import { shot } from '../../flight/Prologue';
 import { controls } from '../../core/Input';
 import type { Settings } from '../settings';
@@ -114,6 +115,13 @@ export function drawClash(g: CanvasRenderingContext2D, width: number, height: nu
       const winners=pack.filter(f=>f.cup===top);
       const title=winners.length>1 ? 'CUP TIED' : `${winners[0]===me?'YOU':winners[0].name}   /   CUP CHAMPION`;
       text(stage===STAGES.length-1 ? `${title}    ·    ${top} PTS` : 'CUP   /   +1 POINT PER RIVAL BEATEN',cx,h/2+149,15,amber);
+      const records=battle.records;
+      if (records?.heat) {
+        const {heat,cup}=records;
+        const stageBest=`${heat.improved?'NEW ':''}${STAGES[stage]} BEST   ${heat.score}`;
+        const cupBest=cup ? `     /     ${cup.improved?'NEW ':''}CUP BEST   ${cup.score}` : '';
+        text(stageBest+cupBest,cx,h/2+226,13,heat.improved || cup?.improved ? mint : white);
+      }
     }
     const next=arena ? `   /   ${STAGES[stageIndex(round+1)]}` : '';
     text((battle.solo ? 'ENTER   Play again' : 'Next heat starts automatically')+next,cx,h/2+189,16,mint);
@@ -245,9 +253,26 @@ export function drawClash(g: CanvasRenderingContext2D, width: number, height: nu
       point.set(p.x,p.y,p.z).project(camera);
       if (point.z<=0 || point.z>=1 || Math.abs(point.x)>.74 || Math.abs(point.y)>.56) continue;
       closest=range;
-      route=`${p.name}   /   FLY THROUGH +${PASSAGE_BONUS}`;
+      route=`${p.name}   /   FLY THROUGH +${passageAward(me.chain+1)}`;
     }
-    if (route && !me.incoming) text(route,w-26,98,11,mint,'right');
+    if (battle.pin>=0 && !me.dead && !me.incoming) {
+      const p=PASSAGES[battle.pin];
+      const {x,y,z,turn,inside,range}=approach(me,battle.pin);
+      const bearing=Math.abs(turn)<.08 ? 'AHEAD' : turn<0 ? '‹ LEFT' : 'RIGHT ›';
+      const distance=range<1000 ? `${Math.ceil(range)} M` : `${(range/1000).toFixed(1)} KM`;
+      const award=me.shield ? 'SHIELDED' : `+${passageAward(me.chain+1)}`;
+      text(`${p.name}   /   ${inside?'EXIT':'ENTRY'}   ${award}`,w-26,98,12,amber,'right');
+      text(`${bearing}   ${distance}   ALT ${p.y} M`,w-26,116,11,white,'right');
+      point.set(x,y,z).project(camera);
+      if (point.z>0 && point.z<1 && Math.abs(point.x)<.92 && Math.abs(point.y)<.58) {
+        const px=(1+point.x)*cx,py=(1-point.y)*h/2;
+        g.beginPath();
+        g.arc(px,py,10,Math.PI,2*Math.PI);
+        g.lineWidth=2;
+        g.strokeStyle=amber;
+        g.stroke();
+      }
+    } else if (route && !me.incoming && !me.shield) text(route,w-26,98,11,mint,'right');
     if (beacon && !me.dead) {
       const angle=Math.atan2(beacon.x-me.x,me.z-beacon.z)-me.az;
       const range=Math.hypot(beacon.x-me.x,me.z-beacon.z);
@@ -396,7 +421,7 @@ export function drawClash(g: CanvasRenderingContext2D, width: number, height: nu
     `MOUSE / WASD  Steer     CLICK / SPACE  Fire     SHIFT  Boost     X  Brake     ESC  ${battle.solo ? 'Pause' : 'Invite'}`,cx,h-63,13);
   if (arena && controls.routeMap) {
     g.globalAlpha=1;
-    drawRouteMap(g,h,battle.frame,me);
+    drawRouteMap(g,h,battle.frame,me,battle.pin,pad);
   }
   g.restore();
 }
