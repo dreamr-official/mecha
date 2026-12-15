@@ -2,11 +2,17 @@
 
 npm workspaces, TypeScript everywhere.
 
+## Design decisions
+
+- [Technology and hosting research](research/tech.md): WebGL 2 with three.js `WebGLRenderer`, GLSL and `postprocessing`. The client and authoritative WebSocket server ship together to avoid protocol drift. The offline build reuses the flight model and AI without joining a server.
+- [DUST art direction](research/visual-board.md): pale terrain, blue-grey haze and warm sunlight contrast with blue exhaust and mint instruments. Haze also applies to transparent effects. The renderer adapts resolution before reducing the graphics tier.
+- [Asset research](research/assets.md): original aircraft from `tools/aircraft`, CC0 terrain and recorded audio, and locally hosted OFL fonts. The offline build embeds assets and ships the licence notices alongside the game.
+
 | Package | Role |
 | --- | --- |
 | `shared/` | Deterministic, render-free code used by both sides: math, aircraft specs, `stepFlight`, `heightAt` terrain, network protocol. No three.js, no DOM, no Node APIs. |
 | `client/` | Vite + three.js game. `core/Game.ts` owns the renderer and loop; everything else is a `System` registered in `main.ts`. |
-| `server/` | Colyseus room (`MachRoom`) running the same `stepFlight` at 60 Hz, broadcasting snapshots at 20 Hz. In production it also serves `client/dist`, so one process is the whole game. |
+| `server/` | Colyseus room (`MachRoom`) running the same `stepFlight` at 60 Hz, broadcasting binary snapshots at 30 Hz. In production it also serves `client/dist`, so one process is the whole game. |
 
 ## Conventions
 
@@ -40,3 +46,5 @@ npm run build && npm start   # production: everything on :2567
 ```
 
 URL parameters: `?room=CODE&name=NAME&aircraft=phantom|viper|titan|ghost`. `window.mach` exposes the running `Game` for debugging.
+
+Multiplayer internals and the client API for menus are in [NETCODE.md](NETCODE.md); hosting steps are in [DEPLOY.md](DEPLOY.md). Extra URL parameters: `bots=0..3`, `netdebug`, `lag`, `jitter`, `loss`.

@@ -11,6 +11,7 @@
   "dependencies": {
     "@colyseus/sdk": "^0.18.10",
     "@mach/shared": "*",
+    "postprocessing": "^6.39.6",
     "three": "^0.187.0"
   },
   "devDependencies": {

@@ -3,12 +3,29 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="MACH: cinematic aerial combat in the browser for up to three pilots." />
+    <meta name="theme-color" content="#000000" />
     <title>MACH</title>
-    <link rel="stylesheet" href="/src/ui/base.css" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23060607'/%3E%3Cpath d='M7 24L16 7L25 24' fill='none' stroke='%23ece7dc' stroke-width='3'/%3E%3C/svg%3E" />
+    <link rel="preload" href="/assets/fonts/archivo-var.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/assets/fonts/b612-mono-400.woff2" as="font" type="font/woff2" crossorigin />
+    <style>
+      html,body{margin:0;background:#000}
+      #boot{position:fixed;inset:0;z-index:10;display:grid;place-content:center;justify-items:center;gap:20px;text-align:center;background:radial-gradient(ellipse at 50% 110%,#203642,#070b11 70%);color:#ece7dc;font:12px "B612 Mono",monospace;letter-spacing:.14em;text-transform:uppercase;padding:32px}
+      #boot strong{font:300 28px sans-serif;letter-spacing:.42em}
+      #boot svg,#boot div{width:min(300px,70vw)}
+      #boot div{height:2px;background:#57616a;margin-top:10px}
+      #boot div:after{content:"";display:block;height:100%;background:#98ffe6;transform-origin:left;transform:scaleX(var(--progress,0));transition:transform .15s}
+      #boot p{position:absolute;bottom:9vh;max-width:90vw;left:50%;transform:translateX(-50%);width:max-content;font:16px/1.6 Archivo,sans-serif;color:#dde6eb;letter-spacing:normal;text-transform:none}
+      #boot b{color:#98ffe6}
+    </style>
   </head>
   <body>
     <canvas id="view"></canvas>
     <div id="ui"></div>
+    <div id="boot" role="status"><strong>MACH</strong><div></div><span>Loading hangar</span>
+      <p>In Breakaway, hold <b>F</b> to chase. Hold <b>Space</b> when the brackets turn amber.</p>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

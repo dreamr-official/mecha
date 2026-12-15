@@ -12,7 +12,7 @@ export class Game {
   private last = 0;
 
   constructor(canvas: HTMLCanvasElement) {
-    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -49,7 +49,8 @@ export class Game {
 
   private frame = (now: number) => {
     const ctx = this.ctx;
-    const dt = Math.min((now - this.last) / 1000, 0.1);
+    // A frame queued before a long load can carry a timestamp older than `last`.
+    const dt = Math.min(Math.max((now - this.last) / 1000, 0), 0.1);
     this.last = now;
     this.acc += dt;
     while (this.acc >= DT) {
@@ -58,7 +59,11 @@ export class Game {
     }
     ctx.time += dt;
     const alpha = this.acc / DT;
+    const clash = ctx.clash;
     for (const s of this.systems) s.update?.(ctx, dt, alpha);
-    ctx.renderer.render(ctx.scene, ctx.camera);
+    // The hangar hands off after the camera update. Wait for a chase pose before drawing.
+    if (clash !== ctx.clash || clash?.holdFrame()) return;
+    if (ctx.renderFrame) ctx.renderFrame(dt);
+    else ctx.renderer.render(ctx.scene, ctx.camera);
   };
 }
