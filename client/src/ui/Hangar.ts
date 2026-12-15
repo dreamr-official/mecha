@@ -224,6 +224,7 @@ export class Hangar {
   private snap = true;
   private clock = 0;
   private launchT = -1;
+  private prepared = false;
   private key!: THREE.SpotLight;
   private keyX = 0;
   private engineLight!: THREE.PointLight;
@@ -518,6 +519,19 @@ export class Hangar {
   }
 
   get active() { return this.saved !== null; }
+
+  prepareFlight(ctx: GameContext) {
+    if (this.prepared || !this.saved || this.launchTime<1) return;
+    this.prepared=true;
+    // Compile against outdoor light and fog without reparenting the aircraft or changing the live camera.
+    const world=new THREE.Scene();
+    world.children=ctx.scene.children.filter(o=>o!==this.group);
+    world.fog=this.saved.fog;
+    world.environment=this.saved.environment;
+    const camera=new THREE.PerspectiveCamera();
+    camera.layers.mask=this.saved.mask;
+    ctx.prepareFlight?.(world,camera);
+  }
 
   select(index: number) {
     this.selected = ((index % ROSTER.length) + ROSTER.length) % ROSTER.length;

@@ -1,64 +1,11 @@
 import * as THREE from 'three';
-import { GRID_SIZE, GRID_SPACING, STRUCTURES, STRUCTURE_SITES, SUN_DIR, heightAt, StructMaterial, structureAt, type StructPrim } from '@mach/shared';
+import { STRUCTURES, heightAt, StructMaterial, type StructPrim } from '@mach/shared';
 import { ATMOSPHERE_GLSL, OUTPUT_GLSL, atmosphereUniforms, registerSurfaceMaterial } from './atmosphere';
 import { loadTextureArrays, type TextureArrays } from './Terrain';
 import { sunShadow } from './terrainData';
 
 export const STRUCTURE_LAYERS = ['concrete_wall_008', 'metal_plate_02', 'rusty_metal_04'] as const;
 export const loadStructureTextures = (anisotropy: number) => loadTextureArrays(STRUCTURE_LAYERS, anisotropy);
-
-/**
- * Shadows of the structures on the ground: for every terrain sample down-sun of a site, march
- * towards the sun through the shared collision primitives.
- */
-export function castStructureShadows(shadow: Float32Array, surface: Float32Array): void {
-  const [sx, sy, sz] = SUN_DIR;
-  const horiz = Math.hypot(sx, sz);
-  const half = GRID_SIZE / 2;
-  const STEP = 9;
-  for (const site of STRUCTURE_SITES) {
-    // Height range of the site's primitives.
-    let top = -Infinity;
-    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-    for (const p of STRUCTURES) {
-      if (Math.hypot(p.x - site.x, p.z - site.z) > site.radius + 200) continue;
-      top = Math.max(top, p.y + p.hy);
-      const r = Math.hypot(p.hx, p.hz);
-      x0 = Math.min(x0, p.x - r); x1 = Math.max(x1, p.x + r);
-      z0 = Math.min(z0, p.z - r); z1 = Math.max(z1, p.z + r);
-    }
-    if (top === -Infinity) continue;
-    // Shadows reach down-sun by height / tan(elevation).
-    const reach = (top / sy) * horiz;
-    const ex = (-sx / horiz) * reach;
-    const ez = (-sz / horiz) * reach;
-    const i0 = Math.max(0, Math.floor((Math.min(x0, x0 + ex)) / GRID_SPACING) + half);
-    const i1 = Math.min(GRID_SIZE - 1, Math.ceil((Math.max(x1, x1 + ex)) / GRID_SPACING) + half);
-    const j0 = Math.max(0, Math.floor((Math.min(z0, z0 + ez)) / GRID_SPACING) + half);
-    const j1 = Math.min(GRID_SIZE - 1, Math.ceil((Math.max(z1, z1 + ez)) / GRID_SPACING) + half);
-    for (let j = j0; j <= j1; j++) {
-      for (let i = i0; i <= i1; i++) {
-        const k = j * GRID_SIZE + i;
-        if (shadow[k] > 20) continue;
-        let x = (i - half) * GRID_SPACING;
-        let z = (j - half) * GRID_SPACING;
-        let y = surface[k] + 3;
-        // Skip the part of the ray before it can reach the site's bounds.
-        let hit = false;
-        for (let t = 0; y < top; t++) {
-          x += sx * STEP; y += sy * STEP; z += sz * STEP;
-          if (x < x0 - 20 && sx < 0) break;
-          if (x > x1 + 20 && sx > 0) break;
-          if (z < z0 - 20 && sz < 0) break;
-          if (z > z1 + 20 && sz > 0) break;
-          if (x < x0 || x > x1 || z < z0 || z > z1) continue;
-          if (structureAt(x, y, z, 3) >= 0) { hit = true; break; }
-        }
-        if (hit) shadow[k] = Math.max(shadow[k], 40);
-      }
-    }
-  }
-}
 
 const VERT = /* glsl */ `
 attribute vec4 aCentre;  // xyz, yaw

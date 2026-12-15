@@ -282,8 +282,13 @@ export function shadowTexture(data: TerrainData, size: number): THREE.DataTextur
 }
 
 export async function buildTerrainData(onProgress: (f: number) => void, caster?: ShadowCaster): Promise<TerrainData> {
-  const { inner, outer, innerMasks, outerMasks } = await runJobs(onProgress);
+  const { inner, outer, innerMasks, outerMasks } = await runJobs(f => onProgress(f * .8));
   installHeightGrids(inner, outer);
+  const progress = (f: number) => {
+    onProgress(f);
+    return new Promise<void>(resolve => setTimeout(resolve, 0));
+  };
+  await progress(.81);
 
   const surf = splineSurface(inner, GRID_SIZE);
   const outerSurf = splineSurface(outer, OUTER_SIZE);
@@ -300,6 +305,7 @@ export async function buildTerrainData(onProgress: (f: number) => void, caster?:
   }
   for (let i = 0; i < shadow.length; i++) shadow[i] -= surf[i];
   caster?.(shadow, surf);
+  await progress(.85);
 
   const half = GRID_SIZE / 2;
   const mask = new Uint8Array(half * half * 4);
@@ -322,12 +328,15 @@ export async function buildTerrainData(onProgress: (f: number) => void, caster?:
     outerMask[i * 4 + 2] = outerMasks[i * 4 + 3];
   }
 
+  await progress(.89);
+  const surface = surfaceTexture(surf, innerMasks, GRID_SIZE, GRID_SPACING, [5, 22]);
+  await progress(.95);
   return {
     inner,
     outer,
     heightTex: dataTex(inner, GRID_SIZE, THREE.RedFormat, THREE.FloatType, false),
     outerHeightTex: dataTex(outer, OUTER_SIZE, THREE.RedFormat, THREE.FloatType, false),
-    surfTex: dataTex(surfaceTexture(surf, innerMasks, GRID_SIZE, GRID_SPACING, [5, 22]), GRID_SIZE, THREE.RGBAFormat, THREE.UnsignedByteType, true, true),
+    surfTex: dataTex(surface, GRID_SIZE, THREE.RGBAFormat, THREE.UnsignedByteType, true, true),
     outerSurfTex: dataTex(surfaceTexture(outerSurf, outerMasks, OUTER_SIZE, OUTER_SPACING, [2, 6]), OUTER_SIZE, THREE.RGBAFormat, THREE.UnsignedByteType, true, true),
     maskTex: dataTex(mask, half, THREE.RGBAFormat, THREE.UnsignedByteType, true, true),
     outerMaskTex: dataTex(outerMask, OUTER_SIZE, THREE.RGBAFormat, THREE.UnsignedByteType, true, true),

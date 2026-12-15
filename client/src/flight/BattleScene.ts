@@ -4,7 +4,7 @@ import { fx, style } from '../combat/Particles';
 import type { GameContext } from '../core/types';
 import { MissionRoute } from './MissionRoute';
 import { Outcrops } from './Outcrops';
-import { addPassages } from './Passages';
+import { addPassages, cliffMaterial } from './Passages';
 
 const dust = style({ life: 1.6, size0: 4, size1: 18, r: 0.69, g: 0.52, b: 0.35, alpha: 0.28, drag: 2, lift: 5 });
 
@@ -22,27 +22,18 @@ function stone() {
 
 export class BattleScene {
   private route: MissionRoute;
-  private outcrops: Outcrops;
+  private outcrops = new Outcrops();
   private rocks: THREE.InstancedMesh;
   private pose = new THREE.Object3D();
   private last = -1;
   private impacted = new Set<number>();
-  private passages?: ReturnType<typeof addPassages>;
+  private formations: Generator<void>;
 
   constructor(private ctx: GameContext, readonly arena:boolean) {
     this.route = new MissionRoute(ctx.scene,arena);
-    const load = (kind: string) => {
-      const map = new THREE.TextureLoader().load(`/assets/textures/cliff_side/cliff_side_${kind}_1k.webp`,
-        texture => ctx.renderer.initTexture(texture));
-      map.wrapS = map.wrapT = THREE.RepeatWrapping;
-      map.repeat.setScalar(3);
-      return map;
-    };
-    const map = load('color');
-    map.colorSpace = THREE.SRGBColorSpace;
-    const normalMap = load('normal_gl');
-    this.outcrops = new Outcrops(ctx.scene,normalMap);
-    if (arena) this.passages=addPassages(ctx.scene,map,normalMap);
+    const {map, normalMap} = ctx.cliffMaps!;
+    const cliff=cliffMaterial(map,normalMap);
+    this.formations = this.buildFormations(normalMap,cliff);
     const material = new THREE.MeshStandardMaterial({ map, normalMap, roughness: 0.9 });
     this.rocks = new THREE.InstancedMesh(stone(), material, ROCKS_PER_SLIDE);
     this.rocks.count = 0;
@@ -50,10 +41,15 @@ export class BattleScene {
     ctx.scene.add(this.rocks);
   }
 
-  // Build one mountain per hangar frame. Don't spawn until all collision surfaces are visible.
+  private *buildFormations(normalMap: THREE.Texture, cliff: THREE.Material) {
+    yield;
+    yield* this.outcrops.build(this.ctx.scene,normalMap,cliff);
+    if (this.arena) yield* addPassages(this.ctx.scene,cliff);
+  }
+
+  // Don't spawn until all collision surfaces are visible.
   prepare() {
-    if (this.passages?.next().done) this.passages=undefined;
-    return !this.passages;
+    return !!this.formations.next().done;
   }
 
   update(time: number, round: number, claimed:number) {

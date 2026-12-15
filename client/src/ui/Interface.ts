@@ -32,7 +32,7 @@ export class Interface implements System {
   private paused = false;
   /** Veil opacity animation: current value, target, and rate (1/s). */
   private fade = { value: 1, target: 0, rate: 0.9, color: '#000' };
-  private airborneAt = -1;
+  private revealingFlight = false;
   private pendingLaunch = false;
   private mode: FlightMode = 'sandbox';
   private tabbing = false;
@@ -130,6 +130,7 @@ export class Interface implements System {
       if (!this.battleScene) this.battleScene=new BattleScene(this.ctx,this.mode!=='clash');
     }
     const ready = this.battleScene?.prepare() ?? true;
+    if (ready) hg.prepareFlight(this.ctx);
     const w = hg.whiteout;
     if (w > 0) {
       // Eyes adjusting to desert daylight: the frame burns out as the aircraft clears the mouth.
@@ -154,8 +155,8 @@ export class Interface implements System {
     else if (ctx.canyon) ctx.canyon.place(ctx.player!.flight);
     else this.session.connect();
     this.fade.color = WHITE;
-    this.fade.value = this.fade.target = 0.6;
-    this.airborneAt = ctx.time - 0.45;
+    this.fade.value = this.fade.target = 1;
+    this.revealingFlight = true;
     this.menu.show('flight');
     this.setPhase('flight');
     this.cue('airborne');
@@ -279,10 +280,12 @@ export class Interface implements System {
     if (this.phase !== 'flight') {
       this.hangar.update(ctx, dt);
       if (this.phase === 'launch') this.updateLaunch();
-    } else if (this.airborneAt >= 0 && ctx.time - this.airborneAt > 0.45) {
-      // Hold the white for a beat so the chase camera has settled, then let the sky in.
-      this.airborneAt = -1;
+    } else if (this.revealingFlight) {
+      // Game skips the handoff frame. Leave the veil solid through the first outdoor draw.
+      this.revealingFlight = false;
       this.fadeTo(0, 4);
+      this.hud.update(ctx, dt, true);
+      return;
     }
 
     const f = this.fade;
@@ -294,7 +297,7 @@ export class Interface implements System {
     // Ease the linear ramp so fades do not start or end abruptly.
     this.veil.style.opacity = (f.value * f.value * (3 - 2 * f.value)).toFixed(3);
 
-    this.hud.update(ctx, dt, this.phase === 'flight' && this.airborneAt < 0);
+    this.hud.update(ctx, dt, this.phase === 'flight' && !this.revealingFlight);
   }
 
   dispose() {

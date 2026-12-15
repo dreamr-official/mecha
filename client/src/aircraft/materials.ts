@@ -30,10 +30,10 @@ export interface HullUniforms {
 
 const loader = new THREE.TextureLoader();
 const textures = new Map<string, THREE.Texture>();
-function texture(url: string, renderer?: THREE.WebGLRenderer): THREE.Texture {
+function texture(url: string): THREE.Texture {
   let t = textures.get(url);
   if (!t) {
-    t = loader.load(url, loaded => renderer?.initTexture(loaded));
+    t = loader.load(url);
     t.flipY = false;
     t.colorSpace = THREE.NoColorSpace;
     t.anisotropy = 8;
@@ -42,15 +42,16 @@ function texture(url: string, renderer?: THREE.WebGLRenderer): THREE.Texture {
   return t;
 }
 
-function hullMaps(id: AircraftId, renderer?: THREE.WebGLRenderer) {
+function hullMaps(id: AircraftId) {
   return {
-    map: texture(`/assets/aircraft/${id}_m.webp`, renderer),
-    normalMap: texture(`/assets/aircraft/${id}_n.webp`, renderer),
+    map: texture(`/assets/aircraft/${id}_m.webp`),
+    normalMap: texture(`/assets/aircraft/${id}_n.webp`),
   };
 }
 
-export function preloadHullMaps(renderer: THREE.WebGLRenderer) {
-  for (const id of Object.keys(AIRCRAFT) as AircraftId[]) hullMaps(id, renderer);
+export function preloadHullMaps() {
+  for (const id of Object.keys(AIRCRAFT) as AircraftId[]) hullMaps(id);
+  return textures.values();
 }
 
 /** Every material that should pick up the sky: they get the fallback environment until the world provides one. */

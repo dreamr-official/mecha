@@ -407,6 +407,7 @@ export class PostFX implements System {
   private starved = 0;
   private pendingDraw: WebGLSync | null = null;
   private worldLayer = new THREE.Layers();
+  private prep?: Generator<void>;
 
   init(ctx: GameContext): void {
     this.ctx = ctx;
@@ -423,11 +424,14 @@ export class PostFX implements System {
     this.height = window.innerHeight;
     this.applySize();
     ctx.renderFrame = (dt) => this.render(dt);
+    ctx.prepareFlight = (world,camera) => { this.prep=this.prepare(world,camera); };
   }
 
   private build(s: QualitySettings): void {
     const { renderer, scene, camera } = this.ctx;
+    this.prep=undefined;
     this.composer?.dispose();
+    renderer.autoClear=true;
     this.composer = null;
     this.clouds = null;
     this.blur = null;
@@ -464,6 +468,46 @@ export class PostFX implements System {
     for (const pass of this.composer.passes) if (pass !== opaque) pass.setDepthTexture(opaque.target.depthTexture!);
     this.passes = this.composer.passes.length - 2;
     this.applySize();
+  }
+
+  // Some drivers compile synchronously even with compileAsync. Submit a few
+  // materials per frame, with the same target format and lights as the flight.
+  private *prepare(world:THREE.Scene,camera:THREE.Camera) {
+    const {renderer}=this.ctx;
+    const composer=this.composer;
+    const opaque=composer?.passes[0] as OpaquePass|undefined;
+    const objects:THREE.Object3D[]=[];
+    const seen=new Set<THREE.Material>();
+    world.traverse(o=>{
+      const material=(o as THREE.Mesh).material;
+      if (!material || !o.layers.test(camera.layers)) return;
+      const items=Array.isArray(material) ? material : [material];
+      if (items.every(m=>seen.has(m))) return;
+      items.forEach(m=>seen.add(m));
+      objects.push(o);
+    });
+    const batch=new THREE.Group();
+    for (let i=0;i<objects.length;i+=2) {
+      batch.children=objects.slice(i,i+2);
+      if (opaque) {
+        renderer.toneMapping=THREE.NoToneMapping;
+        renderer.setRenderTarget(opaque.target);
+      }
+      renderer.compile(batch,camera,world);
+      if (opaque) renderer.setRenderTarget(null);
+      yield;
+    }
+    if (!composer || !opaque) return;
+    renderer.setRenderTarget(opaque.target);
+    renderer.clear();
+    renderer.setRenderTarget(null);
+    for (const pass of composer.passes) {
+      if (!(pass instanceof EffectPass)) continue;
+      renderer.toneMapping=THREE.NoToneMapping;
+      pass.render(renderer,composer.inputBuffer,composer.outputBuffer,0,false);
+      renderer.setRenderTarget(null);
+      yield;
+    }
   }
 
   private applySize(): void {
@@ -534,12 +578,14 @@ export class PostFX implements System {
       this.pendingDraw = null;
     }
     this.adapt(world);
+    if (world || this.prep?.next().done) this.prep=undefined;
     atmosphere.uTime.value = time;
     renderer.info.reset();
     if (!world || !this.composer) {
       // One draw of the scene straight to the canvas: materials tone map and encode themselves.
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = world ? EXPOSURE : 1;
+      renderer.autoClear = true;
       renderer.render(scene, camera);
       if (world && quality.constrained) this.pendingDraw = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
       this.blur?.setCamera(camera, 0);

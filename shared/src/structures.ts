@@ -576,7 +576,7 @@ prims.forEach((p, i) => {
   }
 });
 
-function primHit(p: StructPrim, x: number, y: number, z: number, radius: number): boolean {
+export function primHit(p: StructPrim, x: number, y: number, z: number, radius: number): boolean {
   const dy = y - p.y;
   if (dy > p.hy + radius || dy < -p.hy - radius) return false;
   const dx = x - p.x;

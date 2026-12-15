@@ -29,6 +29,8 @@ export interface GameContext {
   time: number;
   /** Set by the post-processing system to draw the frame instead of a plain renderer.render(). */
   renderFrame?: (dt: number) => void;
+  prepareFlight?: (world: THREE.Scene, camera: THREE.Camera) => void;
+  cliffMaps?: { map: THREE.Texture; normalMap: THREE.Texture };
   /** Current local pilot input (after device mapping). */
   input: PilotInput;
   /** The local player's aircraft, once spawned. */
@@ -67,8 +69,6 @@ export interface ClientEvents {
   pilot: { name: string; aircraft: AircraftId; bots: number };
   /** Interface moments that other systems (audio) may want to score. */
   ui: { cue: UiCue; value?: number };
-  /** Long-running start-up work, for a loading screen. */
-  loadProgress: { label: string; fraction: number };
 }
 
 export type GamePhase = 'menu' | 'launch' | 'flight';

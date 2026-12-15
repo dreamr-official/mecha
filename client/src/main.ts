@@ -11,6 +11,7 @@ import { Dust } from './fx/Dust';
 import { PostFX } from './fx/PostFX';
 import { NetClient } from './net/NetClient';
 import { Interface } from './ui/Interface';
+import { wordmark } from './ui/dom';
 import { DustWorld } from './world/DustWorld';
 
 const params = new URLSearchParams(location.search);
@@ -25,15 +26,26 @@ if (import.meta.env.MODE === 'offline') {
 }
 
 async function start() {
-  const game = new Game(document.getElementById('view') as HTMLCanvasElement);
-  preloadHullMaps(game.ctx.renderer);
-  game.ctx.events.on('loadProgress', ({ label, fraction }) => {
-    status.textContent = fraction < 1 ? `${label}  /  ${Math.floor(fraction * 100)}%` : 'Preparing aircraft';
+  boot.querySelector('strong')!.replaceWith(wordmark());
+  const hullMaps = preloadHullMaps();
+  const world = await DustWorld.load(fraction => {
+    const label = fraction <= .8 ? 'Surveying DUST' : fraction < .89 ? 'Casting shadows' : 'Lighting cliffs';
+    boot.style.setProperty('--progress', String(fraction));
+    status.textContent = `${label}  /  ${Math.floor(fraction * 100)}%`;
   });
+  status.textContent = 'Preparing aircraft';
+  boot.style.setProperty('--progress', '1');
+  // Keep GPU uploads out of the parallel terrain and image decoding phase.
+  const game = new Game(document.getElementById('view') as HTMLCanvasElement);
+  for (const map of hullMaps) {
+    if (!map.image) continue;
+    game.ctx.renderer.initTexture(map);
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+  }
   // Order matters: input → simulation → network → camera → presentation.
   game.add(
     new InputSystem(),
-    new DustWorld(),
+    world,
     new LocalFlight(aircraft, name),
     new NetClient({ name, aircraft }),
     new OfflineCombat(),

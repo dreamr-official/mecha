@@ -122,10 +122,9 @@ function sunTransmittance(altitude: number, mie: number): THREE.Vector3 {
 export interface SkyOptions { clouds: boolean }
 
 export class Sky {
-  static async loadSkyline(renderer: THREE.WebGLRenderer) {
+  static async loadSkyline() {
     const texture = await new THREE.TextureLoader().loadAsync('/assets/textures/skyline.webp');
     texture.wrapS = THREE.RepeatWrapping;
-    renderer.initTexture(texture);
     return texture;
   }
   readonly dome: THREE.Mesh;

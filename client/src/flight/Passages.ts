@@ -88,14 +88,14 @@ export function distantRidge(p:Passage,near:THREE.BufferGeometry) {
   return far;
 }
 
-export function* addPassages(scene:THREE.Scene,map:THREE.Texture,normalMap:THREE.Texture) {
+export function cliffMaterial(map:THREE.Texture,normalMap:THREE.Texture) {
   const rock=new THREE.ShaderMaterial({
     vertexColors:true,
     uniforms:{...atmosphereUniforms,uRock:{value:map},uGrain:{value:normalMap},uStrata:{value:strata}},
     vertexShader: /* glsl */ `
       varying vec3 P, N, tint;
       void main(){
-        P=position;
+        P=(modelMatrix*vec4(position,1.)).xyz;
         N=normal;
         tint=color;
         gl_Position=projectionMatrix*viewMatrix*vec4(P,1.);
@@ -143,6 +143,10 @@ export function* addPassages(scene:THREE.Scene,map:THREE.Texture,normalMap:THREE
       }`,
   });
   registerSurfaceMaterial(rock);
+  return rock;
+}
+
+export function* addPassages(scene:THREE.Scene,rock:THREE.Material) {
   for (const p of PASSAGES) {
     const lod=new THREE.LOD();
     lod.name=p.name;

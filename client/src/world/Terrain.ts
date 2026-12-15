@@ -22,6 +22,7 @@ async function loadPixels(url: string): Promise<Uint8ClampedArray> {
   const canvas = new OffscreenCanvas(TEX, TEX);
   const g = canvas.getContext('2d', { willReadFrequently: true })!;
   g.drawImage(bmp, 0, 0, TEX, TEX);
+  bmp.close();
   return g.getImageData(0, 0, TEX, TEX).data;
 }
 
@@ -33,9 +34,12 @@ export async function loadTextureArrays(names: readonly string[], anisotropy: nu
   const kinds = ['color', 'normal_gl', 'arm'] as const;
   const n = names.length;
   const buffers = kinds.map(() => new Uint8Array(TEX * TEX * 4 * n));
-  await Promise.all(names.flatMap((name, l) => kinds.map(async (k, ki) => {
-    buffers[ki].set(await loadPixels(`/assets/textures/${name}/${name}_${k}_1k.webp`), l * TEX * TEX * 4);
-  })));
+  // Limit simultaneous bitmap decodes while the renderer and terrain workers are starting.
+  await Promise.all(kinds.map(async (k, ki) => {
+    for (const [l, name] of names.entries()) {
+      buffers[ki].set(await loadPixels(`/assets/textures/${name}/${name}_${k}_1k.webp`), l * TEX * TEX * 4);
+    }
+  }));
   const lin = (v: number) => Math.pow(v / 255, 2.2);
   const means = names.map((_, l) => {
     const m = new THREE.Vector3();
@@ -60,6 +64,25 @@ export async function loadTextureArrays(names: readonly string[], anisotropy: nu
 }
 
 export const loadTerrainTextures = (anisotropy: number) => loadTextureArrays(TERRAIN_LAYERS, anisotropy);
+
+/** Share the decoded cliff pixels with the close-range rock and ice materials. */
+export function cliffMaps(textures: TerrainTextures) {
+  const layer = TERRAIN_LAYERS.indexOf('cliff_side');
+  const bytes = TEX * TEX * 4;
+  const extract = (source: THREE.DataArrayTexture) => {
+    const data = source.image.data as Uint8Array;
+    const texture = new THREE.DataTexture(data.subarray(layer * bytes, (layer + 1) * bytes), TEX, TEX);
+    texture.flipY = true;
+    texture.colorSpace = source.colorSpace;
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    texture.repeat.setScalar(3);
+    texture.magFilter = THREE.LinearFilter;
+    texture.minFilter = THREE.LinearMipmapLinearFilter;
+    texture.generateMipmaps = texture.needsUpdate = true;
+    return texture;
+  };
+  return { map: extract(textures.albedo), normalMap: extract(textures.normal) };
+}
 
 /** Colour of the sandstone by elevation: broad formations, each split into thin beds. */
 function strataTexture(): THREE.DataTexture {

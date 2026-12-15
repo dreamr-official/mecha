@@ -9,8 +9,9 @@ import { Forest } from './Forest';
 import { Cascades } from './Cascades';
 import { Flocks } from './Flocks';
 import { Front } from './Front';
-import { PIXEL_ANGLE, Structures, castStructureShadows, loadStructureTextures } from './Structures';
-import { Terrain, loadTerrainTextures } from './Terrain';
+import { PIXEL_ANGLE, Structures, loadStructureTextures } from './Structures';
+import { castStructureShadows } from './structureShadows';
+import { Terrain, cliffMaps, loadTerrainTextures, type TextureArrays } from './Terrain';
 import { buildTerrainData, shadowTexture, type TerrainData } from './terrainData';
 
 /** DUST: terrain, structures, sky and lighting. */
@@ -25,24 +26,33 @@ export class DustWorld implements System {
   private cascades = new Cascades();
   private flocks = new Flocks();
   private front!: Front;
-  private data!: TerrainData;
+  private data: TerrainData;
   private shadowTex: import('three').Texture | null = null;
   private uploads: THREE.Texture[] = [];
 
-  async init(ctx: GameContext): Promise<void> {
-    const { renderer, scene } = ctx;
-    const q = quality.settings;
-    atmosphere.uNoiseTex.value = makeNoiseTexture();
+  private constructor(data: TerrainData, private textures: TextureArrays,
+    private structureTextures: TextureArrays, private skyline: THREE.Texture) {
+    this.data = data;
+  }
 
-    const progress = (fraction: number) => ctx.events.emit('loadProgress', { label: 'Surveying DUST', fraction });
-    const anisotropy = Math.min(q.anisotropy, renderer.capabilities.getMaxAnisotropy());
+  static async load(progress: (fraction: number) => void) {
+    const { anisotropy } = quality.settings;
     const [data, textures, structureTextures, skyline] = await Promise.all([
       buildTerrainData(progress, castStructureShadows),
       loadTerrainTextures(anisotropy),
       loadStructureTextures(anisotropy),
-      Sky.loadSkyline(renderer),
+      Sky.loadSkyline(),
     ]);
-    this.data = data;
+    return new DustWorld(data, textures, structureTextures, skyline);
+  }
+
+  init(ctx: GameContext) {
+    const { renderer, scene } = ctx;
+    const { data, textures, structureTextures, skyline } = this;
+    const q = quality.settings;
+    atmosphere.uNoiseTex.value = makeNoiseTexture();
+    renderer.initTexture(skyline);
+    ctx.cliffMaps = cliffMaps(textures);
     // The dust system drapes its sheets over the same heights.
     scene.userData.terrainHeightTex = data.heightTex;
     this.setShadowResolution(q.shadowResolution);
@@ -80,7 +90,9 @@ export class DustWorld implements System {
     scene.add(this.boulders.group);
 
     for (const set of [textures,structureTextures]) this.uploads.push(set.albedo,set.normal,set.arm);
-    this.uploads.push(data.shaftTex,this.forest.shade);
+    const {uMacro,uMacroOuter}=this.terrain.material.uniforms;
+    this.uploads.push(data.shaftTex,this.forest.shade,uMacro.value,uMacroOuter.value,
+      ctx.cliffMaps.map,ctx.cliffMaps.normalMap);
     if (this.shadowTex) this.uploads.push(this.shadowTex);
 
     quality.onChange((s) => {
