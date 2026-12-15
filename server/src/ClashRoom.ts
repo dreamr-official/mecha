@@ -45,7 +45,9 @@ export class ClashRoom extends Room {
       const slot = this.seats.get(client.sessionId);
       if (slot === undefined || !data || this.waiting || this.match.time < 0 || this.match.finished) return;
       this.match.pack[slot].inputTick = Number.isSafeInteger(data.inputTick) ? data.inputTick! : 0;
+      const focus=data.focus ?? -1;
       this.sticks.set(slot, {
+        focus: Number.isInteger(focus) && focus!==slot && this.match.pack[focus] ? focus : -1,
         roll: axis(data.roll), pitch: axis(data.pitch), cursor:data.cursor===true, dodge:axis(data.dodge ?? 0),
         boost: data.boost === true, brake: data.brake === true,
         fire: data.fire === true, missile: data.missile === true, flare: data.flare === true,

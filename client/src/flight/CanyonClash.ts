@@ -51,7 +51,7 @@ export class CanyonClash {
     this.selectPin(nextPin(this.pin,this.me.passages,direction));
   }
   get me() { return this.frame.pack[this.slot]; }
-  get target() { return rival(this.me, this.frame.pack, this.planes.map(p => p.flight.pos),this.frame.time,this.frame.round); }
+  get target() { return rival(this.me, this.frame.pack, this.planes.map(p => p.flight.pos),this.frame.time,this.frame.round,this.cues.chasing); }
   get warmup() { return this.sim instanceof Warmup ? this.sim : undefined; }
   get finished() { return this.warmup?.finished ?? this.frame.time >= HEAT_SECONDS; }
   get solo() { return this.offline; }
@@ -225,6 +225,7 @@ export class CanyonClash {
     const stick = this.paused ? idle() : { roll, pitch, boost, brake, fire, missile, flare, cursor:controls.cursor.active, dodge:this.ctx.input.yaw };
     if (this.arena) this.cues.assist(this.frame,this.me,stick,controls.chase,
       !!(this.paused || this.finished || this.lobby || controls.routeMap || roll || pitch));
+    if (controls.chase && stick.fire && this.cues.chasing<0 && this.target<0) stick.fire=false;
     this.flash = Math.max(0, this.flash - dt);
     this.hurt = Math.max(0, this.hurt - dt);
     if (this.offline) {

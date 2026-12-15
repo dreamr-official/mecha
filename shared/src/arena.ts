@@ -50,10 +50,11 @@ export function forward(f:Fighter):Vec3 {
   return [Math.sin(f.az)*Math.cos(f.el),Math.sin(f.el),-Math.cos(f.az)*Math.cos(f.el)];
 }
 
-export function arenaTarget(f:Fighter,pack:Fighter[],positions:Vec3[],distance:number,round:number) {
+export function arenaTarget(f:Fighter,pack:Fighter[],positions:Vec3[],distance:number,round:number,focus=-1) {
   let best=-1, cost=Infinity;
   const look=forward(f);
   for (const p of pack) {
+    if (focus>=0 && p.slot!==focus) continue;
     if (p.slot===f.slot || p.dead || p.shield || p.spin>.18) continue;
     const delta=v3.add(positions[p.slot],positions[f.slot],-1);
     const range=v3.len(delta);

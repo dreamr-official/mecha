@@ -61,7 +61,7 @@ export class ClashPlayback {
       this.predicted = this.correction = undefined;
     }
     const previous = this.history.at(-1)?.stick;
-    const changed = !previous || previous.fire !== stick.fire || previous.flare !== stick.flare ||
+    const changed = !previous || previous.focus !== stick.focus || previous.fire !== stick.fire || previous.flare !== stick.flare ||
       previous.missile !== stick.missile || previous.boost !== stick.boost || previous.brake !== stick.brake ||
       previous.dodge !== stick.dodge || previous.cursor !== stick.cursor || previous.roll !== stick.roll || previous.pitch !== stick.pitch;
     this.history.push({ tick: ++this.tick, stick });

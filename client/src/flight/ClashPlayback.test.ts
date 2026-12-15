@@ -4,6 +4,19 @@ import { ClashPlayback } from './ClashPlayback';
 
 const dt = 1 / TICK_RATE;
 
+it('sends focus changes immediately, including release between scheduled sends',()=>{
+  const game=new Clash(true);
+  game.seat(0,'ACE');
+  const playback=new ClashPlayback();
+  const sent:number[]=[];
+  for (const focus of [undefined,undefined,1,1,undefined]) {
+    playback.push(game.frame());
+    playback.advance(0,{...idle(),focus},dt,tick=>sent.push(tick));
+    game.step(new Map(),dt);
+  }
+  expect(sent).toEqual([1,2,3,4,5]);
+});
+
 it('responds on the first tick, reconciles with delayed inputs and never predicts score or damage', () => {
   const server = new Clash();
   server.seat(0, 'ACE');

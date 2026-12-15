@@ -8,6 +8,33 @@ import { TICK_RATE } from './protocol';
 
 const dt=1/TICK_RATE;
 
+it('keeps chase brackets and scoring on one eligible pilot even when another crosses the center',()=>{
+  const game=new Clash(true);
+  for (const f of game.pack) game.seat(f.slot,'ACE');
+  const [me,focus,,center]=game.pack;
+  Object.assign(focus,{x:me.x-35,y:me.y,z:me.z-240});
+  const aim=()=>arenaTarget(me,game.pack,game.pack.map(f=>clashPos(0,f)),0,1,1);
+  expect(aim()).toBe(1);
+  const input=new Map([[0,{...idle(),focus:1,fire:true}]]);
+  game.step(input,dt);
+  expect(focus.hp).toBe(92);
+  expect(center.hp).toBe(100);
+  focus.shield=1;
+  expect(aim()).toBe(-1);
+  focus.shield=0;
+  focus.z=me.z+200;
+  expect(aim()).toBe(-1);
+  me.cooldown=0;
+  const heat=me.heat;
+  game.step(input,dt);
+  expect(center.hp).toBe(100);
+  expect(me.points).toBe(10);
+  expect(me.heat).toBeLessThan(heat);
+  expect(game.events.filter(e=>e.type==='pulse')).toHaveLength(1);
+  game.step(new Map([[0,{...idle(),fire:true}]]),dt);
+  expect(center.hp).toBe(92);
+});
+
 it('does not signal a scored hit if the target is protected on arrival',()=>{
   const m=new Clash(true);
   Object.assign(m.pack[1],{shield:1,incoming:dt/2,source:0,mid:7});

@@ -31,7 +31,7 @@ const aircraft: AircraftId[] = ['phantom', 'viper', 'ghost', 'titan'];
 export const ROLL_SECONDS = .62;
 export const PASS_BONUS = 85;
 export type Stick = Pick<PilotInput, 'roll' | 'pitch' | 'boost' | 'brake' | 'fire' | 'missile' | 'flare'> &
-  { cursor?:boolean; dodge?:number };
+  { cursor?:boolean; dodge?:number; focus?:number };
 export const idle = (): Stick => ({ roll: 0, pitch: 0, boost: false, brake: false, fire: false, missile: false, flare: false });
 
 function fighter(slot: number, arena=false,round=1) {
@@ -124,9 +124,9 @@ export function rockfall(time: number): Rock[] {
 }
 
 /** Assisted arcade aim: favour the closest rival in the player's lane, never through rock. */
-export function rival(me: Fighter, pack: Fighter[], positions: Vec3[], time:number, round:number) {
+export function rival(me: Fighter, pack: Fighter[], positions: Vec3[], time:number, round:number,focus=-1) {
   const distance=courseDistance(time);
-  if (me.arena) return arenaTarget(me,pack,positions,distance,round);
+  if (me.arena) return arenaTarget(me,pack,positions,distance,round,focus);
   let best = -1;
   let cost = Infinity;
   for (const f of pack) {
@@ -486,7 +486,8 @@ export class Clash {
       }
       if (f.dead || (!(stick.missile && !f.seeker) && (!stick.fire || f.cooldown || f.hot))) continue;
       const origin = positions[f.slot];
-      const target = rival(f, this.pack, positions,this.time,this.round);
+      const target = rival(f, this.pack, positions,this.time,this.round,stick.focus);
+      if (this.arena && target<0 && (stick.focus ?? -1)>=0) continue;
       if (stick.missile && !f.seeker && target >= 0 && !this.pack[target].incoming) {
         f.seeker = f.human ? 5 : 18;
         const mid = ++this.shot;

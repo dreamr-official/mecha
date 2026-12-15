@@ -247,6 +247,7 @@ export function drawClash(g: CanvasRenderingContext2D, width: number, height: nu
   const target = battle.target;
   const attacker=battle.cues.attacker(battle.frame,me);
   const chase=pack[battle.cues.chasing];
+  const chaseEnded=battle.cues.releaseChase;
   const chaseKey=pad ? 'L3' : 'F';
   const hitAge=time-battle.cues.lastHit;
   const leader = pack.filter(p => !p.dead && !p.extracted).sort((a,b) => b.ahead - a.ahead)[0];
@@ -322,7 +323,7 @@ export function drawClash(g: CanvasRenderingContext2D, width: number, height: nu
       if (hud.radar) text('◆',rx+radius*Math.sin(angle),ry-radius*Math.cos(angle),14,color);
       const direction=Math.cos(angle)>.94 ? me.y>RESCUE_HEIGHT ? 'DIVE' : 'AHEAD' : Math.sin(angle)>0 ? 'RIGHT  ›' : '‹  LEFT';
       const meters=range>999 ? `${(range/1000).toFixed(1)} KM` : `${Math.ceil(range)} M`;
-      if (!attacker && !chase) {
+      if (!attacker && !chase && !chaseEnded) {
         text(`SOS   /   ${beacon.name}    ${meters}    ${direction}    ${Math.ceil(beacon.end-time)}s`,cx,h-76,13,color);
         text(`FLY LOW OVER RED SMOKE   +${RESCUE_BONUS}   /   FULL BOOST`,cx,h-56,11);
       }
@@ -331,7 +332,7 @@ export function drawClash(g: CanvasRenderingContext2D, width: number, height: nu
         text('◆ SOS',(1+point.x)*cx,(1-point.y)*h/2,12,color);
       }
     }
-    const guide=chase ?? battle.cues.candidate(battle.frame,me);
+    const guide=chase ?? battle.cues.candidate(battle.frame,me,target);
     for (const f of pack) {
       if (f===me || f.dead) continue;
       const angle=Math.atan2(f.x-me.x,me.z-f.z)-me.az;
@@ -362,9 +363,9 @@ export function drawClash(g: CanvasRenderingContext2D, width: number, height: nu
       g.fillRect(cx-202,h-105,404,61);
       text(`HOLD ${chaseKey} TO CHASE EMBER`,cx,h-85,19,mint);
       text(pad ? 'Or steer with the left stick to start' : 'Or steer with WASD to start',cx,h-60,12);
-    } else if (!me.dead && !controls.routeMap && (!beacon || attacker || chase) && !warmup?.finishTime) {
+    } else if (!me.dead && !controls.routeMap && (!beacon || attacker || chase || chaseEnded) && !warmup?.finishTime) {
       const readyToFire=target>=0 && hitAge>.55 && !me.hot && !me.incoming;
-      const prompt=battle.cues.releaseChase ? `RELEASE ${chaseKey}   /   CHASE ENDED`
+      const prompt=chaseEnded ? `RELEASE, THEN HOLD ${chaseKey} TO CHASE AGAIN`
         : chase ? `CHASING   ${chase.name}   /   RELEASE ${chaseKey} TO STEER`
         : me.incoming || me.hot ? ''
         : attacker && attacker===guide ? `HOLD ${chaseKey}   /   CHASE ATTACKER`
@@ -372,13 +373,15 @@ export function drawClash(g: CanvasRenderingContext2D, width: number, height: nu
         : target<0 && battle.pin<0 && guide ? `HOLD ${chaseKey}   /   CHASE A RIVAL`
         : '';
       if (chase && readyToFire) text(`HOLD ${pad?'A':'CLICK OR SPACE'}   /   SCORE HITS`,cx,h-83,13,amber);
+      if (chase && target<0 && !me.hot && !me.incoming) text('WAIT FOR AMBER BRACKETS',cx,h-83,12,white);
       if (prompt) text(prompt,cx,h-62,14,chase || attacker || target<0 ? mint : amber);
     }
     if (!attacker && !me.dead && target<0 && guide) {
       const {turn}=bearing(me,guide,time,me.az);
       const elevation=Math.atan2(guide.y-me.y,Math.hypot(guide.x-me.x,guide.z-me.z))-me.el;
-      if (Math.abs(turn)>.85) text(turn<0 ? '‹  RIVAL' : 'RIVAL  ›',turn<0 ? 54 : w-54,h*.48,13,white);
-      else if (Math.abs(elevation)>.54) text(elevation>0 ? '▲  RIVAL' : '▼  RIVAL',cx,elevation>0 ? 121 : h-148,13,white);
+      const name=chase?.name ?? 'RIVAL';
+      if (Math.abs(turn)>.85) text(turn<0 ? `‹  ${name}` : `${name}  ›`,turn<0 ? 24 : w-24,h*.48,13,white,turn<0?'left':'right',145);
+      else if (Math.abs(elevation)>.54) text(`${elevation>0?'▲':'▼'}  ${name}`,cx,elevation>0 ? 121 : h-148,13,white);
     }
   } else if (!me.dead && !me.extracted && leader) {
     const gap = Math.ceil(leader.ahead - me.ahead);

@@ -4,6 +4,23 @@ import { bearing, FlightCues } from './FlightCues';
 
 const hit=(slot:number,target=0):ClashEvent=>({type:'pulse',slot,target,shot:1,origin:[0,0,0],end:[0,0,0]});
 
+it('starts with the bracketed pilot unless hit, then keeps focus until release',()=>{
+  const game=new Clash(true);
+  game.seat(0,'ACE');
+  const frame=game.frame();
+  const [me]=frame.pack;
+  const cues=new FlightCues();
+  const stick=idle();
+  cues.assist(frame,me,stick,true);
+  expect(cues.chasing).toBe(3);
+  expect(stick.focus).toBe(3);
+  cues.assist(frame,me,stick,false);
+  expect(stick.focus).toBeUndefined();
+  cues.event(hit(1),frame,0);
+  cues.assist(frame,me,stick,true);
+  expect(stick.focus).toBe(1);
+});
+
 it('points at the attacker relative to the nose, including behind and across the wrap',()=>{
   const [me,f]=new Clash(true).pack;
   Object.assign(f,{x:me.x,y:me.y,z:me.z+200});

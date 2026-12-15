@@ -1,4 +1,4 @@
-import { clamp, clashPos, passageSteering, type ClashEvent, type ClashFrame, type Fighter, type Stick } from '@mach/shared';
+import { clamp, clashPos, passageSteering, rival, type ClashEvent, type ClashFrame, type Fighter, type Stick } from '@mach/shared';
 
 const directions = ['AHEAD','FRONT RIGHT','RIGHT','REAR RIGHT','BEHIND','REAR LEFT','LEFT','FRONT LEFT'];
 
@@ -64,9 +64,11 @@ export class FlightCues {
     return source;
   }
 
-  candidate(frame:ClashFrame,me:Fighter) {
+  candidate(frame:ClashFrame,me:Fighter,target?:number) {
     const attacker=this.attacker(frame,me);
     if (attacker && !attacker.dead && !attacker.shield) return attacker;
+    const linedUp=target ?? rival(me,frame.pack,frame.pack.map(f=>clashPos(frame.time,f)),frame.time,frame.round);
+    if (linedUp>=0) return frame.pack[linedUp];
     let best=Infinity;
     let choice:Fighter|undefined;
     for (const f of frame.pack) {
@@ -83,6 +85,7 @@ export class FlightCues {
 
   // Choose once per hold. A new hit shouldn't pull the player out of a turn.
   assist(frame:ClashFrame,me:Fighter,stick:Stick,held:boolean,override=false) {
+    if (stick.focus!==undefined) delete stick.focus;
     if (!held || !me.arena || frame.time<0) {
       this.chasing=-1;
       this.held=false;
@@ -106,6 +109,7 @@ export class FlightCues {
     const {turn}=bearing(me,f,frame.time,me.az);
     const range=Math.hypot(f.x-me.x,f.z-me.z);
     stick.cursor=false;
+    stick.focus=f.slot;
     stick.roll=wall?.roll ?? clamp(turn*2.3,-1,1);
     stick.pitch=wall?.pitch ?? clamp(Math.atan2(f.y-me.y,Math.max(80,range)),-.85,.85);
     stick.brake ||= !!wall || (!stick.boost && (Math.abs(turn)>.95 || range<120));
